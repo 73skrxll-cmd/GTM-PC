@@ -3,8 +3,9 @@ import tap from './sounds/tap.wav';
 import confirm from './sounds/confirm.wav';
 import error from './sounds/error.wav';
 import notification from './sounds/notification.wav';
+import wind from './sounds/wind.wav';
 
-const files={startup,tap,confirm,error,notification};
+const files={startup,tap,confirm,error,notification,wind};
 const preference='gtm-sounds';
 let enabled=true;
 try { enabled=localStorage.getItem(preference)!=='off' } catch {}

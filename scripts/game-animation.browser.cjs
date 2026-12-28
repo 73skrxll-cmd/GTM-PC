@@ -286,6 +286,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  };
  const selectWindows=async(index,prefix)=>{
   await waitFor(`!!document.querySelector('.welcome')&&Number(getComputedStyle(document.querySelector('.welcome')).opacity)>.95`,'Visible OS cards');
+  const audioBefore=await evaluate(`({muted:localStorage.getItem('gtm-sounds')==='off',count:window.__cues.length})`);
   assert.equal(await evaluate(`!!document.querySelector('.brand-intro')`),false,'The introduction must not replay when switching Windows versions: '+prefix);
   const started=Date.now();
   const initial=await evaluate(`(async()=>{const card=document.querySelectorAll('.os-card')[${index}],logo=card.querySelector('.windows-logo'),source=logo.getBoundingClientRect();card.click();${index===0?"document.querySelectorAll('.os-card')[1].click();":''}await new Promise(requestAnimationFrame);const moving=document.querySelector('.os-choice-mark').getBoundingClientRect();return{source:{x:source.x+source.width/2,y:source.y+source.height/2,width:source.width},moving:{x:moving.x+moving.width/2,y:moving.y+moving.height/2,width:moving.width},center:{x:innerWidth/2,y:innerHeight/2}}})()`);
@@ -306,11 +307,11 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    for(let i=0;i<pixels.length;i+=52){
     if(pixels[i+3]>35&&pixels[i+1]>pixels[i]+50&&pixels[i+1]>pixels[i+2]+12){
      lit++;
-     if(Math.abs((i/4)%c.width-c.width/2)>.15*c.width&&pixels[i+3]>75)around++;
+     if(Math.abs((i/4)%c.width-c.width/2)>.24*c.width&&pixels[i+3]>75)around++;
     }
    }
    return lit>60&&around>1;
-  })()`,'Visible emerald halo and moving particles beyond the Windows icon',20);
+  })()`,'Wide emerald burst with particles spanning the window',20);
   await waitFor(`['title','hold'].includes(document.querySelector('.os-selection-overlay')?.dataset.stage)&&Number(getComputedStyle(document.querySelector('.os-choice-caption')).opacity)>.95`,'Readable system name after arrival');
   const centered=await evaluate(`(()=>{const b=document.querySelector('.os-choice-mark .windows-logo').getBoundingClientRect(),label=document.querySelector('.os-choice-caption b').getBoundingClientRect();return{x:b.x+b.width/2-innerWidth/2,y:b.y+b.height/2-innerHeight/2,caption:label.x+label.width/2-(b.x+b.width/2)}})()`);
   assert.ok(Math.abs(centered.x)<2&&Math.abs(centered.y)<2,'Visible logo finishes at the screen centre: '+JSON.stringify(centered));assert.ok(Math.abs(centered.caption)<1,'Visible logo and label share the same axis: '+JSON.stringify(centered));
@@ -326,6 +327,8 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   const disappearing=await evaluate(`(async()=>{for(let i=0;i<60;i++){const overlay=document.querySelector('.os-selection-overlay');if(!overlay)return null;const opacity=Number(getComputedStyle(overlay).opacity);if(opacity>0&&opacity<1)return opacity;await new Promise(requestAnimationFrame)}return null})()`);assert.ok(disappearing>0&&disappearing<1,'Logo fades out separately');await choiceShot(prefix+'-dismiss');
   await waitFor(`!document.querySelector('.os-selection-overlay')`,'Selection animation completes');assert.ok(Date.now()-started>=3700,'The sequence must remain readable, not flash past');
   assert.equal(await evaluate(`localStorage.getItem('lagophone-windows-version')`),index===0?'10':'11');await delay(120);
+  const selectionCues=await evaluate(`window.__cues.slice(${audioBefore.count}).map(src=>new URL(src).pathname.split('/').pop())`);
+  assert.deepEqual(selectionCues,audioBefore.muted?[]:['wind.wav'],'The Windows choice plays only one wind cue and respects mute');
   assert.ok(await evaluate(`Number(getComputedStyle(document.querySelector('.app-shell')).opacity)>.99`),'Completing the overlay does not restart the workspace fade');
   assert.equal(await evaluate(`document.querySelector('.os-selector').disabled`),false);assert.equal(await evaluate(`document.querySelector('.app-shell').inert`),false);
  };

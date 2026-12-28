@@ -23,9 +23,11 @@
 
 /* Only the centred Windows mark emits the completion burst. */
 .os-confirm-burst {
-  position:absolute;left:50vw;top:50vh;transform:translate(-50%,-50%);
-  width:min(1100px,100vw);height:min(820px,100vh);
+  position:absolute;inset:0;width:100%;height:100%;
   pointer-events:none;user-select:none
+}
+.os-selection-overlay:is([data-stage=title],[data-stage=hold]) .os-choice-caption {
+  text-shadow:0 2px 15px color-mix(in srgb,var(--page) 75%,transparent)
 }
 .os-selection-overlay:is([data-stage=title],[data-stage=hold]) .os-choice-mark .windows-logo {
   animation:os-success-light 1.15s ease-out both!important

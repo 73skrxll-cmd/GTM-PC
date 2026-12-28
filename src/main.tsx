@@ -124,6 +124,8 @@ function App(){
  }
  function chooseVersion(next:Version|null,source?:HTMLElement){
   if(screenTransition.current||next===version)return;
+  // The wind swells over the one-second flight and peaks with the green wave.
+  if(next)playCue('wind');
   if(!effects.enabled){if(next){setPage('system');setQuery('')}showVersion(next);return}
   screenTransition.current=true;
   if(!next){setLeavingScreen(true);screenTimers.current.push(setTimeout(()=>showVersion(null),effects.reduced?80:140));return}
@@ -133,7 +135,6 @@ function App(){
  }
  function advanceChoice(expected:WindowsChoice['stage'],next:WindowsChoice['stage']){
   if(!screenTransition.current||screenStage.current!==expected)return false;
-  if(expected==='travel'&&next==='title')playCue('confirm');
   screenStage.current=next;setOsSelection(choice=>choice?{...choice,stage:next}:null);return true;
  }
  function titleShown(){
@@ -247,7 +248,7 @@ function App(){
     <RefreshCw size={15} className={loading?'spin':''}/>{loading?'Обновление…':'Обновить данные'}</button>}
  </div>
  {system.demo&&<div className="demo-bar"><Info size={15}/><span>Демонстрационный режим. Характеристики приведены для примера.</span></div>}
- {mismatch&&<div className="warning"><Info size={17}/> Обнаружена Windows {system.version}. Для изменений выберите установленную систему.<button onClick={()=>chooseVersion(system.version!)}>Выбрать Windows {system.version}</button></div>}
+ {mismatch&&<div className="warning"><Info size={17}/> Обнаружена Windows {system.version}. Для изменений выберите установленную систему.<button data-quiet onClick={()=>chooseVersion(system.version!)}>Выбрать Windows {system.version}</button></div>}
  {page==='system'&&<>
  <section className={'system-start'+(optState?.needsRecovery?' needs-recovery':'')} aria-label="Быстрая настройка">
    <div className="setup-actions">

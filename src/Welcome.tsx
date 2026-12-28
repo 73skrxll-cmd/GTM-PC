@@ -30,7 +30,7 @@ export function Welcome({detected, demo, selecting, disabled, onChoose, settings
         <div className="os-options">
           {(['10','11'] as const).map(v => {
             const found = detected === v;
-            return <button key={v} onClick={e => onChoose(v,e.currentTarget)} disabled={disabled}
+            return <button key={v} data-quiet onClick={e => onChoose(v,e.currentTarget)} disabled={disabled}
                            data-detected={found} className={'os-card'+(selecting===v?' is-selecting':'')}>
               <WindowsLogo eleven={v==='11'}/>
               <strong>Windows {v}</strong>
