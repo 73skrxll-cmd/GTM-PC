@@ -6,6 +6,16 @@ const fs = require('node:fs');
 const { apps, links } = require('./policy.cjs');
 require('./branding.cjs').configureBranding(app);
 const {windowChromeOptions,applyWindowTheme}=require('./window-chrome.cjs');
+// A duplicate instance must not initialize a renderer, watchers or profile IO.
+if (!app.requestSingleInstanceLock()) {
+  app.exit(0);
+} else {
+  startApplication();
+}
+
+function startApplication() {
+const reads=new AbortController();
+const readSignal=reads.signal;
 let win;
 const appDialogs=require('./app-dialogs.cjs').createAppDialogs({ipcMain,getWindow:()=>win});
 const fps=require('./fps-controller.cjs').createFpsController({app});
@@ -22,17 +32,18 @@ ipcMain.handle('window:shown',event=>{
 ipcMain.handle('window:theme',(event,theme)=>{if(process.platform!=='win32'||!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return;applyWindowTheme(win,theme)});
 const activities=require('./activity.cjs').createActivityStore(()=>path.join(app.getPath('userData'),'activity.json'));
 const restart=require('./restart-ipc.cjs').createWindowsRestart({inspect:()=>optimizer.status(),dialogs:appDialogs});
-const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs);
+const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs,readSignal);
 restart.register(()=>win,optimizer);
 require('./driver-updates.cjs').registerDriverUpdates({
-  app,ipcMain,shell,trusted,optimizer,activities,confirm:options=>appDialogs.showMessageBox(win,options)
+  app,ipcMain,shell,trusted,optimizer,activities,readSignal,confirm:options=>appDialogs.showMessageBox(win,options)
 });
 ipcMain.handle('activity:list',()=>activities.list());
 ipcMain.handle('activity:clear',()=>activities.clear());
-function powershell(script) {
+function powershell(script,signal) {
+  signal?.throwIfAborted();
   if (process.platform !== 'win32') return Promise.reject(new Error('Системные функции доступны только в Windows.'));
   const encoded = Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + script, 'utf16le').toString('base64');
-  return new Promise((resolve, reject) => execFile(windowsPowerShellExecutable(), [...workerArgs,'-EncodedCommand', encoded], { env: windowsPowerShellEnvironment(), windowsHide: true, timeout: 120000, maxBuffer: 4*1024*1024 }, (err, out) => err ? reject(new Error('Windows не выполнила действие. Проверьте права доступа и доступность системного компонента.')) : resolve(out.trim())));
+  return new Promise((resolve, reject) => execFile(windowsPowerShellExecutable(), [...workerArgs,'-EncodedCommand', encoded], { env: windowsPowerShellEnvironment(), signal, windowsHide: true, timeout: 120000, maxBuffer: 4*1024*1024 }, (err, out) => err ? reject(new Error('Windows не выполнила действие. Проверьте права доступа и доступность системного компонента.')) : resolve(out.trim())));
 }
 let knownHardware=null,readingHardware=null,hardwareTime=0;
 async function system(refresh=false) {
@@ -40,33 +51,48 @@ async function system(refresh=false) {
   if(readingHardware)return readingHardware;
   if(!refresh&&knownHardware&&Date.now()-hardwareTime<120000)return knownHardware;
   const script=fs.readFileSync(path.join(__dirname,'hardware.ps1'),'utf8').replace(/^\uFEFF/,'');
-  readingHardware=powershell(script).then(raw=>{
+  readingHardware=powershell(script,readSignal).then(raw=>{
     knownHardware=JSON.parse(raw);
     hardwareTime=Date.now();
     return knownHardware;
   }).finally(()=>{readingHardware=null});
   return readingHardware;
 }
-if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', () => { if (win) { if(win.isMinimized()) win.restore(); win.focus(); } });
+const lifecycle=require('./app-lifecycle.cjs').attachLifecycle({
+  app,fps,reads,
+  isMutating:()=>optimizer.isMutating(),
+  notifyBusy:()=>void appDialogs.showMessageBox(win,{
+    type:'info',message:'Дождитесь завершения операции Windows.',
+    detail:'Не закрывайте приложение, пока Windows применяет изменения.'
+  }),
+  reopen:()=>{
+    // Only on a second launch requested during the shutdown of this instance.
+    // The temporary NSIS extraction directory disappears on exit.
+    const portable=app.isPackaged&&process.env.PORTABLE_EXECUTABLE_FILE;
+    if(portable)app.relaunch({execPath:portable,args:[]});
+    else app.relaunch();
+  }
+});
 app.whenReady().then(async () => {
   if(process.argv.includes('--lagophone-after-restart')){try{if(await restart.startup()){app.quit();return}}catch{ /* The UI offers a retry if Windows could not be inspected. */ }}
+  if(!lifecycle.isOpen())return;
   win = new BrowserWindow({ ...windowChromeOptions(process.platform), show:false, width: 1440, height: 960, minWidth: 960, minHeight: 680, backgroundColor: '#050505', icon:path.join(__dirname,'../assets/brand.png'), title: 'GTM PC', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname,'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' } });
-  win.once('ready-to-show',()=>{win.show();setTimeout(()=>void fps.start().catch(()=>{}),4500)});
-  win.on('close', e => { if(optimizer.isMutating()){e.preventDefault();void appDialogs.showMessageBox(win,{type:'info',message:'Дождитесь завершения операции Windows.',detail:'Не закрывайте приложение, пока Windows применяет изменения.'});} });
-  win.loadFile(path.join(__dirname,'../dist/index.html'));
+  lifecycle.attach(win);
+  void win.loadFile(path.join(__dirname,'../dist/index.html')).catch(()=>{
+    if(!lifecycle.isOpen())return;
+    dialog.showErrorBox('GTM PC','Не удалось открыть интерфейс. Загрузите сборку заново.');
+    app.quit();
+  });
   // Update only an existing, consented RunOnce target; do not delay the window.
   if(!process.argv.includes('--lagophone-after-restart'))void restart.refreshStartup().catch(()=>{});
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
 });
-app.on('window-all-closed', () => app.quit());
-let fpsQuitting=false;app.on('before-quit',event=>{if(!fpsQuitting){event.preventDefault();fpsQuitting=true;void Promise.allSettled([fps.stop()]).finally(()=>app.quit())}});
 ipcMain.handle('system', () => system(true));
-const security=require('./security.cjs').createSecurityService({app,shell});
+const security=require('./security.cjs').createSecurityService({app,shell,readSignal});
 ipcMain.handle('security:status',event=>{if(!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Недоступное окно.');return security.inspect()});
 ipcMain.handle('security:recovery',event=>{if(!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Недоступное окно.');return security.openRecovery()});
-ipcMain.handle('apps:installed',()=>require('./installed-apps.cjs').inspectInstalled());
+ipcMain.handle('apps:installed',()=>require('./installed-apps.cjs').inspectInstalled(readSignal));
 const executeWindowsAction=require('./windows-actions.cjs').createWindowsActions({isRunning:()=>optimizer.isRunning(),system,run:powershell,activities});
 ipcMain.handle('action',(_,id,version)=>executeWindowsAction(id,version));
 ipcMain.handle('open', async (_, id) => {
@@ -114,3 +140,4 @@ ipcMain.handle('drivers:open', async (event, id, version) => {
   if(!link)throw new Error('Ссылка не соответствует обнаруженному оборудованию. Обновите сведения о системе.');
   await shell.openExternal(link.url);
 });
+}

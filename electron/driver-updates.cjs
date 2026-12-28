@@ -22,7 +22,7 @@ function validOffer(item){
     &&['display','net','bluetooth','media','usb','system'].includes(String(item.class).toLowerCase())
     &&['','license','interactive'].includes(item.blocked);
 }
-function createDriverUpdates({worker,optimizer,confirm,activities,execute=execFile,now=Date.now,
+function createDriverUpdates({worker,optimizer,confirm,activities,readSignal,execute=execFile,now=Date.now,
   platform=process.platform,release=os.release}){
   let pending=null,cache=null,installing=false;
   function verifyWindows(version){
@@ -32,6 +32,7 @@ function createDriverUpdates({worker,optimizer,confirm,activities,execute=execFi
     }
   }
   function search(version,refresh=false){
+    readSignal?.throwIfAborted();
     verifyWindows(version);
     if(installing)throw new Error('Дождитесь завершения установки.');
     if(pending)return pending;
@@ -39,7 +40,7 @@ function createDriverUpdates({worker,optimizer,confirm,activities,execute=execFi
     cache=null;
     pending=new Promise((resolve,reject)=>execute(windowsPowerShellExecutable(),
       [...workerArgs,'-ExecutionPolicy','Bypass','-File',worker,'-Mode','scan'],
-      {env:windowsPowerShellEnvironment(),windowsHide:true,timeout:180000,maxBuffer:2*1024*1024},
+      {env:windowsPowerShellEnvironment(),windowsHide:true,signal:readSignal,timeout:180000,maxBuffer:2*1024*1024},
       (error,out)=>error?reject(error):resolve(out)
     )).then(out=>{
       const result=JSON.parse(out.replace(/^\uFEFF/,'').trim());
@@ -85,9 +86,9 @@ function createDriverUpdates({worker,optimizer,confirm,activities,execute=execFi
   }
   return {search,install};
 }
-function registerDriverUpdates({app,ipcMain,shell,trusted,optimizer,confirm,activities}){
+function registerDriverUpdates({app,ipcMain,shell,trusted,optimizer,confirm,activities,readSignal}){
   const worker=app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','driver-updates.ps1'):path.join(__dirname,'driver-updates.ps1');
-  const service=createDriverUpdates({worker,optimizer,confirm,activities});
+  const service=createDriverUpdates({worker,optimizer,confirm,activities,readSignal});
   const handle=(key,action)=>ipcMain.handle(key,(event,...args)=>{
     if(!trusted(event))throw Error('Недоступное окно.');
     return action(...args);

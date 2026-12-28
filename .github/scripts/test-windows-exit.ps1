@@ -12,6 +12,9 @@ function Wait-GtmWindow($launcher) {
         if ($launcher.HasExited) { throw "Launcher exited before showing a window (exit code $($launcher.ExitCode))." }
         foreach ($candidate in Get-GtmProcesses) {
             if ($candidate.MainWindowHandle -ne [IntPtr]::Zero -and $candidate.MainWindowTitle -like '*GTM PC*') {
+                # This handle comes from Get-Process, not Start-Process. Retain
+                # it before WM_CLOSE so the exit code survives a fast exit.
+                $null = $candidate.Handle
                 return $candidate
             }
         }
@@ -30,6 +33,8 @@ function Test-GtmClose([string]$Executable, [int]$DelayMs, [switch]$SecondLaunch
         $main.Refresh()
         if ($main.HasExited -or !$main.MainWindowHandle) { throw 'The original instance disappeared.' }
     }
+    $null = $main.Handle
+    $null = $launcher.Handle
     $watch = [Diagnostics.Stopwatch]::StartNew()
     if (!$main.CloseMainWindow()) { throw 'Windows rejected the close request.' }
     if (!$main.WaitForExit(8000)) { throw "Main process survived the close request ($DelayMs ms from first frame)." }

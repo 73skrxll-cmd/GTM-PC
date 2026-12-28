@@ -1,4 +1,4 @@
-import mark from '../assets/jet.png';
+import mark from '../assets/flight-g.svg?no-inline';
 
 export function BrandMark({className = '', size = 64}: {className?: string; size?: number}) {
   return <img className={`brand-mark ${className}`} width={size} height={size}

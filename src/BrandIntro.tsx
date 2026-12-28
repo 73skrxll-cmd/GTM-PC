@@ -1,6 +1,5 @@
 import {useEffect,useRef} from 'react';
 import {introTiming,makeIntroScene} from './intro-scene';
-import artwork from '../assets/gtm.png';
 import {playCue,stopCue} from './sounds';
 import './brand-intro.css';
 
@@ -21,19 +20,17 @@ export function BrandIntro({onFinish}:{onFinish:()=>void}) {
       stage.width=Math.max(1,Math.round(stage.clientWidth*scale));
       stage.height=Math.max(1,Math.round(stage.clientHeight*scale));
     };
-    const image=new Image();
-    image.src=artwork;
     let timeout=setTimeout(finish,12000);
     document.addEventListener('keydown',skip);
     window.addEventListener('resize',resize);
     // Electron may paint the first frame while its native window is still hidden.
     // Wait for 'show', including on repeat launches with a saved Windows choice.
-    Promise.all([image.decode(),window.lagophone?.whenWindowShown?.()]).then(()=>{
+    Promise.resolve(window.lagophone?.whenWindowShown?.()).then(()=>{
       if(stopped)return;
       clearTimeout(timeout);
       timeout=setTimeout(finish,6200);
       resize();
-      const draw=makeIntroScene(stage,image);
+      const draw=makeIntroScene(stage);
       let start:number|undefined;
       const tick=(now:number)=>{
         if(stopped)return;
@@ -42,7 +39,10 @@ export function BrandIntro({onFinish}:{onFinish:()=>void}) {
         const elapsed=now-start;
         if(elapsed>=introTiming.end){finish();return}
         container.dataset.phase=elapsed<introTiming.flight?'light':elapsed<introTiming.settled?'flight':'settled';
-        if(elapsed>introTiming.reveal)container.style.opacity=String(1-(elapsed-introTiming.reveal)/(introTiming.end-introTiming.reveal));
+        if(elapsed>introTiming.reveal){
+          const t=(elapsed-introTiming.reveal)/(introTiming.end-introTiming.reveal);
+          container.style.opacity=String(1-t*t*(3-2*t));
+        }
         draw(elapsed);
         frame=requestAnimationFrame(tick);
       };

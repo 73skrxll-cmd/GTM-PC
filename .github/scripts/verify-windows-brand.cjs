@@ -36,10 +36,11 @@ if(!process.argv[2]){
  assert.ok(!fs.existsSync(path.join(resources,'blocking')),'Retired network tools must not ship');
  const names=asar.listPackage(archive).map(file=>file.replaceAll('\\','/'));
  assert.ok(!names.some(file=>/\/(?:blocking[.\/-]|aircraft\.png$)/i.test(file)),'No retired code or artwork inside ASAR');
- for(const name of ['brand.png','brand.ico','gtm.png','jet.png']){
+ for(const name of ['brand.png','brand.ico','flight-g.svg']){
    const file='assets/'+name;
    assert.ok(fs.readFileSync(file).equals(asar.extractFile(archive,file)),file+' matches the master');
  }
+ assert.ok(!names.some(file=>/\/(?:jet|gtm)(?:-[^/]+)?\.png$/i.test(file)), 'Retired 3D images are excluded');
  for(const sound of ['startup','tap','confirm','notification','error']){
    const files=names.filter(name=>name.startsWith('/dist/assets/'+sound+'-')&&name.endsWith('.wav'));
    assert.equal(files.length,1,'Expected one packaged '+sound+' cue');

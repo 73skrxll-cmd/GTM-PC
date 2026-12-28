@@ -7,10 +7,12 @@ const path=require('node:path');
 const os=require('node:os');
 const {catalog,buildPlan}=require('./optimization.cjs');
 const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
-function ps(script,timeout=600000){
-  return new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),[...workerArgs,'-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "+script,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout,maxBuffer:4*1024*1024},(e,out)=>e?reject(new Error(e.killed||e.code==='ETIMEDOUT'?`Windows не ответила за ${Math.round(timeout/1000)} секунд. Повторите проверку состояния.`:'Windows не выполнила запрос. Если появлялся запрос прав администратора, он мог быть отменён. Повторите проверку состояния.')):resolve(out.trim())));
+function readOnlyPowerShell(script,timeout,signal){
+  signal?.throwIfAborted();
+  return new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),[...workerArgs,'-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "+script,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout,signal,maxBuffer:4*1024*1024},(e,out)=>e?reject(new Error(e.killed||e.code==='ETIMEDOUT'?`Windows не ответила за ${Math.round(timeout/1000)} секунд. Повторите проверку состояния.`:'Windows не выполнила запрос. Если появлялся запрос прав администратора, он мог быть отменён. Повторите проверку состояния.')):resolve(out.trim())));
 }
-function registerOptimizer(getWindow,activities,restart,dialogs){
+function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
+  const ps=(script,timeout=600000)=>readOnlyPowerShell(script,timeout,readSignal);
   const {optimizationEvents}=require('./activity.cjs');
   const session=require('./optimizer-session.cjs').createOptimizerSession();
   let cachedStatus=null,cachedGameStatus=null,cachedPowerStatus=null,cachedLast=null,sidRequest=null;

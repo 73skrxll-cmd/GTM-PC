@@ -117,7 +117,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    const el=document.querySelector(${image}),r=el.getBoundingClientRect();
    return{source:el.currentSrc,width:r.width,height:r.height,visible:el.checkVisibility({opacityProperty:true,visibilityProperty:true})}
   })()`);
-  assert.equal(new URL(mark.source).pathname,'/assets/jet.png','GTM mark in '+selector);
+  assert.equal(new URL(mark.source).pathname,'/assets/flight-g.svg','GTM mark in '+selector);
   assert.ok(mark.visible&&mark.width>=minSize&&mark.width<=maxSize&&Math.abs(mark.width-mark.height)<2,'Visible square mark in '+selector+' at '+mark.width+'×'+mark.height);
   return mark.source;
  };
@@ -129,7 +129,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    return{source:el.currentSrc,visible:el.checkVisibility({opacityProperty:true,visibilityProperty:true}),
     width:Math.min(innerWidth,r.right)-Math.max(0,r.left),height:Math.min(innerHeight,r.bottom)-Math.max(0,r.top)};
   })()`);
-  assert.equal(new URL(artwork.source).pathname,'/assets/jet.png','GTM artwork in '+container);
+  assert.equal(new URL(artwork.source).pathname,'/assets/flight-g.svg','GTM artwork in '+container);
   assert.ok(artwork.visible&&artwork.width>180&&artwork.height>80,'Visible GTM artwork in '+container+': '+JSON.stringify(artwork));
  };
  const checkWelcomeArtwork=async()=>{

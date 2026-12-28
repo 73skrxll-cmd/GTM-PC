@@ -1,182 +1,205 @@
-// Timeline in milliseconds. Positions are in the master artwork's 1536 × 1024 space.
-export const introTiming = {flight: 1420, settled: 2660, fade: 3420, reveal: 3640, end: 3890};
-const clamp = (x:number) => Math.min(1, Math.max(0, x));
-function ease(x:number) {
-  const v=clamp(x);
-  return v*v*(3-2*v);
+import master from '../assets/flight-g.svg?raw';
+
+// One source for the sidebar, light/dark artwork and the separate moving parts.
+const paths=new DOMParser().parseFromString(master,'image/svg+xml');
+const shape=(id:string)=>new Path2D(paths.getElementById(id)!.getAttribute('d')!);
+const crown=shape('crown'), bar=shape('bar'), wake=shape('wake'), jet=shape('jet');
+export const introTiming={flight:1050,settled:2160,reveal:3190,end:3610};
+
+type Brush=CanvasRenderingContext2D;
+const unit=(t:number)=>Math.max(0,Math.min(1,t));
+const ease=(t:number)=>{const u=unit(t);return u*u*(3-2*u)};
+const step=(t:number,start:number,end:number)=>ease((t-start)/(end-start));
+const after=(x:number,width:number)=>Math.exp(-((x/width)**2));
+
+// Custom extended lettering, cut at a common angle. Shared light passes over
+// every letter in the same coordinate system, independent of OS font loading.
+const lettering=[
+ 'M126 31H94Q92 23 81 23H46Q32 23 32 37V63Q32 77 46 77H83Q96 77 96 65V62H63L69 43H126V68Q126 100 90 100H38Q0 100 0 66V34Q0 0 38 0H90Q126 0 126 31Z',
+ 'M136 0H256V25H212V100H180V25H136Z',
+ 'M268 100V0H314L345 60L377 0H422V100H392V32L357 100H333L298 32V100Z',
+ 'M470 100V0H556Q592 0 592 33V40Q592 73 556 73H502V100ZM502 24V49H548Q560 49 560 38V35Q560 24 548 24Z',
+ 'M729 36H697Q696 24 683 24H648Q633 24 633 38V62Q633 76 648 76H683Q696 76 697 64H729Q729 100 690 100H640Q601 100 601 65V35Q601 0 640 0H690Q729 0 729 36Z'
+].map(d=>new Path2D(d));
+
+function light(c:Brush,x:number,y:number,width:number,height:number,color:string,opacity:number){
+ if(opacity<0.002)return;
+ c.save();
+ c.translate(x,y);
+ c.scale(width,height);
+ c.globalAlpha*=unit(opacity);
+ const gradient=c.createRadialGradient(0,0,0,0,0,1);
+ gradient.addColorStop(0,color);
+ gradient.addColorStop(1,'transparent');
+ c.fillStyle=gradient;
+ c.fillRect(-1,-1,2,2);
+ c.restore();
+}
+function silver(c:Brush,y:number,h:number){
+ const g=c.createLinearGradient(0,y,0,y+h);
+ g.addColorStop(0,'#ffffff');
+ g.addColorStop(.22,'#f1f5ff');
+ g.addColorStop(.51,'#cbd4e4');
+ g.addColorStop(.58,'#b3c0d3');
+ g.addColorStop(.98,'#f6fbff');
+ return g;
+}
+function sweep(c:Brush,x:number){
+ const g=c.createLinearGradient(x-157,0,x+157,83);
+ g.addColorStop(0,'transparent');
+ g.addColorStop(.4,'#cfeaff52');
+ g.addColorStop(.53,'#ffffffea');
+ g.addColorStop(.78,'#b4d7ff32');
+ g.addColorStop(1,'transparent');
+ return g;
 }
 
-type Brush = CanvasRenderingContext2D;
-function glow(c:Brush,x:number,y:number,w:number,h:number,color:string,strength:number) {
-  if(strength<=0)return;
+function wordmark(c:Brush,ms:number){
+ const travel=step(ms,140,1830), slit=-160+travel*1120;
+ c.save();
+ c.translate(-204,-75);
+ c.transform(1,0,-.165,1,16.5,0);
+ const tone=silver(c,0,100),reflection=sweep(c,slit);
+ const pass=sweep(c,-250+step(ms,1770,2850)*1310);
+ for(let i=0;i<lettering.length;i++){
+  const path=lettering[i],show=step(ms,230+i*175,1010+i*175);
   c.save();
-  c.translate(x,y);
-  c.scale(w,h);
-  c.globalAlpha *= clamp(strength);
-  const g=c.createRadialGradient(0,0,0,0,0,1);
-  g.addColorStop(0,color);
-  g.addColorStop(1,'transparent');
-  c.fillStyle=g;
-  c.fillRect(-1,-1,2,2);
+  c.translate(0,10*(1-show));
+  c.strokeStyle=reflection;
+  c.lineWidth=1.6;
+  c.stroke(path);
+  c.globalAlpha=show*(.53+.47*step(ms,1380,2150));
+  c.fillStyle=tone;
+  c.fill(path,'evenodd');
+  c.globalAlpha=.88;
+  c.fillStyle=reflection;
+  c.fill(path,'evenodd');
+  c.fillStyle=pass;
+  c.fill(path,'evenodd');
   c.restore();
+ }
+ c.restore();
+ light(c,slit-187,-73,155,28,'#96caff',.42*after(ms-971,474));
+ light(c,slit-187,-73,96,1.8,'#e3faff',.93*after(ms-971,400));
+
+ const caption=step(ms,1770,2430);
+ if(caption>0){
+  c.save();
+  const text='GET THE MOST OF PC';
+  c.font='550 21px "Inter Variable", sans-serif';
+  c.textBaseline='middle';
+  const widths=Array.from(text,g=>c.measureText(g).width);
+  const gap=9+6*(1-caption);
+  const span=widths.reduce((sum,w)=>sum+w,0)+gap*(text.length-1);
+  let left=168-span/2;
+  c.globalAlpha=caption;
+  c.fillStyle='#a5b4cb';
+  for(let i=0;i<text.length;i++){
+   c.fillText(text[i],left,70+5*(1-caption));
+   left+=widths[i]+gap;
+  }
+  for(const sign of [-1,1]){
+   const head=168+sign*(span/2+27),end=168+sign*366;
+   const line=c.createLinearGradient(head,0,end,0);
+   line.addColorStop(0,'#758cae');line.addColorStop(1,'#33455c22');
+   c.fillStyle=line;
+   c.fillRect(head,69,(end-head)*caption,1.2);
+  }
+  c.restore();
+ }
 }
 
-// Clip on the negative space between wings, exhaust and letters. The settled frame
-// is the untouched master, so the launch and the static mark stay in sync.
-const jetOutline = 'M120 110H565V323L499 350L493 359L490 369L481 371L474 390L455 397L319 403L311 434H120Z';
-const typeOutline = 'M190 447H317L356 424H462Q539 431 635 440Q783 451 969 441L995 441L998 445H1062L1170 431H1430V762H190Z';
-
-export function makeIntroScene(canvas:HTMLCanvasElement,art:HTMLImageElement) {
-  const context=canvas.getContext('2d',{alpha:false});
-  if(!context)throw Error('Canvas unavailable');
-  const c=context;
-  const jet=new Path2D(jetOutline);
-  const letters=document.createElement('canvas');
-  letters.width=1536; letters.height=350;
-  const metal=letters.getContext('2d',{willReadFrequently:true})!;
-  metal.save();
-  metal.translate(0,-418);
-  metal.clip(new Path2D(typeOutline));
-  metal.drawImage(art,0,0);
-  metal.restore();
-  // Build an alpha matte once, letting the specular sweep follow the face of the type.
-  const pixels=metal.getImageData(0,0,letters.width,letters.height);
-  const bytes=pixels.data;
-  for(let i=0;i<bytes.length;i+=4){
-    const value=bytes[i];
-    bytes[i+3]=Math.min(255,value*4);
-    if(value<64)bytes[i]=bytes[i+1]=bytes[i+2]=64;
+// The aircraft flies as a rigid vector along the curve's tangent. Its final
+// orientation, position and canopy are exactly those of the static emblem.
+function route(progress:number){
+ const p=unit(progress),q=1-p;
+ const x=-910*q*q*q+3*6*q*q*p+3*7*q*p*p+145*p*p*p;
+ const y=712*q*q*q+3*649*q*q*p+3*365*q*p*p+258*p*p*p;
+ const dx=916*q*q+2*q*p+138*p*p;
+ const dy=-63*q*q-568*q*p-107*p*p;
+ return {x,y,angle:Math.atan2(dy,dx)-Math.atan2(-107,138)};
+}
+function aircraft(c:Brush,ms:number){
+ const flight=unit((ms-introTiming.flight)/(introTiming.settled-introTiming.flight));
+ if(flight<=0)return;
+ const speed=1-(1-flight)**1.65;
+ const a=route(speed);
+ const tail=1-step(ms,1870,2220);
+ if(tail>0){
+  c.save();
+  c.globalCompositeOperation='lighter';
+  c.lineCap='round';
+  for(const offset of [-9,9]){
+   for(let i=1;i<=38;i++){
+    const u=i/38;
+    const start=route(speed-(i-1)*.014),end=route(speed-i*.014);
+    c.globalAlpha=tail*(1-u)**1.9;
+    c.lineWidth=2+(1-u)*7;
+    c.strokeStyle='#005eff';
+    c.beginPath();c.moveTo(start.x,start.y+offset);c.lineTo(end.x,end.y+offset);c.stroke();
+   }
   }
-  metal.putImageData(pixels,0,0);
-  const surface=document.createElement('canvas');
-  surface.width=letters.width; surface.height=letters.height;
-  const layer=surface.getContext('2d')!;
-  const dust=Array.from({length:108},(_,i)=>({
-    x:(i*487.2%2800)-1400, y:(i*113.7%1560)-780, z:1+(i*29%101)/90,
-  }));
+  c.restore();
+ }
+ const trace=step(ms,1730,2160);
+ if(trace>0){
+  c.save();
+  c.globalAlpha=trace;c.fillStyle='#076bff';c.fill(wake);
+  c.restore();
+ }
+ const scale=.22+.78*speed;
+ c.save();
+ c.translate(a.x,a.y);
+ c.rotate(a.angle);
+ c.scale(scale,scale);
+ c.translate(-145,-258);
+ c.globalAlpha=step(ms,1060,1310);
+ c.fillStyle='#f8faff';
+ c.fill(jet,'evenodd');
+ c.restore();
+ const intensity=step(ms,1100,1450)*(1-step(ms,2060,2540));
+ light(c,a.x,a.y,103,87,'#186fff',.87*intensity);
+ light(c,a.x,a.y,24,17,'#b1e6ff',.96*intensity);
+}
 
-  function paintType(t:number) {
-    layer.clearRect(0,0,1536,350);
-    layer.drawImage(letters,0,0);
-    layer.globalCompositeOperation='source-atop';
-    const x=-300+2250*ease(t/1730);
-    const shadow=layer.createLinearGradient(x-300,0,x+520,260);
-    shadow.addColorStop(0,'rgba(2,7,13,0)');
-    shadow.addColorStop(.4,'rgba(4,8,15,.20)');
-    shadow.addColorStop(.7,'rgba(3,8,16,.91)');
-    shadow.addColorStop(1,'rgba(0,0,0,1)');
-    layer.fillStyle=shadow;
-    layer.fillRect(0,0,1536,350);
-    const shine=layer.createLinearGradient(x-146,0,x+132,80);
-    shine.addColorStop(0,'transparent');
-    shine.addColorStop(.4,'rgba(179,218,255,.55)');
-    shine.addColorStop(.51,'white');
-    shine.addColorStop(1,'transparent');
-    layer.fillStyle=shine;
-    layer.fillRect(0,0,1536,350);
-    layer.globalCompositeOperation='source-over';
-    c.globalAlpha=ease((t-170)/360);
-    c.drawImage(surface,0,418);
-    c.globalAlpha=1;
-    const flare=ease((t-95)/305)*(1-ease((t-940)/680));
-    glow(c,x,485,570,180,'#7899ce',flare*.49);
-    glow(c,x,484,710,4,'#b4d7ff',flare*.85);
-    glow(c,x,484,93,26,'#d4ebff',flare);
-    glow(c,x,484,34,8,'#ffffff',flare);
-  }
+function emblem(c:Brush,ms:number){
+ c.save();
+ c.translate(-541,-138);
+ c.scale(276/448,276/448);
+ const shine=sweep(c,-250+step(ms,900,1920)*1000);
+ const fade=step(ms,760,1900)*(.63+.37*step(ms,1830,2160));
+ for(const part of [crown,bar]){
+  c.save();
+  c.globalAlpha=fade;
+  c.fillStyle='#f8faff';c.fill(part);
+  c.globalAlpha=.72*(1-step(ms,1590,2050));
+  c.strokeStyle=shine;c.lineWidth=2;c.stroke(part);
+  c.globalAlpha=.51;
+  c.fillStyle=shine;c.fill(part);
+  c.restore();
+ }
+ aircraft(c,ms);
+ const glint=after(ms-2110,180);
+ light(c,394,84,170,3,'#b7ddff',.82*glint);
+ light(c,394,84,66,50,'#73bcff',.49*glint);
+ light(c,394,84,11,11,'#ffffff',glint);
+ c.restore();
+}
 
-  function paintFlight(fraction:number) {
-    const p=1-Math.pow(1-clamp(fraction),2.1);
-    // Perspective approach. The jet banks out of the turn to arrive
-    // at the exact orientation and scale of the jet on the finished mark.
-    const d=(1-p)*1740;
-    const arc=(distance:number)=>370-138*ease(distance/350)-.000042*distance*distance;
-    const angle=-.64*ease(d/510);
-    const scale=1/(1+2.25*(1-p));
-    const x=484+d,y=arc(d);
-    const alpha=ease(fraction*6);
-    const lock=ease((fraction-1)/.14);
-    const cos=Math.cos(angle)*scale,sin=Math.sin(angle)*scale;
-    c.save();
-    c.globalAlpha=alpha;
-    for(const side of [-1,1]){
-      const dx=side*10,dy=-side*11;
-      const ex=x+cos*dx-sin*dy,ey=y+sin*dx+cos*dy;
-      const length=640+230*(1-p);
-      const trail=new Path2D();
-      trail.moveTo(ex,ey);
-      for(let i=1;i<=38;i++){
-        const s=i/38;
-        const u=s*length;
-        const rise=70*(1-Math.exp(-u/122))-22*s**3;
-        const level=-u*(.04+d*.000062);
-        trail.lineTo(ex+u,y+rise*(1-ease(d/510))+level*ease(d/510)+(ey-y)*(1-s)**4);
-      }
-      const beam=c.createLinearGradient(ex,ey,ex+length,ey);
-      beam.addColorStop(0,'#2cbaff');
-      beam.addColorStop(.10,'#0064ff');
-      beam.addColorStop(.60,'#0033dc99');
-      beam.addColorStop(1,'#0026ff00');
-      c.lineCap='round';
-      c.strokeStyle=beam;
-      for(const [width,a] of [[35,.12],[17,.40],[9,.94]]){
-        c.lineWidth=width*scale;
-        c.globalAlpha=alpha*a;
-        c.stroke(trail);
-      }
-      c.globalAlpha=alpha;
-      glow(c,ex,ey,105*scale,53*scale,'#005aff',.78);
-      glow(c,ex,ey,32*scale,18*scale,'#62eaff',1);
-      glow(c,ex,ey,12*scale,10*scale,'#ffffff',1);
-    }
-    c.translate(x,y);
-    c.scale(scale,scale);
-    c.rotate(angle);
-    c.translate(-484,-370);
-    c.clip(jet);
-    c.drawImage(art,0,0);
-    c.restore();
-    return lock;
-  }
-
-  return function render(t:number) {
-    const {width:w,height:h}=canvas;
-    const size=Math.min(w/2000,h/1380);
-    c.setTransform(1,0,0,1,0,0);
-    c.globalCompositeOperation='source-over';
-    c.fillStyle='black';
-    c.fillRect(0,0,w,h);
-    c.setTransform(size,0,0,size,w/2-780*size,h/2-456*size);
-    c.globalCompositeOperation='screen';
-    const haze=ease(t/570)*(1-ease((t-2210)/300));
-    glow(c,785,407,1250,710,'#0e1c32',.88*haze);
-    glow(c,839,665,1170,280,'#0b1425',haze);
-    for(const [i,point] of dust.entries()){
-      const z=point.z-t*.00013;
-      const r=1.65/z;
-      c.fillStyle='rgba(187,218,255,'+haze*(.08+.25*Math.pow(Math.sin(i+t*.0015),4))+')';
-      c.fillRect(780+point.x/z,456+point.y/z,r,r);
-    }
-    const travel=introTiming.settled-introTiming.flight;
-    const progress=(t-introTiming.flight)/(travel/1.14);
-    if(t<introTiming.settled){
-      paintType(t);
-      if(progress>0){
-        const lock=paintFlight(progress);
-        if(lock>0){
-          c.globalCompositeOperation='source-over';
-          c.globalAlpha=lock;
-          c.drawImage(art,0,0);
-          c.globalAlpha=1;
-        }
-      }
-    }else{
-      c.drawImage(art,0,0);
-    }
-    if(t>introTiming.fade){
-      c.globalCompositeOperation='source-over';
-      c.fillStyle='rgba(0,0,0,'+ease((t-introTiming.fade)/(introTiming.reveal-introTiming.fade))+')';
-      c.fillRect(-w/size,-h/size,3*w/size,3*h/size);
-    }
-  };
+export function makeIntroScene(canvas:HTMLCanvasElement) {
+ const c=canvas.getContext('2d',{alpha:false})!;
+ return (ms:number)=>{
+  const width=canvas.width,height=canvas.height;
+  c.setTransform(1,0,0,1,0,0);
+  c.fillStyle='#030406';
+  c.fillRect(0,0,width,height);
+  const scale=Math.min(width/2150,height/1250);
+  c.setTransform(scale,0,0,scale,width/2,height/2);
+  const bloom=step(ms,0,1480),land=after(ms-2140,330);
+  light(c,-300,-48,902,525,'#142d52',.28*bloom+.18*land);
+  light(c,185,10,724,342,'#233047',.20*bloom);
+  light(c,-377,135,466,62,'#125dd3',.095*bloom+.14*land);
+  wordmark(c,ms);
+  emblem(c,ms);
+ };
 }
