@@ -12,13 +12,13 @@ function Rotor({cx,cy}:{cx:number;cy:number}){
   <circle r="7" className="case-fan-hub"/>
  </g>;
 }
-export function Computer({system,onTweaks}:{system:System;onTweaks:()=>void}){
+export function Computer({system,onTweaks,animated,onResume}:{system:System;onTweaks:()=>void;animated:boolean;onResume:()=>void}){
  const {gpu,demo}=system,detected=gpuBadge(gpu),brands=hardwareBrands(system).slice(0,8),id=useId().replace(/:/g,'');
- const [paused,setPaused]=useState(()=>{try{return localStorage.getItem('lagophone-pc-animation')==='off'}catch{return false}}),[visible,setVisible]=useState(!document.hidden),[reduced,setReduced]=useState(()=>window.matchMedia('(prefers-reduced-motion: reduce)').matches);
- useEffect(()=>{const media=window.matchMedia('(prefers-reduced-motion: reduce)'),change=()=>setReduced(media.matches),show=()=>setVisible(!document.hidden),blur=()=>setVisible(false),focus=()=>setVisible(!document.hidden);media.addEventListener('change',change);document.addEventListener('visibilitychange',show);window.addEventListener('blur',blur);window.addEventListener('focus',focus);return()=>{media.removeEventListener('change',change);document.removeEventListener('visibilitychange',show);window.removeEventListener('blur',blur);window.removeEventListener('focus',focus)}},[]);
+ const [paused,setPaused]=useState(()=>{try{return localStorage.getItem('lagophone-pc-animation')==='off'}catch{return false}});
  useEffect(()=>{try{localStorage.setItem('lagophone-pc-animation',paused?'off':'on')}catch{}},[paused]);
- return <section className="pc-studio" data-animate={!paused&&visible&&!reduced} aria-label="Визуализация компьютера">
- <div className="studio-heading"><div><span className="eyebrow">{demo?'ДЕМОНСТРАЦИЯ':'КОНФИГУРАЦИЯ'}</span><h2>Схема компьютера</h2></div><button type="button" className="button secondary" disabled={reduced} aria-label={paused?'Включить анимацию компьютера':'Остановить анимацию компьютера'} onClick={()=>setPaused(!paused)}>{paused||reduced?<Play size={13}/>:<Pause size={13}/>}<span>{reduced?'Без анимации':paused?'Анимация выключена':'Остановить анимацию'}</span></button></div>
+ const stopped=paused||!animated;
+ return <section className="pc-studio" data-animate={!stopped} aria-label="Визуализация компьютера">
+ <div className="studio-heading"><div><span className="eyebrow">{demo?'ДЕМОНСТРАЦИЯ':'КОНФИГУРАЦИЯ'}</span><h2>Схема компьютера</h2></div><button type="button" className="button secondary" aria-label={stopped?'Включить анимацию компьютера':'Остановить анимацию компьютера'} onClick={()=>{if(stopped)onResume();setPaused(!stopped)}}>{stopped?<Play size={13}/>:<Pause size={13}/>}<span>{stopped?'Включить анимацию':'Остановить анимацию'}</span></button></div>
  <div className="studio-layout">
  <div className="hardware-logos hardware-logos-left" aria-label="Производители комплектующих">{brands.filter((_,i)=>i%2===0).map(brand=><HardwareLogo key={brand.key} brand={brand}/>)}</div>
  <div className="studio-scene"><svg viewBox="0 0 392 360" role="img" aria-label={`Корпус ПК, вид сбоку. Надпись на видеокарте: ${detected.badge}`}><defs>

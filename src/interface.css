@@ -194,7 +194,7 @@ main { padding:27px var(--gutter) 0 }
 .setup-links button { gap:8px; padding-inline:15px }
 .system-start.needs-recovery { border-color:#d9944c }
 .section-heading { margin:26px 0 15px }
-.section-heading h2, .optimizer .section-heading h2 { font-size:17px; font-weight:630; letter-spacing:-.28px }
+.section-heading h2 { font-size:17px; font-weight:630; letter-spacing:-.28px }
 .section-heading h2 svg { color:var(--accent) }
 .hardware-grid { gap:14px }
 .hardware-card {
@@ -222,27 +222,17 @@ main { padding:27px var(--gutter) 0 }
 .round-button { background:var(--accent-bg); color:var(--accent); border-color:var(--accent-border) }
 
 /* Common surfaces in the tools, catalogues and settings. */
-:is(.profile-card,.feature-option,.tool-card,.application-card,.driver-card,
-    .driver-hardware>div,.driver-download-list>li,.security-card,.security-help,.search) {
+:is(.tool-card,.application-card,.driver-hardware>div,.driver-download-list>li,.security-card,.security-help,.search) {
   background:var(--surface); border-color:var(--line)
 }
-:is(.tool-card,.application-card,.driver-card,.profile-card):hover { transform:none; border-color:var(--accent) }
-.profile-card.selected {
-  background:var(--accent-panel); border-color:var(--accent); box-shadow:none
-}
-:is(.profile-card p,.changes-list small,.review-list small,.config-card small,.profile-composition p,
-    .feature-option small,.feature-choice button,.clear-choices em,.apply-bar p,.report-row p,
-    .manual-tools>p,.selection-float small,.tool-card p,.application-card p,.driver-card p,
-    .driver-hardware p,.driver-hardware small,.driver-download-body p,.driver-scope,.app-meta,
-    .restore-banner p,.security-card>p,.security-card>small,.security-check-status,.hardware-details p,
-    .footnote,.step-group-toggle small) {
+:is(.tool-card,.application-card):hover { transform:none; border-color:var(--accent) }
+:is(.manual-tools>p,.tool-card p,.application-card p,.driver-hardware p,.driver-hardware small,.driver-download-body p,.driver-scope,.app-meta,.security-card>p,.security-card>small,.security-check-status,.hardware-details p,.footnote) {
   color:var(--muted); font-size:12px; line-height:1.65
 }
-:is(.changes-list b,.feature-option b,.driver-download-body h3,.driver-hardware h3) { font-size:13px }
-:is(.profile-step-group,.changes-list>label+label,.manual-tools,.feature-choice button,.review-list>div+div) { border-color:var(--line) }
-.profile-card.selected .profile-head, .driver-hardware>div>svg { color:var(--accent) }
+:is(.driver-download-body h3,.driver-hardware h3) { font-size:13px }
+.manual-tools { border-color:var(--line) }
+.driver-hardware>div>svg { color:var(--accent) }
 :is(.driver-download-list,.application-card,.studio-heading,.studio-actions,.system-security .section-heading) .button { font-size:12px }
-.selection-float { background:var(--surface); border-color:var(--accent-border); box-shadow:0 12px 48px #0003 }
 .search { min-height:40px; color:var(--muted) }
 .search:focus-within { border-color:var(--accent) }
 .search input { font-size:13px; color:var(--neutral) }
@@ -258,14 +248,7 @@ main { padding:27px var(--gutter) 0 }
   display:block; background:currentColor; width:24px; height:24px;
   mask-size:contain; mask-repeat:no-repeat; mask-position:center
 }
-.rating-levels>div { opacity:1 }
-.rating-explanation { background:none }
-.rating-actions .button { font-size:12px }
-.power-first p,.power-first small,.windows-scope p { font-size:12px; line-height:1.55 }
-.automation-intro { margin:22px 0 16px }
-.automation-intro h2 { font-size:19px }
-.automation-intro p { max-width:none }
-.selection-float { left:calc(var(--sidebar) + var(--gutter)); right:var(--gutter) }
+.power-first p,.power-first small { font-size:12px; line-height:1.55 }
 .fps-notice { top:auto; bottom:24px }
 #root:has(.welcome) .fps-notice { bottom:76px; right:6.3vw }
 .fps-notice>svg { color:var(--accent) }
@@ -347,8 +330,7 @@ main { padding:27px var(--gutter) 0 }
   .driver-download-list .button { white-space:normal }
 }
 
-.automation-intro p, .profile-caption { color:var(--muted); font-size:12px; border-color:var(--line) }
-
-.tweak-search { width:100%; margin:0 0 11px }
-.tweak-search input { font:inherit; font-size:13px }
-.tweak-found { color:var(--muted); margin:8px 0 16px; line-height:1.55 }
+/* The in-app switch remains authoritative after a Windows visual-effects tweak. */
+.pc-studio[data-animate=true] .studio-fan-blades{animation:studio-fan-spin 5s linear infinite!important}
+.pc-studio[data-animate=true] .studio-led{animation:studio-rgb-breathe 7s ease-in-out infinite!important}
+.pc-studio[data-animate=false] :is(.studio-fan-blades,.studio-led){animation-play-state:paused!important}

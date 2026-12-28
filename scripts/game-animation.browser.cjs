@@ -203,6 +203,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  const checkTweakGuide=async()=>{
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await checkNavigation('Система');
+  await waitFor(`document.querySelector('.pc-studio')?.dataset.animate==='true'&&getComputedStyle(document.querySelector('.studio-fan-blades')).animationName==='studio-fan-spin'`,'Application motion remains available on a tweaked Windows desktop');
   // A fresh guidance schedule is tested independently of time spent in preceding checks.
   await evaluate(`sessionStorage.setItem('gtm-tweaks-guide-v2',JSON.stringify({shown:0,last:0,visited:false}))`);
   await click('Твики');await checkNavigation('Твики');await choiceShot('tweaks-active');
@@ -217,6 +218,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await waitFor(`!document.querySelector('${guide}')`,'Temporary tip clears',60);
   assert.equal(await evaluate(`JSON.parse(sessionStorage.getItem('gtm-tweaks-guide-v2')).shown`),1,'A single guide appearance is recorded');
   await evaluate(`window.__testToggleEffects()`);await checkEffects(false);
+  assert.equal(await evaluate(`document.querySelector('.pc-studio').dataset.animate`),'false');
   assert.equal(await evaluate(`!!document.querySelector('${guide}')`),false);
   await evaluate(`window.__testToggleEffects()`);await checkEffects(true);
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
@@ -423,17 +425,63 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  assert.equal(await evaluate(`window.__inspections`),inspections,'No second Windows scan on successful game removal');
  assert.equal(await evaluate(`document.querySelectorAll('.library-game [data-ready="true"]').length`),2);
  assert.deepEqual(await evaluate(`window.__cues.slice(1)`),[],'No success or failure cues while muted');
+ // Reconfirm the difference between selecting, inspecting and applying.
+ await evaluate(`window.lagophone.optimizationStatus=async()=>({ok:true,active:false,needsRecovery:false,remaining:0,checks:[{id:'game-mode',enabled:true}],windows:{version:'11',build:26100}})`);
  await click('Твики');
- const beforeFilter=await evaluate(`document.querySelector('.profile-list-heading span').textContent`);
- await evaluate(`(()=>{const e=document.querySelector('[aria-label="Поиск твиков"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'unmatched_12345');e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
- await waitFor(`!!document.querySelector('.tweak-found')&&!document.querySelector('.profile-step-group')`,'Search hides unrelated tweaks');
- assert.equal(await evaluate(`document.querySelector('.profile-list-heading span').textContent`),beforeFilter);
+ await waitFor(`document.querySelector('.tw-select-profile')?.disabled===false&&document.querySelector('[data-step="game-mode"] input')?.disabled`,'Loaded current system settings');
+ const twCount=await evaluate(`document.querySelectorAll('.tw-library .tw-option').length`);
+ assert.ok(twCount>100);
+ const previousApplies=await evaluate(`window.__requests.length`);
+ await evaluate(`window.scrollTo(0,0)`);await delay(240);await shot('black-tweak-library');
+ const chooseProfiles=async()=>{
+  await evaluate(`document.querySelector('.tw-select-profile').click()`);
+  await waitFor(`document.querySelector('dialog.tw-dialog[open]')?.querySelectorAll('.tw-preset').length===3`,'Three readable profile options');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-preset strong')].map(e=>e.textContent)`),['Базовый','Средний','Глубокий']);
+ };
+ await chooseProfiles();await shot('black-tweak-profiles');
+ let lastCount=0;
+ for(const id of ['basic','balanced','deep']){
+  await evaluate(`document.querySelector('.tw-preset[data-profile="${id}"]').click()`);
+  await waitFor(`!!document.querySelector('dialog[open] .tw-review-scroll')`,'Independent editable preview');
+  const ids=await evaluate(`[...document.querySelectorAll('.tw-review-scroll .tw-option')].map(e=>e.dataset.step)`);
+  assert.ok(ids.length>lastCount,'Each profile adds work');lastCount=ids.length;
+  assert.ok(!ids.some(key=>['game-mode','spooler','bluetooth','sysmain','search','hags','power','game-gpu'].includes(key)));
+  assert.equal(ids.includes('capture'),id==='deep');
+  await evaluate(`document.querySelector('.tw-review-scroll label').click()`);
+  assert.equal(await evaluate(`document.querySelectorAll('.tw-review-scroll input:checked').length`),ids.length-1);
+  if(id==='deep')await shot('black-tweak-review');
+  await evaluate(`document.querySelector('.tw-review-actions .secondary').click()`);
+  await waitFor(`!!document.querySelector('dialog[open] .tw-preset')`,'Back to profile choice');
+ }
+ await key('Escape',27);await waitFor(`!document.querySelector('dialog.tw-dialog[open]')`,'Escape closes previews');
+ assert.equal(await evaluate(`window.__requests.length`),previousApplies,'No mutation from profile choice');
+ const findTweak=async text=>{
+  await evaluate(`(()=>{const e=document.querySelector('[aria-label="Поиск твиков"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
+  await delay(65);
+ };
+ await findTweak('unmatched_12345');
+ assert.ok(await evaluate(`!!document.querySelector('.tw-empty')&&!document.querySelector('.tw-library .tw-option')`));
+ for(const [text,id] of [['блютуз','bluetooth'],['принтер','spooler']]){
+  await findTweak(text);
+  await evaluate(`document.querySelector('.tw-library [data-step="${id}"]').click()`);
+ }
  await evaluate(`document.querySelector('[aria-label="Очистить поиск твиков"]').click()`);
- await waitFor(`!!document.querySelector('.profile-step-group')`,'Clearing the filter restores all tweaks');
- await click('Система');
- await evaluate(`window.lagophone.optimizationStatus=async()=>({ok:true,active:false,needsRecovery:false,remaining:0,checks:[],windows:{version:'11',build:26100}})`);await click('Твики');await evaluate(`window.scrollTo(0,0)`);await delay(180);assert.ok(await evaluate(`!!document.querySelector('.selection-float')`));
- await evaluate(`document.querySelector('.apply-guide').click()`);await waitFor(`!document.querySelector('.selection-float')`,'Apply bar scrolled into view');
- await evaluate(`window.scrollTo(0,0)`);await delay(180);assert.ok(await evaluate(`!!document.querySelector('.selection-float')`));
+ await waitFor(`document.querySelectorAll('.tw-library .tw-option').length===${twCount}`,'All entries accessible again');
+ await evaluate(`document.querySelector('.tw-review-selection').click()`);
+ await waitFor(`!!document.querySelector('.tw-consent input')`,'Extra confirmation for physical devices');
+ assert.equal(await evaluate(`document.querySelector('.tw-apply').disabled`),true);
+ assert.ok(await evaluate(`document.querySelector('.tw-review-scroll').textContent.includes('PDF')&&document.querySelector('.tw-review-scroll').textContent.includes('Bluetooth')`));
+ await shot('black-manual-device-warning');
+ await evaluate(`document.querySelector('.tw-consent input').click()`);
+ await waitFor(`document.querySelector('.tw-apply')?.disabled===false`,'Reviewed actions can proceed');
+ await evaluate(`window.__savedOptimize=window.lagophone.optimize; window.lagophone.optimize=async input=>{window.__tweakPlan=input;return {ok:true,report:input.selected.map(id=>({id,status:'applied',message:'OK'}))}};document.querySelector('.tw-apply').click()`);
+ await waitFor(`!!document.querySelector('.tw-result')&&!document.querySelector('.tw-tray')`,'Applied selection clears');
+ const plan=await evaluate(`window.lagophone.optimize=window.__savedOptimize;window.__tweakPlan`);
+ assert.deepEqual(plan.selected.sort(),['bluetooth','spooler']);
+ assert.equal(plan.uses.printer,false);assert.equal(plan.uses.bluetooth,false);assert.equal(plan.uses.recording,true);
+ assert.equal(plan.power,'keep');assert.equal(plan.game,'none');
+ assert.equal(await evaluate(`document.querySelector('.power-first').textContent.includes('агрессивн')`),false);
+ assert.equal(await evaluate(`[...document.querySelectorAll('.power-first option')].some(option=>option.textContent==='GTM PC Performance')`),true);
  // White theme, desktop chrome and empty end-of-page spacing.
  await evaluate(`(async()=>{await window.__testTheme('white');sessionStorage.setItem('test-window-chrome','true')})()`);await delay(150);
  const beforeWhiteReload=await evaluate(`performance.timeOrigin`);await send('Page.reload');await waitFor(`performance.timeOrigin!==${beforeWhiteReload}&&!!document.querySelector('.app-shell')&&document.documentElement.dataset.theme==='white'&&document.documentElement.dataset.desktop==='true'&&window.__windowTheme==='white'`,'White desktop view');
@@ -465,7 +513,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  assert.equal(await evaluate(`getComputedStyle(document.documentElement,'::-webkit-scrollbar-button').display`),'none');
  assert.ok(await evaluate(`['.pc-studio','.hardware-card','aside'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`),'Plain system panels and sidebar');await shot('white-system-footer');await checkFpsStatistics('white-performance');await checkSystemSecurity('white-system-security');await checkThemedDialogs('white-app-dialog');await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});await checkThemedDialogs('white-minimum-app-dialog',true);await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
  await click('Полезные приложения');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.application-card')).backgroundImage==='none'`));await shot('white-apps');await checkDriverRecommendations('white-driver-recommendations');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.driver-recommendations .driver-download-list>li')).backgroundImage==='none'`));await shot('white-drivers');
- await click('Твики');assert.ok(await evaluate(`['.power-first','.profile-card'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`));await shot('ivory-tweaks');
+ await click('Твики');assert.ok(await evaluate(`['.power-first','.tw-option'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`));await shot('ivory-tweaks');
  await click('Оптимизация игр');await checkNavigation('Оптимизация игр');await checkEffects(true);
  await waitFor(`document.querySelectorAll('.library-game').length===2`,'Game profiles survive reload');
  assert.equal(await evaluate(`window.__requests.length`),0,'Startup never applies profiles or triggers UAC');

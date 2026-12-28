@@ -204,3 +204,60 @@ test('standalone LAGOPHONE power plan applies while system journal needs recover
 });
 
 test('installed application inspection reads Windows registries without requiring elevation',{skip},()=>{const rows=JSON.parse(ps(require('./installed-apps.cjs').query));assert.ok(Array.isArray(rows));for(const row of rows)assert.equal(typeof row.name,'string')});
+
+test('large library on Windows: apply, re-read and restore real user settings on the disposable runner only',
+ {skip:skip||process.env.LAGOPHONE_WINDOWS_INTEGRATION!=='1'},()=>{
+ const {catalog,buildPlan}=require('./optimization.cjs');
+ const {systemInput}=require('../shared/tweak-selection.mjs');
+ const specs=require('./registry-specs.json');
+ const sid=ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value');
+ const run=(mode,payload={})=>{
+  const encoded=Buffer.from(JSON.stringify({sid,...payload})).toString('base64');
+  return JSON.parse(ps(`& ${quote(worker)} -Mode '${mode}' -PayloadBase64 '${encoded}'`));
+ };
+ const initial=run('inspect');
+ assert.equal(initial.ok,true);
+ assert.equal(initial.active,false);
+ const {version,build}=initial.windows;
+ const ids=['extensions','this-pc','drive-first','folder-merge','copy-details','game-tips','key-delay','mouse-linear','search-history','task-view'];
+ const plan=buildPlan(systemInput(catalog,ids),version,version,null,build);
+ const targets=ids.flatMap(id=>specs[id]);
+ assert.ok(targets.every(t=>!t.hive&&!t.afterAbsent&&!t.requireExisting));
+ const locations=Buffer.from(JSON.stringify(targets.map(({path,name})=>({path,name})))).toString('base64');
+ const snapshot=()=>JSON.parse(ps(`
+  $targets=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${locations}'))|ConvertFrom-Json
+  $values=foreach($target in $targets){
+    $key=Get-Item -LiteralPath ('Registry::HKEY_USERS\\${sid}\\'+$target.path) -ErrorAction SilentlyContinue
+    $name=$target.name
+    if($key -and $key.GetValueNames() -contains $name){
+      @{kind=[string]$key.GetValueKind($name);value=$key.GetValue($name,$null,[Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)}
+    }else{@{kind='absent'}}
+  }
+  $values|ConvertTo-Json -Compress`));
+ const before=snapshot();
+ try{
+  const result=run('apply',plan);
+  assert.ok(result.ok,JSON.stringify(result));
+  assert.deepEqual(snapshot(),targets.map(({kind,value})=>({kind,value})));
+  const checked=run('inspect').checks;
+  for(const id of ids)assert.equal(checked.find(item=>item.id===id)?.enabled,true,id);
+  const duplicate=run('apply',plan);
+  assert.equal(duplicate.ok,true);
+  assert.equal(duplicate.noChanges,true);
+ }finally{
+  if(run('inspect').active)assert.equal(run('restore').ok,true,'Production recovery');
+ }
+ assert.deepEqual(snapshot(),before,'Full restoration including value types and absent keys');
+});
+
+test('Windows launch options: hidden PowerShell child exits with the real result code on a pre-elevated disposable runner',
+ {skip:skip||process.env.LAGOPHONE_WINDOWS_INTEGRATION!=='1'},async t=>{
+ const {elevatedWorker}=require('./windows-powershell.cjs');
+ const admin=ps('([Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)');
+ if(admin!=='True')return t.skip('No interactive privilege prompt in tests');
+ const code=await elevatedWorker(`$ErrorActionPreference='Stop'
+  if([Diagnostics.Process]::GetCurrentProcess().MainWindowHandle -ne [IntPtr]::Zero){exit 91}
+  if(-not (Test-Path -LiteralPath ${quote(worker)})){exit 92}
+  exit 10`);
+ assert.equal(code,10);
+});

@@ -1,11 +1,11 @@
 const {test}=require('node:test');const assert=require('node:assert/strict');
 const catalog=require('../shared/optimization.json'),specs=require('./registry-specs.json');const {buildPlan}=require('./optimization.cjs');const {forWindows,supportsWindows}=require('../shared/windows-compatibility.mjs');
 const input=extra=>({profile:'deep',uses:Object.fromEntries(catalog.features.map(f=>[f.id,false])),power:'keep',game:'none',sysmain:false,selected:['game-mode'],...extra});
-test('selected Windows changes actual actions, feature names and profile counts',()=>{
+test('selected Windows changes actual actions, feature names and library compatibility tiers',()=>{
  const ten=forWindows(catalog.steps,'10',19045),eleven=forWindows(catalog.steps,'11',26100);
  assert.ok(ten.some(s=>s.id==='activity-sync'));assert.ok(ten.some(s=>s.id==='desktop-peek'));assert.ok(!eleven.some(s=>['activity-sync','desktop-peek'].includes(s.id)));
  assert.match(ten.find(s=>s.id==='widgets').name,/Новости и интересы/);assert.match(eleven.find(s=>s.id==='widgets').name,/виджетов/);
- assert.deepEqual(catalog.profiles.map(p=>ten.filter(s=>!s.special&&s.level<=p.level).length),[18,34,42]);assert.deepEqual(catalog.profiles.map(p=>eleven.filter(s=>!s.special&&s.level<=p.level).length),[18,33,40]);
+ assert.deepEqual(catalog.profiles.map(p=>ten.filter(s=>!s.special&&s.level<=p.level).length),[18,88,104]);assert.deepEqual(catalog.profiles.map(p=>eleven.filter(s=>!s.special&&s.level<=p.level).length),[18,100,116]);
  assert.ok(!forWindows(catalog.features,'11').some(f=>['activitySync','peek'].includes(f.id)));
 });
 test('builder refuses incompatible Windows IDs and build-specific features even if a renderer sends them',()=>{

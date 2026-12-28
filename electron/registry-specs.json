@@ -412,5 +412,921 @@
       "restart": true,
       "tier": 1
     }
+  ],
+  "game-tips": [
+    {
+      "path": "Software\\Microsoft\\GameBar",
+      "name": "ShowStartupPanel",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "controller-gamebar": [
+    {
+      "path": "Software\\Microsoft\\GameBar",
+      "name": "UseNexusForGameBarEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 15063,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "game-background": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR",
+      "name": "HistoricalCaptureEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 15063,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "mouse-linear": [
+    {
+      "path": "Control Panel\\Mouse",
+      "name": "MouseSpeed",
+      "value": "0",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    },
+    {
+      "path": "Control Panel\\Mouse",
+      "name": "MouseThreshold1",
+      "value": "0",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    },
+    {
+      "path": "Control Panel\\Mouse",
+      "name": "MouseThreshold2",
+      "value": "0",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "mouse-trails": [
+    {
+      "path": "Control Panel\\Mouse",
+      "name": "MouseTrails",
+      "value": "0",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "mouse-autojump": [
+    {
+      "path": "Control Panel\\Mouse",
+      "name": "SnapToDefaultButton",
+      "value": "0",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "mouse-locate": [
+    {
+      "path": "Control Panel\\Mouse",
+      "name": "MouseSonar",
+      "value": "1",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "mouse-wheel": [
+    {
+      "path": "Control Panel\\Desktop",
+      "name": "MouseWheelRouting",
+      "value": 2,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "key-delay": [
+    {
+      "path": "Control Panel\\Keyboard",
+      "name": "KeyboardDelay",
+      "value": "0",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "key-repeat": [
+    {
+      "path": "Control Panel\\Keyboard",
+      "name": "KeyboardSpeed",
+      "value": "31",
+      "kind": "String",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "print-screen": [
+    {
+      "path": "Control Panel\\Keyboard",
+      "name": "PrintScreenKeyForSnippingEnabled",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 17763,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "extensions": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "HideFileExt",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "hidden-files": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "Hidden",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "this-pc": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "LaunchTo",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "file-checks": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "AutoCheckSelect",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "folder-merge": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "HideMergeConflicts",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "nav-tree": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "NavPaneExpandToCurrentFolder",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "compact-files": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "UseCompactMode",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 22000,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "keep-folders": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "PersistBrowsers",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "copy-details": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\OperationStatusManager",
+      "name": "EnthusiastMode",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "drive-first": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer",
+      "name": "ShowDriveLettersFirst",
+      "value": 4,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "usb-autoplay": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers",
+      "name": "DisableAutoplay",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "confirm-delete": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Explorer",
+      "name": "ConfirmFileDelete",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "file-thumbnails": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "IconsOnly",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "file-size": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "FolderContentsInfoTip",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "separate-folders": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "SeparateProcess",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "taskbar-left": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "TaskbarAl",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 22000,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "task-view": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "ShowTaskViewButton",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "last-active": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "LastActiveClick",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "end-task": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings",
+      "name": "TaskbarEndTask",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 22631,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "badges": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "TaskbarBadges",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 14393,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "hide-search": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+      "name": "SearchboxTaskbarMode",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "taskbar-monitor": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "MMTaskbarEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "clock-seconds": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "ShowSecondsInSystemClock",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 22631,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "taskbar-ungroup": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "TaskbarGlomLevel",
+      "value": 2,
+      "kind": "DWord",
+      "minBuild": 22631,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "no-snap-assist": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "SnapAssist",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "no-snap-hover": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "EnableSnapAssistFlyout",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 22000,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "no-snap-bar": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "EnableSnapBar",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 22621,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "no-shake": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "DisallowShaking",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "alt-tab-apps": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "MultiTaskingAltTabFilter",
+      "value": 3,
+      "kind": "DWord",
+      "minBuild": 19042,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "dark-windows": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      "name": "SystemUsesLightTheme",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 18362,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "dark-apps": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+      "name": "AppsUseLightTheme",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 17763,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "scrollbars": [
+    {
+      "path": "Control Panel\\Accessibility",
+      "name": "DynamicScrollbars",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 17134,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "wallpaper-quality": [
+    {
+      "path": "Control Panel\\Desktop",
+      "name": "JPEGImportQuality",
+      "value": 100,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "control-panel-view": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ControlPanel",
+      "name": "AllItemsIconView",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\ControlPanel",
+      "name": "StartupPage",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "tailored-ads": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Privacy",
+      "name": "TailoredExperiencesWithDiagnosticDataEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 15063,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "input-statistics": [
+    {
+      "path": "Software\\Microsoft\\Input\\TIPC",
+      "name": "Enabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 17134,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "input-learning": [
+    {
+      "path": "Software\\Microsoft\\InputPersonalization",
+      "name": "RestrictImplicitTextCollection",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    },
+    {
+      "path": "Software\\Microsoft\\InputPersonalization",
+      "name": "RestrictImplicitInkCollection",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "online-speech": [
+    {
+      "path": "Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy",
+      "name": "HasAccepted",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 17134,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "language-list": [
+    {
+      "path": "Control Panel\\International\\User Profile",
+      "name": "HttpAcceptLanguageOptOut",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "launch-tracking": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "Start_TrackProgs",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "clipboard-sync": [
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+      "name": "AllowCrossDeviceClipboard",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 17763,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
+  ],
+  "lock-notices": [
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\System",
+      "name": "DisableLockScreenAppNotifications",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
+  ],
+  "location-search": [
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+      "name": "AllowSearchToUseLocation",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
+  ],
+  "finish-setup": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+      "name": "ScoobeSystemSettingEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "suggested-toasts": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Notifications\\Settings\\Windows.SystemToast.Suggested",
+      "name": "Enabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "share-promos": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\CDP",
+      "name": "EnablePromotionalAppsForShare",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 22631,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "start-tips": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "Start_IrisRecommendations",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 22631,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "phone-start": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Start\\Companions\\Microsoft.YourPhone_8wekyb3d8bbwe",
+      "name": "IsEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 26100,
+      "tier": 1,
+      "restart": true,
+      "requireExisting": true
+    }
+  ],
+  "feedback-requests": [
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\DataCollection",
+      "name": "DoNotShowFeedbackNotifications",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 16299,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
+  ],
+  "start-recent": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Start",
+      "name": "ShowRecentList",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 22000,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "start-frequent": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Start",
+      "name": "ShowFrequentList",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 22000,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "search-history": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+      "name": "IsDeviceSearchHistoryEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 18362,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "store-results": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+      "name": "IsStoreSuggestionsEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 26100,
+      "tier": 1,
+      "restart": true,
+      "requireExisting": true
+    }
+  ],
+  "search-usb": [
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+      "name": "DisableRemovableDriveIndexing",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
+  ],
+  "remote-search": [
+    {
+      "path": "SOFTWARE\\Policies\\Microsoft\\Windows\\Windows Search",
+      "name": "PreventRemoteQueries",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
+  ],
+  "store-background": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications",
+      "name": "GlobalUserDisabled",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 15063,
+      "tier": 2,
+      "restart": true,
+      "maxBuild": 21999
+    }
+  ],
+  "fast-startup": [
+    {
+      "path": "SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Power",
+      "name": "HiberbootEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 10240,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine",
+      "requireExisting": true
+    }
+  ],
+  "default-printer": [
+    {
+      "path": "Software\\Microsoft\\Windows NT\\CurrentVersion\\Windows",
+      "name": "LegacyDefaultPrinterMode",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 10586,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "edge-news": [
+    {
+      "path": "Software\\Policies\\Microsoft\\Edge",
+      "name": "NewTabPageContentEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "edge-coupons": [
+    {
+      "path": "Software\\Policies\\Microsoft\\Edge",
+      "name": "EdgeShoppingAssistantEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "edge-promos": [
+    {
+      "path": "Software\\Policies\\Microsoft\\Edge",
+      "name": "ShowRecommendationsEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "edge-rewards": [
+    {
+      "path": "Software\\Policies\\Microsoft\\Edge",
+      "name": "ShowMicrosoftRewards",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "edge-default": [
+    {
+      "path": "Software\\Policies\\Microsoft\\Edge",
+      "name": "DefaultBrowserSettingEnabled",
+      "value": 0,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "edge-newtab-links": [
+    {
+      "path": "Software\\Policies\\Microsoft\\Edge",
+      "name": "NewTabPageHideDefaultTopSites",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 19041,
+      "tier": 1,
+      "restart": true
+    }
+  ],
+  "notepad-ai": [
+    {
+      "path": "SOFTWARE\\Policies\\WindowsNotepad",
+      "name": "DisableAIFeatures",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 26100,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
+  ],
+  "paint-ai": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+      "name": "DisableCocreator",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 26100,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+      "name": "DisableGenerativeFill",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 26100,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    },
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+      "name": "DisableImageCreator",
+      "value": 1,
+      "kind": "DWord",
+      "minBuild": 26100,
+      "tier": 2,
+      "restart": true,
+      "hive": "machine"
+    }
   ]
 }

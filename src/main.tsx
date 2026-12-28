@@ -146,6 +146,16 @@ function App(){
  function choiceDismissed(){if(screenStage.current!=='dismiss')return;setOsSelection(null);clearScreenTransition()}
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setHelp(false);setConfirm(null)}};document.addEventListener('keydown',onKey);return()=>document.removeEventListener('keydown',onKey)},[]);
  const native=!!window.lagophone&&!system.demo;
+ // The game library and driver UI remain mounted while switching sections.
+ // Replaying the short reveal here avoids reloading their native data just to animate.
+ React.useLayoutEffect(()=>{
+   if(!version||!effects.enabled||introActive)return;
+   const node=document.querySelector<HTMLElement>('main.section-stage');
+   if(!node?.animate)return;
+   const reveal=node.animate([{opacity:.55,transform:effects.reduced?'none':'translateY(5px)'},{opacity:1,transform:'none'}],
+     {duration:effects.reduced?140:210,easing:'ease-out'});
+   return ()=>reveal.cancel();
+ },[page,version,effects.enabled,effects.reduced,introActive]);
  const refreshOptimization=()=>{
    if(!native)return Promise.resolve();
    if(optimizationRequest.current)return optimizationRequest.current;
@@ -218,6 +228,7 @@ function App(){
  <main className="section-stage" data-page={page} data-transitions={effects.enabled} data-reduced-motion={effects.reduced}>
  <div className="page-title">
    <div><h1>{headings[page][0]}</h1>{headings[page][1]&&<p>{headings[page][1]}</p>}</div>
+   {page==='tweaks'&&<button className="button secondary" onClick={()=>{const target=document.querySelector<HTMLElement>('.power-first');target?.scrollIntoView({block:'center'});target?.querySelector('select')?.focus({preventScroll:true})}}><Zap size={15}/>План питания</button>}
    {(page==='system'||page==='drivers')&&<button className="button secondary" onClick={()=>{void refresh();if(page==='system')void refreshOptimization()}} disabled={loading} aria-label="Обновить данные">
     <RefreshCw size={15} className={loading?'spin':''}/>{loading?'Обновление…':'Обновить данные'}</button>}
  </div>
@@ -248,7 +259,7 @@ function App(){
   <HardwareDetails system={system} selection={hardwareSelection}/>
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
   <SystemSecurity refreshKey={securityRefresh}/>
-  <Computer system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>
+  <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>
   <div className="bottom-cards"><div className="quick-card"><span className="quick-icon"><Settings2 size={21}/></span><div><h3>Инструменты Windows</h3><p>Очистка, автозагрузка и настройки Windows.</p></div><button className="round-button" aria-label="Открыть твики" onClick={()=>{setPage('tweaks');window.scrollTo(0,0)}}><ArrowUpRight size={20}/></button></div><div className="uptime-card"><Clock3 size={21}/><div><span>ВРЕМЯ РАБОТЫ</span><b>{system.uptime??'—'} ч <small>с последнего запуска</small></b></div><Activity size={38} className="uptime-graph"/></div></div>
  </>}
  {<div hidden={page!=='tweaks'}><OptimizationPanel active={page==='tweaks'} native={native} version={version} actualVersion={system.version} build={system.build} mismatch={mismatch} status={optState} error={optError} checking={checkingOptimization} onRefresh={refreshOptimization} onOperationFinished={(response,mode)=>{operationCue(response);setRestartRequest(mode==='apply'?response.restart||null:null);setOptState(previous=>previous?{...previous,running:false,operation:null}:previous);setActivityRevision(value=>value+1)}}/><details hidden={page!=='tweaks'} className="manual-tools"><summary>Дополнительные инструменты Windows и очистка</summary><p>Эти действия выполняются отдельно от обратимого профиля. Очистка файлов необратима.</p><div className="tool-grid">{tweaks.filter(t=>['temp','apps','optimize','startup'].includes(t.id)).map(t=><article className="tool-card" data-action-id={t.id} key={t.id}><div className="tool-top"><span className="tile-icon"><t.icon size={22}/></span><span className="tag">{t.tag}</span></div><h3>{t.name}</h3><p>{t.desc}</p><button disabled={!!busy||mismatch} className="button secondary" onClick={()=>setConfirm(t.id)}>{busy===t.id?'Выполнение…':t.button}<ArrowUpRight size={14}/></button></article>)}</div></details></div>}

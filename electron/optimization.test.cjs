@@ -117,3 +117,62 @@ test('a manually selected game can receive only game actions',()=>{
  assert.throws(()=>buildPlan(input({scope:'game',game:id,selected:['game-gpu']}),'11','11',null));
  assert.throws(()=>buildPlan(input({scope:'game',game:id,selected:['transparency']}),'11','11',gamePath));
 });
+test('the three prepared profiles are cumulative, compatible and never pick a service, peripheral or experimental item',()=>{
+ const {presetSteps,systemInput}=require('../shared/tweak-selection.mjs');
+ const {forWindows}=require('../shared/windows-compatibility.mjs');
+ assert.deepEqual(catalog.profiles.map(p=>p.name),['Базовый','Средний','Глубокий']);
+ const allowlist=catalog.profiles.flatMap(p=>p.additions);
+ assert.equal(allowlist.length,new Set(allowlist).size);
+ for(const id of allowlist)assert.ok(catalog.steps.find(s=>s.id===id),id);
+ for(const [version,build,expected] of [['10',19045,[10,21,31]],['11',26100,[10,21,30]]]){
+  const available=forWindows(catalog.steps,version,build);
+  let previous=[];
+  for(const p of catalog.profiles){
+   const rows=presetSteps(catalog.profiles,p.id,available);
+   assert.ok(rows.every(s=>!s.special&&!s.service&&!s.experimental&&!s.sensitive));
+   const ids=rows.map(s=>s.id);
+   assert.equal(ids.length,expected[p.level]);
+   assert.ok(previous.every(id=>ids.includes(id)));
+   assert.equal(ids.includes('capture'),p.id==='deep');
+   const input=systemInput(catalog,ids,p.id);
+   assert.equal(input.power,'keep');assert.equal(input.game,'none');
+   for(const feature of ['printer','bluetooth','search','oneDrive'])assert.equal(input.uses[feature],true);
+   assert.deepEqual(buildPlan(input,version,version,null,build).ids,ids);
+   previous=ids;
+  }
+ }
+});
+test('every selectable library action produces exactly one compatible native change request, with no companion actions',()=>{
+ const {systemInput,searchTweaks}=require('../shared/tweak-selection.mjs');
+ const {forWindows}=require('../shared/windows-compatibility.mjs');
+ const tested=new Set();
+ for(const [version,build] of [['10',19045],['11',26100]]){
+  const rows=forWindows(catalog.steps,version,build).filter(s=>!s.special);
+  assert.ok(rows.length>=100);
+  for(const s of rows){
+   assert.ok(s.label&&s.summary&&s.summary.length<=145,s.id);
+   const request=systemInput(catalog,[s.id]);
+   assert.deepEqual(buildPlan(request,version,version,null,build).ids,[s.id]);
+   if(s.service)assert.equal(s.sensitive,true);
+   tested.add(s.id);
+  }
+  for(const [text,match] of [['ПРИНТЕР','spooler'],['блютуз','bluetooth'],['hags','hags'],['МЫШЬ ускорение','mouse-linear']]){
+   assert.ok(searchTweaks(rows,text,'',new Set()).some(s=>s.id===match),text);
+  }
+  assert.deepEqual(searchTweaks(rows,'','selected',new Set(['spooler'])).map(s=>s.id),['spooler']);
+  for(const id of ['game-gpu','power','wrong'])assert.throws(()=>systemInput(catalog,[id]));
+ }
+ assert.equal(tested.size,catalog.steps.filter(s=>!s.special).length);
+});
+test('even a full library request stays below the Windows command line limit',async()=>{
+ const {systemInput}=require('../shared/tweak-selection.mjs');
+ const {forWindows}=require('../shared/windows-compatibility.mjs');
+ const {elevatedWorker}=require('./windows-powershell.cjs');
+ const rows=forWindows(catalog.steps,'11',26100).filter(s=>!s.special);
+ const plan=buildPlan(systemInput(catalog,rows.map(s=>s.id)),'11','11',null,26100);
+ const encoded=Buffer.from(JSON.stringify({...plan,sid:'S-1-5-21-1-2-3-1000'}),'utf8').toString('base64');
+ const code=await elevatedWorker(`& '${'w'.repeat(260)}' -Mode apply -PayloadBase64 '${encoded}' -ResultPath '${'r'.repeat(260)}'`,(program,args,opts,done)=>{
+  assert.ok(program.length+args.join(' ').length<32000);done(null,'0');
+ });
+ assert.equal(code,0);
+});

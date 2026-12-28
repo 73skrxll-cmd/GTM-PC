@@ -452,5 +452,44 @@ try {
  Write-Output 'PASS: game library persistence, targeted recovery, shared EXE priority, external changes and independent removal'
  $statePath=$systemPath
  Assert (Restore-State (Read-State)) 'Fixture system journal remains independently usable'
+ # Exercise the whole expanded library through production targeting,
+ # journal validation, writes, status verification and rollback using fakes.
+ $catalog=Get-Content -LiteralPath (Join-Path $PSScriptRoot '../shared/optimization.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+ $tested=@{}
+ foreach($build in @(19045,26100)){
+  $payload=@{profile='deep';game='none'}
+  $previousState=$null;$script:values=@{};$script:report.Clear()
+  $entries=New-Object Collections.ArrayList
+  $total=0
+  foreach($step in @($catalog.steps | Where-Object {$_.source})){
+   $id=$step.id
+   if(!(Registry-Compatible $id $build)){continue}
+   $tested[$id]=$true
+   $specs=$registry[$id]
+   foreach($spec in $specs){
+    $total++
+    if($spec.requireExisting -or ($total % 2 -eq 0)){
+     $prior=if($spec.kind -eq 'String'){@{exists=$true;kind='String';value='42'}}else{@{exists=$true;kind='DWord';value=77}}
+     Write-Registry (Resolve-RegistryPath $spec) $spec.name $prior
+    }
+   }
+   Invoke-Expression $prepareRegistry.Extent.Text
+  }
+  Assert ($total -gt 50 -and $entries.Count -eq $total) 'Every selected and compatible target must be captured'
+  $state=New-ApplyState $null $payload $entries;Save-State $state
+  Invoke-Expression $batch.Extent.Text
+  Assert $result.ok 'All new library writes must be accepted'
+  $persisted=Read-State
+  Assert ($persisted.entries.Count -eq $total) 'All targets must survive journal decoding'
+  foreach($item in $persisted.entries){
+   Assert (Same-Registry (Get-Registry $item.path $item.name) $item.after) ('Write mismatch '+$item.id)
+  }
+  Assert (Restore-State $persisted) 'Library changes must remain reversible'
+  foreach($item in $persisted.entries){
+   Assert (Same-Registry (Get-Registry $item.path $item.name) $item.before) ('Restoration mismatch '+$item.id)
+  }
+ }
+ Assert ($tested.Count -eq @($catalog.steps | Where-Object {$_.source}).Count) 'No library target left untested'
+ Write-Output ('PASS: '+$tested.Count+' new library actions, exact round-trip across two Windows build fixtures')
  Write-Output 'PASS: production rollback logic: absent values, interrupted apply, conflict protection, retry journal, tamper rejection, delayed services, power restore, automatic batch rollback, autorun type, owned scheme lifecycle/failure, per-game flag preservation, optional privacy/Explorer build gating and exact rollback, applied profile audits and game verification'
 } finally {Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}
