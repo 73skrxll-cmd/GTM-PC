@@ -133,6 +133,7 @@ function App(){
  }
  function advanceChoice(expected:WindowsChoice['stage'],next:WindowsChoice['stage']){
   if(!screenTransition.current||screenStage.current!==expected)return false;
+  if(expected==='travel'&&next==='title')playCue('confirm');
   screenStage.current=next;setOsSelection(choice=>choice?{...choice,stage:next}:null);return true;
  }
  function titleShown(){
@@ -144,6 +145,19 @@ function App(){
   },time.hold));
  }
  function choiceDismissed(){if(screenStage.current!=='dismiss')return;setOsSelection(null);clearScreenTransition()}
+ // Recover if Windows, a hidden tab or a renderer interruption suppresses
+ // animationend. Identity checks in advanceChoice ignore late duplicate events.
+ useEffect(()=>{
+  const stage=osSelection?.stage;
+  if(!stage||stage==='hold')return;
+  const timeout=setTimeout(()=>{
+   if(stage==='travel')advanceChoice('travel','title');
+   if(stage==='title')titleShown();
+   if(stage==='reveal')advanceChoice('reveal','dismiss');
+   if(stage==='dismiss')choiceDismissed();
+  },windowsChoiceTiming()[stage]+180);
+  return ()=>clearTimeout(timeout);
+ },[osSelection?.stage]);
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setHelp(false);setConfirm(null)}};document.addEventListener('keydown',onKey);return()=>document.removeEventListener('keydown',onKey)},[]);
  const native=!!window.lagophone&&!system.demo;
  // The game library and driver UI remain mounted while switching sections.

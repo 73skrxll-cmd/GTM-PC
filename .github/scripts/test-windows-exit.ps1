@@ -22,7 +22,7 @@ function Wait-GtmWindow($launcher) {
     } while ($clock.Elapsed.TotalSeconds -lt 55)
     throw 'No visible GTM PC main window on the disposable desktop.'
 }
-function Test-GtmClose([string]$Executable, [int]$DelayMs, [switch]$SecondLaunch) {
+function Test-GtmClose([string]$Executable, [int]$DelayMs, [switch]$SecondLaunch, [switch]$ImmediateRelaunch) {
     if (@(Get-GtmProcesses).Count) { throw 'A previous GTM PC process is still alive.' }
     $launcher = Start-Process -FilePath $Executable -PassThru
     $main = Wait-GtmWindow $launcher
@@ -37,8 +37,26 @@ function Test-GtmClose([string]$Executable, [int]$DelayMs, [switch]$SecondLaunch
     $null = $launcher.Handle
     $watch = [Diagnostics.Stopwatch]::StartNew()
     if (!$main.CloseMainWindow()) { throw 'Windows rejected the close request.' }
+    if ($ImmediateRelaunch) {
+        # Model double-clicking the same EXE while the first launcher still
+        # owns its extraction directory. Do not wait for cleanup before launch.
+        $next = Start-Process -FilePath $Executable -PassThru
+    }
     if (!$main.WaitForExit(8000)) { throw "Main process survived the close request ($DelayMs ms from first frame)." }
     if (!$launcher.WaitForExit(12000)) { throw 'The portable launcher is still locking its file.' }
+    if ($ImmediateRelaunch) {
+        $previousId = $main.Id
+        if ($main.ExitCode -ne 0 -or $launcher.ExitCode -ne 0) { throw 'The first launch did not close normally.' }
+        $launcher = $next
+        $main = Wait-GtmWindow $launcher
+        if ($main.Id -eq $previousId) { throw 'Windows returned the closed instance.' }
+        $null = $launcher.Handle
+        Write-Host 'PASS new window after reopening the portable EXE immediately after WM_CLOSE.'
+        $watch.Restart()
+        if (!$main.CloseMainWindow() -or !$main.WaitForExit(8000) -or !$launcher.WaitForExit(12000)) {
+            throw 'The reopened application did not close normally.'
+        }
+    }
     while (@(Get-GtmProcesses).Count -and $watch.Elapsed.TotalSeconds -lt 15) { Start-Sleep -Milliseconds 50 }
     if (@(Get-GtmProcesses).Count) { throw 'Electron helpers survived the last window.' }
     if ($main.ExitCode -ne 0 -or $launcher.ExitCode -ne 0) { throw "Abnormal exit ($($main.ExitCode), $($launcher.ExitCode))." }
@@ -50,7 +68,7 @@ $portable = @(Get-ChildItem 'release/GTM-PC-Portable-*-x64.exe')
 if ($portable.Count -ne 1) { throw 'Expected exactly one portable build.' }
 $testDir = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP ("GtmExit-" + [guid]::NewGuid().ToString('N')))
 $first = Join-Path $testDir.FullName 'GTM portable.exe'
-$second = Join-Path $testDir.FullName 'GTM renamed.exe'
+$second = Join-Path $testDir.FullName 'GTM PC.exe'
 Copy-Item -LiteralPath $portable[0].FullName -Destination $first
 Test-GtmClose $first 0
 Move-Item -LiteralPath $first -Destination $second
@@ -60,4 +78,6 @@ Test-GtmClose $unpacked 0
 Test-GtmClose $unpacked 4600
 Test-GtmClose $first 0 -SecondLaunch
 Move-Item -LiteralPath $first -Destination $second
+Test-GtmClose $second 0 -ImmediateRelaunch
+Move-Item -LiteralPath $second -Destination $first
 Write-Host 'PASS immediate close, repeated launch, delayed FPS startup and portable file moves.'

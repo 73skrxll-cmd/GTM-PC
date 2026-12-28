@@ -20,3 +20,25 @@
 @keyframes os-welcome-out{from{opacity:1}to{opacity:0}}
 @keyframes os-workspace-reveal{from{opacity:0}to{opacity:1}}
 @keyframes os-choice-dismiss{from{opacity:1}to{opacity:0}}
+
+/* Only the centred Windows mark emits the completion burst. */
+.os-confirm-burst {
+  position:absolute;left:50vw;top:50vh;transform:translate(-50%,-50%);
+  width:min(1100px,100vw);height:min(820px,100vh);
+  pointer-events:none;user-select:none
+}
+.os-selection-overlay:is([data-stage=title],[data-stage=hold]) .os-choice-mark .windows-logo {
+  animation:os-success-light 1.15s ease-out both!important
+}
+@keyframes os-success-light {
+  0%,100% { filter:none }
+  13% { filter:drop-shadow(0 0 10px #8fffc191) drop-shadow(0 0 25px #11f27370) }
+}
+:root[data-theme=white] .os-selection-overlay:is([data-stage=title],[data-stage=hold]) .os-choice-mark .windows-logo {
+  animation-name:os-success-day!important
+}
+@keyframes os-success-day {
+  0%,100% { color:var(--source-ink) }
+  20% { color:#005438 }
+}
+#root:has(.os-selection-overlay,.brand-intro) .fps-notice { visibility:hidden }

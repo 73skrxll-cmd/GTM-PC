@@ -1,0 +1,108 @@
+import {useEffect,useRef} from 'react';
+
+// Short, single-shot effect. Motion is derived from elapsed time so a slow
+// frame or a change in display frequency cannot stretch out the transition.
+const lifetime=1250;
+function sparks(){
+ let seed=4271;
+ const next=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ return Array.from({length:176},(_,i)=>{
+  const angle=i*2.39996323+next()*.14,depth=.32+.68*next();
+  const speed=120+next()*275;
+  return {
+   x:Math.cos(angle),y:Math.sin(angle),distance:speed,
+   width:.7+depth*1.7,streak:i%4===0,delay:next()*115,
+   drag:2.6+next()*2.2,gravity:10+next()*62,life:570+next()*560,
+   tint:Math.floor(next()*4),shine:depth,twist:next()*17-8
+  };
+ });
+}
+const particles=sparks();
+const clamp=(t:number)=>Math.max(0,Math.min(1,t));
+const dark=['#27f7a2','#5bffab','#13d378','#bdffe2'];
+const light=['#089151','#05aa60','#006d46','#009955'];
+
+export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,bright:boolean){
+ const c=canvas.getContext('2d');
+ if(!c)return;
+ const w=canvas.width,h=canvas.height;
+ c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);
+ if(elapsed>=lifetime)return;
+ const scale=Math.min(w/1040,h/790);
+ c.setTransform(scale,0,0,scale,w/2,h/2);
+ c.save();
+ const palette=bright?light:dark;
+ const t=clamp(elapsed/lifetime);
+ const bloom=(.72+.28*Math.sin(Math.PI*clamp(elapsed/240)))*(1-t)**1.65;
+ const halo=(radius:number,yscale:number,alpha:number)=>{
+  c.save();
+  c.scale(1,yscale);
+  const g=c.createRadialGradient(0,0,0,0,0,radius);
+  g.addColorStop(0,bright?'#3eff96':'#24ef89');
+  g.addColorStop(.38,bright?'#10ec85b0':'#00e68188');
+  g.addColorStop(.7,bright?'#0de77d36':'#00b66629');
+  g.addColorStop(1,'#00a95600');
+  c.globalAlpha=alpha;c.fillStyle=g;c.fillRect(-radius,-radius,2*radius,2*radius);c.restore();
+ }
+ halo(240+220*(1-Math.exp(-4*t)),.87,bloom*(bright?.70:.69));
+ halo(122+130*t,1,bloom*(bright?.48:.55));
+ halo(420, .046, .54*(1-clamp(elapsed/345))**2);
+ const wave=clamp(elapsed/640);
+ if(wave<1){
+  const radius=60+211*(1-(1-wave)**2.1);
+  c.beginPath();c.arc(0,0,radius,0,Math.PI*2);
+  c.lineWidth=1.1;c.globalAlpha=.44*(1-wave)**2;c.strokeStyle=palette[1];c.stroke();
+ }
+ c.lineCap='round';
+ for(const p of particles){
+  const u=(elapsed-p.delay)/p.life;
+  if(u<0||u>=1)continue;
+  const offset=p.distance*(1-Math.exp(-p.drag*u)),r=53+offset;
+  const x=p.x*r*1.14-p.twist*u*p.y,y=p.y*r*.91+p.twist*u*p.x+p.gravity*u*u;
+  // Leave the selected Windows name clear even at peak brightness.
+  const textSpace=clamp((Math.abs(x)-88)/32)+clamp((Math.abs(y-108)-15)/24);
+  const visibility=clamp(textSpace)*clamp((r-67)/24);
+  if(!visibility)continue;
+  const fade=clamp(1.34*(1-u*u)*clamp((1-u)*2.4)*p.shine*visibility);
+  const streak=p.streak?32*Math.exp(-4.3*u)+2.5:1.6;
+  const length=streak*p.shine;
+  c.globalAlpha=fade;
+  c.strokeStyle=palette[p.tint];
+  c.lineWidth=p.width*(1-.45*u);
+  c.beginPath();c.moveTo(x,y);c.lineTo(x-p.x*length,y-p.y*length);
+  c.stroke();
+  if(p.shine>.8){
+   const r=p.width*3.1;
+   const glow=c.createRadialGradient(x,y,0,x,y,r);
+   glow.addColorStop(0,palette[p.tint]);glow.addColorStop(1,palette[p.tint]+'00');
+   c.fillStyle=glow;c.globalAlpha=.36*fade;
+   c.fillRect(x-r,y-r,2*r,2*r);
+  }
+ }
+ c.restore();
+}
+
+export function SelectionBurst(){
+ const ref=useRef<HTMLCanvasElement>(null);
+ useEffect(()=>{
+  const canvas=ref.current!;
+  const bright=document.documentElement.dataset.theme==='white';
+  const fit=()=>{
+   const zoom=Math.min(devicePixelRatio,1.5);
+   canvas.width=Math.round(canvas.clientWidth*zoom);
+   canvas.height=Math.round(canvas.clientHeight*zoom);
+  };
+  fit();
+  const start=performance.now();
+  let frame=0;
+  const draw=(now:number)=>{
+   const elapsed=Math.max(0,now-start);
+   drawSelectionBurst(canvas,elapsed,bright);
+   if(elapsed<lifetime)frame=requestAnimationFrame(draw);
+  };
+  draw(start);
+  window.addEventListener('resize',fit);
+  return ()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',fit)};
+ },[]);
+ return <canvas className="os-confirm-burst" ref={ref} aria-hidden="true"/>;
+}

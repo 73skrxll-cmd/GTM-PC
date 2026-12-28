@@ -55,14 +55,14 @@ function sweep(c:Brush,x:number){
 }
 
 function wordmark(c:Brush,ms:number){
- const travel=step(ms,140,1830), slit=-160+travel*1120;
+ const travel=step(ms,0,1800), slit=-118+travel*1078;
  c.save();
  c.translate(-204,-75);
  c.transform(1,0,-.165,1,16.5,0);
  const tone=silver(c,0,100),reflection=sweep(c,slit);
  const pass=sweep(c,-250+step(ms,1770,2850)*1310);
  for(let i=0;i<lettering.length;i++){
-  const path=lettering[i],show=step(ms,230+i*175,1010+i*175);
+  const path=lettering[i],show=step(ms,75+i*195,950+i*190);
   c.save();
   c.translate(0,10*(1-show));
   c.strokeStyle=reflection;
@@ -79,8 +79,9 @@ function wordmark(c:Brush,ms:number){
   c.restore();
  }
  c.restore();
- light(c,slit-187,-73,155,28,'#96caff',.42*after(ms-971,474));
- light(c,slit-187,-73,96,1.8,'#e3faff',.93*after(ms-971,400));
+ const glimmer=step(ms,0,300)*after(ms-850,555);
+ light(c,slit-187,-73,155,28,'#96caff',.42*glimmer);
+ light(c,slit-187,-73,96,1.8,'#e3faff',.93*glimmer);
 
  const caption=step(ms,1770,2430);
  if(caption>0){
@@ -117,30 +118,45 @@ function route(progress:number){
  const y=712*q*q*q+3*649*q*q*p+3*365*q*p*p+258*p*p*p;
  const dx=916*q*q+2*q*p+138*p*p;
  const dy=-63*q*q-568*q*p-107*p*p;
- return {x,y,angle:Math.atan2(dy,dx)-Math.atan2(-107,138)};
+ const heading=Math.atan2(dy,dx);
+ return {x,y,angle:heading-Math.atan2(-107,138),nx:-Math.sin(heading),ny:Math.cos(heading)};
+}
+// Draw a continuous, tapered ribbon along each engine's path. Separate
+// strokes would overlap at their caps and turn into dots on small screens.
+function contrails(c:Brush,speed:number,alpha:number){
+ const length=Math.min(speed,.53);
+ if(length<.001||alpha<=0)return;
+ const points=Array.from({length:43},(_,i)=>route(speed-length*i/42));
+ const first=points[0],last=points[42];
+ const color=c.createLinearGradient(first.x,first.y,last.x,last.y);
+ color.addColorStop(0,'#83deff');
+ color.addColorStop(.14,'#218aff');
+ color.addColorStop(.44,'#0064ffad');
+ color.addColorStop(1,'#005eff00');
+ c.save();
+ c.globalAlpha=alpha*step(speed,0,.24);
+ c.fillStyle=color;
+ for(const side of [-1,1]){
+  c.beginPath();
+  for(const edge of [1,-1]){
+   for(let i=0;i<points.length;i++){
+    const index=edge===1?i:points.length-1-i;
+    const p=points[index],u=index/(points.length-1);
+    const offset=side*(8+u*5)+edge*(1-u)*5;
+    c.lineTo(p.x+p.nx*offset,p.y+p.ny*offset);
+   }
+  }
+  c.closePath();
+  c.fill();
+ }
+ c.restore();
 }
 function aircraft(c:Brush,ms:number){
  const flight=unit((ms-introTiming.flight)/(introTiming.settled-introTiming.flight));
  if(flight<=0)return;
  const speed=1-(1-flight)**1.65;
  const a=route(speed);
- const tail=1-step(ms,1870,2220);
- if(tail>0){
-  c.save();
-  c.globalCompositeOperation='lighter';
-  c.lineCap='round';
-  for(const offset of [-9,9]){
-   for(let i=1;i<=38;i++){
-    const u=i/38;
-    const start=route(speed-(i-1)*.014),end=route(speed-i*.014);
-    c.globalAlpha=tail*(1-u)**1.9;
-    c.lineWidth=2+(1-u)*7;
-    c.strokeStyle='#005eff';
-    c.beginPath();c.moveTo(start.x,start.y+offset);c.lineTo(end.x,end.y+offset);c.stroke();
-   }
-  }
-  c.restore();
- }
+ contrails(c,speed,1-step(ms,1870,2220));
  const trace=step(ms,1730,2160);
  if(trace>0){
   c.save();

@@ -10,7 +10,11 @@ fs.mkdirSync(output,{recursive:true});
 const port=Number(process.env.GTM_TEST_PORT||5179),debugPort=9300+Math.floor(Math.random()*300);
 const origin='http://127.0.0.1:'+port;
 const server=spawn(process.execPath,[path.join(root,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,stdio:['ignore',fs.openSync(path.join(output,'vite.log'),'w'),'inherit']});
-const browser=spawn(process.env.CHROMIUM_BIN||'chromium',['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--disable-background-networking','--remote-debugging-port='+debugPort,'--user-data-dir='+path.join(output,'profile'),'about:blank'],{stdio:['ignore','ignore',fs.openSync(path.join(output,'chromium.log'),'w')]});
+// The output directory can outlive a runner. Never reuse Chromium's process
+// singleton lock or cached application data from an earlier machine.
+const browserProfile=fs.mkdtempSync(path.join(os.tmpdir(),'gtm-ui-profile-'));
+const browser=spawn(process.env.CHROMIUM_BIN||'chromium',['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--disable-background-networking','--remote-debugging-port='+debugPort,'--user-data-dir='+browserProfile,'about:blank'],{stdio:['ignore','ignore',fs.openSync(path.join(output,'chromium.log'),'w')]});
+browser.once('close',()=>fs.rm(browserProfile,{force:true,recursive:true,maxRetries:3},()=>{}));
 const delay=ms=>new Promise(r=>setTimeout(r,ms));
 let ws,launchError;browser.on('error',error=>{launchError=error});
 const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '+output);browser.kill('SIGKILL');server.kill();process.exit(1)},300000);
@@ -75,11 +79,23 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await send('Storage.clearDataForOrigin',{origin,storageTypes:'local_storage'});
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
  await send('Page.navigate',{url:origin+'/'});
+ const choiceShot=async name=>fs.writeFileSync(path.join(output,name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  // On first launch the Windows picker is mounted behind a single, finite introduction.
  await waitFor(`document.querySelector('.brand-intro')?.dataset.phase==='light'&&!!document.querySelector('.welcome')`,'First-launch light over the Windows picker');
  const introStart=await evaluate(`performance.now()`);
  await waitFor(`document.querySelector('.brand-intro')?.dataset.phase==='flight'&&document.querySelector('.brand-intro').checkVisibility({opacityProperty:true,visibilityProperty:true})`,'Visible flight phase');
  await waitFor(`document.querySelector('.brand-intro')?.dataset.phase==='settled'`,'GTM artwork settles');
+ const brandPixels=await evaluate(`(()=>{
+  const canvas=document.querySelector('.brand-intro canvas');
+  const bytes=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+  let white=0,blue=0;
+  for(let i=0;i<bytes.length;i+=20){
+   if(bytes[i]>170&&bytes[i+1]>170&&bytes[i+2]>170)white++;
+   if(bytes[i]<60&&bytes[i+1]<150&&bytes[i+2]>180)blue++;
+  }return {white,blue}
+ })()`);
+ assert.ok(brandPixels.white>1200&&brandPixels.blue>30,'Bright wordmark and blue exhaust in the settled frame');
+ await choiceShot('flight-g-identity');
  await waitFor(`!document.querySelector('.brand-intro')`,'Introduction dismisses automatically');
  const introDuration=await evaluate(`performance.now()`)-introStart;
  assert.ok(introDuration>=3000&&introDuration<6000,'Introduction duration in ms: '+introDuration);
@@ -151,7 +167,6 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  })()`),'Both OS cards are visible and unobstructed in the minimum window');
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
  // Verify the requested order using actual positions, opacity and rendered screens.
- const choiceShot=async name=>fs.writeFileSync(path.join(output,name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  const key=async(name,code,modifiers=0)=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:name,code:name,windowsVirtualKeyCode:code,modifiers,...(name==='Enter'?{text:'\r',unmodifiedText:'\r'}:{})});await send('Input.dispatchKeyEvent',{type:'keyUp',key:name,code:name,windowsVirtualKeyCode:code,modifiers})};
  const checkFpsStatistics=async prefix=>{
   await waitFor(`!!document.querySelector('.fps-statistics')`,'Real FPS statistics');
@@ -277,16 +292,32 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   const distance=p=>Math.hypot(p.x-initial.center.x,p.y-initial.center.y);
   assert.ok(Math.hypot(initial.moving.x-initial.source.x,initial.moving.y-initial.source.y)<22,'Logo starts in the chosen card: '+JSON.stringify(initial));
   assert.ok(Math.abs(initial.moving.width-initial.source.width)<12,'Logo initially retains the card size');
+  assert.equal(await evaluate(`!!document.querySelector('.os-confirm-burst')`),false,'No particles during travel');
   assert.equal(await evaluate(`document.querySelector('.os-selection-overlay').dataset.version`),index===0?'10':'11','Repeated clicks cannot replace the selected system');
   assert.equal(await evaluate(`Number(getComputedStyle(document.querySelector('.os-choice-caption')).opacity)`),0,'Name is hidden during travel');assert.equal(await evaluate(`document.querySelector('.welcome').inert`),true,'Keyboard input cannot change a pending selection');
   await waitFor(`(()=>{const b=document.querySelector('.os-choice-mark').getBoundingClientRect();return Math.hypot(b.x+b.width/2-${initial.center.x},b.y+b.height/2-${initial.center.y})<${distance(initial.moving)-20}})()`,'Visible travel toward centre',30);const moving=await evaluate(`(()=>{const b=document.querySelector('.os-choice-mark').getBoundingClientRect();return{x:b.x+b.width/2,y:b.y+b.height/2}})()`);
   assert.ok(distance(moving)<distance(initial.moving)-20,'The chosen logo actually travels toward the centre');await choiceShot(prefix+'-travel');
+  await waitFor(`!!document.querySelector('.os-confirm-burst')`,'Green particles start on arrival');
+  await waitFor(`(()=>{
+   const c=document.querySelector('.os-confirm-burst');
+   if(!c||!c.width||!c.height)return false;
+   const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+   let lit=0,around=0;
+   for(let i=0;i<pixels.length;i+=52){
+    if(pixels[i+3]>35&&pixels[i+1]>pixels[i]+50&&pixels[i+1]>pixels[i+2]+12){
+     lit++;
+     if(Math.abs((i/4)%c.width-c.width/2)>.15*c.width&&pixels[i+3]>75)around++;
+    }
+   }
+   return lit>60&&around>1;
+  })()`,'Visible emerald halo and moving particles beyond the Windows icon',20);
   await waitFor(`['title','hold'].includes(document.querySelector('.os-selection-overlay')?.dataset.stage)&&Number(getComputedStyle(document.querySelector('.os-choice-caption')).opacity)>.95`,'Readable system name after arrival');
   const centered=await evaluate(`(()=>{const b=document.querySelector('.os-choice-mark .windows-logo').getBoundingClientRect(),label=document.querySelector('.os-choice-caption b').getBoundingClientRect();return{x:b.x+b.width/2-innerWidth/2,y:b.y+b.height/2-innerHeight/2,caption:label.x+label.width/2-(b.x+b.width/2)}})()`);
   assert.ok(Math.abs(centered.x)<2&&Math.abs(centered.y)<2,'Visible logo finishes at the screen centre: '+JSON.stringify(centered));assert.ok(Math.abs(centered.caption)<1,'Visible logo and label share the same axis: '+JSON.stringify(centered));
   assert.equal(await evaluate(`document.querySelector('.os-choice-caption b').textContent`),index===0?'Windows 10':'Windows 11');
   assert.equal(await evaluate(`!!document.querySelector('.app-shell')`),false,'The name is shown before the workspace');await choiceShot(prefix+'-title');
   await waitFor(`document.querySelector('.os-selection-overlay')?.dataset.stage==='reveal'&&!!document.querySelector('.app-shell')`,'Workspace crossfade begins');
+  assert.equal(await evaluate(`!!document.querySelector('.os-confirm-burst')`),false,'The celebration releases its canvas before the workspace fades in');
   const revealing=await evaluate(`(async()=>{const app=document.querySelector('.app-shell'),page=document.querySelector('main').dataset.page,inert=app.inert;let opacity=Number(getComputedStyle(app).opacity);for(let i=0;i<60&&opacity===0;i++){await new Promise(requestAnimationFrame);opacity=Number(getComputedStyle(app).opacity)}return{page,inert,opacity}})()`);
   assert.equal(revealing.page,'system','Every explicit OS selection opens System');assert.equal(revealing.inert,true,'Workspace input stays blocked until the logo disappears');
   assert.ok(revealing.opacity>0&&revealing.opacity<.99,'Workspace fades in gradually; opacity='+revealing.opacity);assert.equal(await evaluate(`Number(getComputedStyle(document.querySelector('.os-selection-overlay')).opacity)`),1,'Windows logo remains visible during the workspace fade');await choiceShot(prefix+'-workspace');
@@ -365,7 +396,13 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  // Disabled Windows motion must not compress the explicit in-app sequence.
  await evaluate(`document.querySelector('.os-selector').click()`);await waitFor(`!!document.querySelector('.welcome')`,'Motion preference choice');
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await delay(80);
+ // A missing CSS completion event must not leave the whole UI inert.
+ await evaluate(`window.__missedEnds=0;window.__dropEnd=e=>{
+  if(e.target.closest('.os-selection-overlay,.app-shell')){window.__missedEnds++;e.stopImmediatePropagation()}
+ };document.addEventListener('animationend',window.__dropEnd,true)`);
  await selectWindows(1,'windows-11-system-motion-off');
+ assert.ok(await evaluate(`window.__missedEnds>=3`),'Travel, caption and dismissal events were suppressed');
+ await evaluate(`document.removeEventListener('animationend',window.__dropEnd,true);delete window.__dropEnd;delete window.__missedEnds`);
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await delay(80);
  if(process.env.GTM_TEST_OS_ONLY){
   await evaluate(`(async()=>{await window.__testTheme('white');document.querySelector('.os-selector').click()})()`);
