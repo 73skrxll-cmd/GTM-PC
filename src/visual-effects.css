@@ -41,4 +41,19 @@
   0%,100% { color:var(--source-ink) }
   20% { color:#005438 }
 }
+/* Keep the selected name legible while the hardware cards fade in underneath. */
+.os-selection-overlay:is([data-stage=reveal],[data-stage=dismiss]) {
+  background:radial-gradient(ellipse 370px 295px at 50% calc(50% + 24px),
+    color-mix(in srgb,var(--page) 97%,transparent) 0%,
+    color-mix(in srgb,var(--page) 86%,transparent) 50%,
+    color-mix(in srgb,var(--page) 35%,transparent) 100%);
+  backdrop-filter:blur(7px)
+}
+.os-selection-overlay[data-stage=dismiss] :is(.os-choice-mark,.os-choice-caption) {
+  animation:os-sign-off 340ms ease-in both!important
+}
+@keyframes os-sign-off {
+  from { opacity:1 }
+  to { opacity:0 }
+}
 #root:has(.os-selection-overlay,.brand-intro) .fps-notice { visibility:hidden }

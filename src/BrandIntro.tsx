@@ -40,8 +40,12 @@ export function BrandIntro({onFinish}:{onFinish:()=>void}) {
         if(elapsed>=introTiming.end){finish();return}
         container.dataset.phase=elapsed<introTiming.flight?'light':elapsed<introTiming.settled?'flight':'settled';
         if(elapsed>introTiming.reveal){
+          // Fade through the dark background so the two wordmarks never
+          // sit over one another on the first-run Windows picker.
           const t=(elapsed-introTiming.reveal)/(introTiming.end-introTiming.reveal);
-          container.style.opacity=String(1-t*t*(3-2*t));
+          const fade=(u:number)=>1-u*u*(3-2*u);
+          stage.style.opacity=String(fade(Math.min(1,t/.5)));
+          container.style.opacity=String(fade(Math.max(0,2*t-1)));
         }
         draw(elapsed);
         frame=requestAnimationFrame(tick);
