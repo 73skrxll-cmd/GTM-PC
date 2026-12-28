@@ -1,0 +1,1 @@
+The Discord, Firefox Browser, qBittorrent, Steam, Visual Studio Code and VLC media player marks are from [Simple Icons 11.15.0](https://github.com/simple-icons/simple-icons/tree/11.15.0/icons), under [CC0](../games/SIMPLE-ICONS-LICENSE.md). Trademarks belong to their owners. NanaZip and Mem Reduct use generic Lucide icons for archive and memory.

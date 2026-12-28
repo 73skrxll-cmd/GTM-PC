@@ -1,0 +1,5 @@
+/* The timed hint stays within the navigation item, even at minimum width. */
+nav button.tweaks-featured.tweak-guide {
+  color: var(--accent);
+  border-color: var(--accent);
+}

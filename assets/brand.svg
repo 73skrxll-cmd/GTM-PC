@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 512 512" width="512" height="512">
+  <title>GTM PC</title>
+  <defs>
+    <clipPath id="frame">
+      <rect x="3" y="3" width="506" height="506" rx="96"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="512" height="512" fill="#000"/>
+    <!-- Preserve the original artwork's aspect ratio and crop only its black margins. -->
+    <image xlink:href="gtm.png" x="-45" y="62" width="588" height="392"/>
+  </g>
+  <rect x="5" y="5" width="502" height="502" rx="94" stroke="#82868e" stroke-opacity=".65" stroke-width="4" fill="none"/>
+</svg>
