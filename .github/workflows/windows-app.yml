@@ -84,6 +84,10 @@ jobs:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
       - name: Verify app name and embedded Windows icon
         run: node .github/scripts/verify-windows-brand.cjs
+      - name: Close, move and relaunch the real Windows builds
+        shell: pwsh
+        timeout-minutes: 5
+        run: ./.github/scripts/test-windows-exit.ps1
       - name: Generate checksums
         shell: pwsh
         run: |
