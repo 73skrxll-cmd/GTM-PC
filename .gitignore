@@ -12,3 +12,14 @@ Thumbs.db
 .venv/
 __pycache__/
 node_modules/
+*.pem
+*.jks
+*.keystore
+*.dmp
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+credentials.json
+secrets.json
