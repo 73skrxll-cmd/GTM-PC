@@ -106,9 +106,13 @@ test('Windows journal: read settings, apply user registry profile, verify, resto
      const users=permissions.rules.find(r=>r.sid==='S-1-5-32-545');
      assert.ok(users&&users.type==='Allow',JSON.stringify(permissions));
      assert.equal(users.rights&(2|4|16|64|256|65536|262144|524288),0,'Journal must not grant ordinary users write/delete/owner/ACL control');
-     const duplicate=run('apply',{ids:['game-mode'],version,profile:'basic',power:'keep'});
+     const duplicate=run('apply',{ids:['game-mode'],version,profile:'deep',power:'keep',ratingPlan:{basis:'profiles-v2',ids:['maps']}});
      assert.equal(duplicate.ok,true,'Already installed settings should be skipped without losing the existing journal');
      assert.equal(duplicate.noChanges,true);
+     const same=run('inspect');
+     assert.equal(same.profile,status.profile,'An unchanged selection must not relabel the saved profile');
+     assert.deepEqual(same.profileAudit.expectedIds,status.profileAudit.expectedIds);
+     assert.equal(same.remaining,status.remaining);
    }
  } finally {
    const status=run('inspect');

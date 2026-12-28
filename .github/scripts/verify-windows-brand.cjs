@@ -40,5 +40,10 @@ if(!process.argv[2]){
    const file='assets/'+name;
    assert.ok(fs.readFileSync(file).equals(asar.extractFile(archive,file)),file+' matches the master');
  }
- console.log('Verified GTM marks and absence of retired components');
+ for(const sound of ['startup','tap','confirm','notification','error']){
+   const files=names.filter(name=>name.startsWith('/dist/assets/'+sound+'-')&&name.endsWith('.wav'));
+   assert.equal(files.length,1,'Expected one packaged '+sound+' cue');
+   assert.ok(fs.readFileSync('src/sounds/'+sound+'.wav').equals(asar.extractFile(archive,files[0].slice(1))),sound+' matches its WAV source');
+ }
+ console.log('Verified GTM marks, all five local sounds and absence of retired components');
 }

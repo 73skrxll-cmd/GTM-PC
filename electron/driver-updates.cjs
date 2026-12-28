@@ -68,12 +68,14 @@ function createDriverUpdates({worker,optimizer,confirm,activities,execute=execFi
         });
         if(prompt.response!==1)return {ok:true,cancelled:true,message:'Установка отменена.'};
         phase('windows');
-        cache=null;
         // Only the identity from our own WUA response is passed to the fixed
         // script. No package path, installer, URL, title or flags from the UI.
         const script=`& ${quote(worker)} -Mode install -UpdateId ${quote(approved.id)} -Revision ${approved.revision}; exit $LASTEXITCODE`;
         const code=await elevatedWorker(script,execute).catch(()=>26);
+        // A denied UAC prompt never starts the worker. The same row can be
+        // retried with fresh consent until the original scan actually expires.
         if(code===27)return {ok:true,cancelled:true,message:'Установка отменена в Windows.'};
+        cache=null;
         const ok=code===0||code===10;
         const message=ok?(code===10?'Драйвер установлен. Перезагрузите компьютер, когда будет удобно.':'Драйвер установлен.'):(failure[code]||failure[26]);
         await activities.add([{target:{page:'drivers'},kind:'driver',status:ok?'success':'error',title:message,detail:approved.title}]).catch(()=>{});

@@ -459,6 +459,21 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await evaluate(`(()=>{const e=document.querySelector('[aria-label="Поиск твиков"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   await delay(65);
  };
+ const setTweakCategory=async name=>{
+  await evaluate(`(()=>{const e=document.querySelector('[aria-label="Категория твиков"]');e.focus({preventScroll:true});e.value=${JSON.stringify(name)};e.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  await delay(65);
+ };
+ // Filtering from the middle of a long list must show its first match,
+ // even when the new list is still several screens tall.
+ await evaluate(`document.querySelectorAll('.tw-library .tw-option')[60].scrollIntoView()`);
+ await setTweakCategory('Проводник');
+ assert.ok(await evaluate(`document.activeElement===document.querySelector('.tw-categories select')&&
+   document.querySelectorAll('.tw-group').length===1&&document.querySelector('.tw-group h3').textContent==='Проводник'&&
+   document.querySelector('.tw-group').getBoundingClientRect().top>=document.querySelector('.tw-toolbar').getBoundingClientRect().bottom-1`));
+ await setTweakCategory('');
+ await evaluate(`document.querySelectorAll('.tw-library .tw-option')[60].scrollIntoView()`);
+ await findTweak('windows');
+ assert.ok(await evaluate(`document.querySelector('.tw-group').getBoundingClientRect().top>=document.querySelector('.tw-toolbar').getBoundingClientRect().bottom-1`));
  await findTweak('unmatched_12345');
  assert.ok(await evaluate(`!!document.querySelector('.tw-empty')&&!document.querySelector('.tw-library .tw-option')`));
  for(const [text,id] of [['блютуз','bluetooth'],['принтер','spooler']]){

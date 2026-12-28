@@ -81,6 +81,17 @@ test('a canceled UAC prompt, installation failure and double-click are distinct 
   assert.equal(data.calls.length,2);
  }
 });
+test('declining UAC allows a retry with new consent but never renews the offer',async()=>{
+ const data=setup({exit:27});
+ await data.scan();
+ assert.ok((await data.install()).cancelled);
+ assert.ok((await data.install()).cancelled);
+ assert.equal(data.dialogs.length,2);
+ assert.equal(data.events.length,0);
+ data.advance();
+ assert.equal((await data.install()).code,20);
+ assert.equal(data.dialogs.length,2);
+});
 test('driver IPC rejects other windows and never opens a renderer-supplied settings URL',async()=>{
  const ipc={},opened=[];
  registerDriverUpdates({app:{isPackaged:false},ipcMain:{handle:(name,fn)=>ipc[name]=fn},shell:{openExternal:url=>opened.push(url)},trusted:event=>event===1});

@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
+import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,Info,Layers3,LoaderCircle,RefreshCw,RotateCcw,Search,ShieldCheck,SlidersHorizontal,TriangleAlert,X} from 'lucide-react';
 import {forWindows} from '../shared/windows-compatibility.mjs';
 import type {OptimizationAudit,ProfileAudit} from '../shared/optimization-rating.mjs';
@@ -37,19 +37,19 @@ function plural(count:number){
  return (count%100>=11&&count%100<=14)?'твиков':units===1?'твик':units>=2&&units<=4?'твика':'твиков';
 }
 
-function TweakOption({step,selected,applied=false,disabled=false,onChange}:{
- step:Step;selected:boolean;applied?:boolean;disabled?:boolean;onChange:()=>void;
+const TweakOption=memo(function TweakOption({step,selected,applied=false,disabled=false,onChange}:{
+ step:Step;selected:boolean;applied?:boolean;disabled?:boolean;onChange:(id:string)=>void;
 }){
  return <label className="tw-option" data-step={step.id} data-applied={applied} data-selected={selected}>
-  <input type="checkbox" checked={selected||applied} disabled={disabled||applied} onChange={onChange}
-   aria-label={step.label||step.name}/>
+  <input type="checkbox" checked={selected||applied} disabled={disabled||applied} onChange={()=>onChange(step.id)}
+   aria-label={step.label||step.name} aria-description={step.summary||step.detail}/>
   <span className="tw-option-content">
    <b>{step.label||step.name}{applied&&<small>Уже настроено</small>}</b>
    <span>{step.summary||step.detail}</span>
   </span>
   <span className="tw-box" aria-hidden="true">{(selected||applied)&&<Check size={14} strokeWidth={2.6}/>}</span>
  </label>;
-}
+});
 
 function ResultReport({result}:{result:OptimizationResult}){
  if(!result.report?.length)return null;
@@ -70,6 +70,8 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
  const [message,setMessage]=useState(''),[result,setResult]=useState<OptimizationResult|null>(null);
  const confirmRef=useRef<HTMLDialogElement>(null),reviewTitle=useRef<HTMLHeadingElement>(null);
  const operation=useRef(false),notice=useRef<HTMLDivElement>(null);
+ const library=useRef<HTMLElement>(null);
+ const selectStep=useCallback((id:string)=>setSelection(previous=>toggle(previous,id)),[]);
  const view=optimizationView({status,error,busy,native});
  const sameSystem=native&&(status?.windows?.version||actualVersion)===version;
  const actualBuild=sameSystem?(Number(status?.windows?.build||build)||undefined):undefined;
@@ -78,9 +80,9 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
   .filter(step=>!step.special&&availability?.[step.id]?.available!==false),[version,actualBuild,availability]);
  const applied=useMemo(()=>new Set(sameSystem&&status?.ok&&!error?(status.checks||[]).filter(row=>row.enabled).map(row=>row.id):[]),[sameSystem,status,error]);
  const selected=useMemo(()=>new Set(steps.filter(s=>selection.has(s.id)&&!applied.has(s.id)).map(s=>s.id)),[selection,steps,applied]);
- const groups=[...new Set(steps.map(step=>step.category))].sort((a,b)=>order.indexOf(a)-order.indexOf(b));
- const visible=searchTweaks(steps,query,category,selected);
- const presets=catalog.profiles.map(profile=>({profile,items:presetSteps(catalog.profiles,profile.id,steps)}));
+ const groups=useMemo(()=>[...new Set(steps.map(step=>step.category))].sort((a,b)=>order.indexOf(a)-order.indexOf(b)),[steps]);
+ const visible=useMemo(()=>searchTweaks(steps,query,category,selected),[steps,query,category,selected]);
+ const presets=useMemo(()=>catalog.profiles.map(profile=>({profile,items:presetSteps(catalog.profiles,profile.id,steps)})),[steps]);
  const options=review?steps.filter(s=>review.options.includes(s.id)&&!applied.has(s.id)).sort((a,b)=>Number(!!b.sensitive)-Number(!!a.sensitive)):[];
  const chosen=options.filter(s=>review?.checked.has(s.id));
  const attention=chosen.filter(s=>s.sensitive);
@@ -98,6 +100,12 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
  },[version]);
  useEffect(()=>{if(!active){setReview(null);setChoosing(false)}},[active]);
  useEffect(()=>{if(category==='selected'&&!selected.size)setCategory('')},[category,selected.size]);
+ // The filter bar stays pinned even hundreds of rows down. Keep the first
+ // result visible when filtering, without pulling a user down from the top.
+ useLayoutEffect(()=>{
+  const section=library.current;
+  if(active&&section&&section.getBoundingClientRect().top<0)section.scrollIntoView({block:'start'});
+ },[active,category,query]);
  useLayoutEffect(()=>{
   const dialog=confirmRef.current;
   if(!dialog||!open)return;
@@ -118,10 +126,10 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
   const ids=items.filter(step=>!applied.has(step.id)).map(step=>step.id);
   setAgreed(false);setChoosing(false);setReview({profile,options:ids,checked:new Set(ids)});
  }
- function adjust(id:string){
+ const adjust=useCallback((id:string)=>{
   setAgreed(false);
   setReview(current=>current?{...current,checked:toggle(current.checked,id)}:null);
- }
+ },[]);
  async function execute(action:'apply'|'restore'){
   if(operation.current||!native||!window.lagophone)return;
   if(action==='apply'?!permitted:!view.canRestore)return;
@@ -164,9 +172,9 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
    <button className="tw-select-profile" disabled={running||hasRecovery} onClick={()=>setChoosing(true)}><Layers3 size={20}/>Выбрать профиль<ArrowRight size={19}/></button>
    <p>Перед применением можно проверить и изменить список.</p>
   </div>
-  <section className="tw-library" aria-labelledby="tw-library-title">
+  <section className="tw-library" ref={library} aria-labelledby="tw-library-title">
    <div className="tw-toolbar">
-    <h2 id="tw-library-title">Библиотека твиков <span>{visible.length}</span></h2>
+    <h2 id="tw-library-title">Библиотека твиков <span aria-live="polite">{visible.length}</span></h2>
     <div className="tw-filters">
      <div className="tw-search"><Search size={16}/><input aria-label="Поиск твиков" placeholder="Найти твик" value={query} onChange={event=>setQuery(event.target.value)}/>
       {query&&<button aria-label="Очистить поиск твиков" onClick={()=>setQuery('')}><X size={15}/></button>}
@@ -186,7 +194,7 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
     return <section className="tw-group" aria-label={group} key={group}>
      <h3>{group}</h3>
      <div className="tw-rows">{rows.map(step=><TweakOption step={step} key={step.id} selected={selected.has(step.id)} applied={applied.has(step.id)} disabled={running||hasRecovery}
-      onChange={()=>setSelection(previous=>toggle(previous,step.id))}/>)}</div>
+      onChange={selectStep}/>)}</div>
     </section>;
    })}
    {!!selected.size&&<div className="tw-tray">
@@ -222,7 +230,7 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
     <>
      <div className="tw-review-scroll">
       {!options.length&&<div className="tw-empty"><CheckCircle2 size={23}/><b>Все доступные настройки уже применены.</b></div>}
-      {options.map(step=><TweakOption step={step} key={step.id} selected={review.checked.has(step.id)} onChange={()=>adjust(step.id)}/>)}
+      {options.map(step=><TweakOption step={step} key={step.id} selected={review.checked.has(step.id)} onChange={adjust}/>)}
      </div>
      {attention.length>0&&<label className="tw-consent"><input type="checkbox" checked={agreed} onChange={event=>setAgreed(event.target.checked)}/><span>Я понимаю последствия отмеченных изменений. <b>{attention.slice(0,3).map(s=>s.label).join(', ')}{attention.length>3?' и ещё '+(attention.length-3):''}</b></span></label>}
      <p className="tw-safe"><ShieldCheck size={17}/>{!native?'В демонстрационном режиме настройки не применяются.':mismatch?'Сначала выберите установленную версию Windows.':!view.canApply?'Проверьте текущее состояние Windows.':'GTM PC сохранит исходные значения для отката. Windows запросит права администратора.'}</p>

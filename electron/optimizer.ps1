@@ -623,7 +623,9 @@ try {
           [void]$entries.Add(@{id=$id;kind='power';before=$before;after=$target})
         }
       }
-      if(!$entries.Count -and !$payload.ratingPlan -and $payload.scope -ne 'game'){$result=@{ok=$true;report=@($script:report);noChanges=$true}}
+      # Only the game library saves a new card when the requested settings
+      # already match. An empty system or power change has nothing to restore.
+      if(!$entries.Count -and $payload.scope -ne 'game'){$result=@{ok=$true;report=@($script:report);noChanges=$true}}
       else {
         $state=New-ApplyState $previousState $payload $entries
         # Persist all original values before the first write. This journal also survives termination.
