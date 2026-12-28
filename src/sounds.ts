@@ -3,16 +3,21 @@ import tap from './sounds/tap.wav';
 import confirm from './sounds/confirm.wav';
 import error from './sounds/error.wav';
 import notification from './sounds/notification.wav';
-import wind from './sounds/wind.wav';
+import selection from './sounds/selection.wav';
 
-const files={startup,tap,confirm,error,notification,wind};
+const files={startup,tap,confirm,error,notification,selection};
 const preference='gtm-sounds';
 let enabled=true;
 try { enabled=localStorage.getItem(preference)!=='off' } catch {}
 let current:HTMLAudioElement|undefined;
+let preparedBurst:HTMLAudioElement|undefined;
 let lastCue=-Infinity;
 
 export const soundsEnabled=()=>enabled;
+// Load the local selection cue during the flight, but keep it silent.
+export function prepareBurst(){
+  if(enabled&&!preparedBurst)preparedBurst=new Audio(files.selection);
+}
 export function stopCue(){
   current?.pause();
   current=undefined;
@@ -24,14 +29,15 @@ export function playCue(name:keyof typeof files){
   lastCue=now;
   stopCue();
   // Short, locally bundled effects with fixed levels, never stacked.
-  const clip=current=new Audio(files[name]);
+  const clip=current=name==='selection'&&preparedBurst?preparedBurst:new Audio(files[name]);
+  if(name==='selection')preparedBurst=undefined;
   void clip.play().catch(()=>{ /* The browser may require a user gesture. */ });
 }
 export function setSounds(enabledNow:boolean) {
   enabled=enabledNow;
   try { localStorage.setItem(preference,enabled?'on':'off') } catch {}
   if(enabled)playCue('tap');
-  else stopCue();
+  else {preparedBurst=undefined;stopCue()}
 }
 export function operationCue(result:{ok:boolean;cancelled?:boolean;noChanges?:boolean}){
   if(!result.cancelled)playCue(!result.ok?'error':result.noChanges?'tap':'confirm');

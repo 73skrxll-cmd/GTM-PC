@@ -4,7 +4,7 @@ const {detectGames,createFpsController}=require('./fps-controller.cjs');
 const games=require('./fps-games.cjs');
 function row(changes={}){return {id:'session-1',gameId:'fortnite',name:'Fortnite',startedAt:'2026-11-10T12:00:10Z',captureStartedAt:'2026-11-10T12:00:02Z',gameStartedAt:'2026-11-10T12:00:00Z',lastAt:'2026-11-10T12:10:00Z',endedAt:'2026-11-10T12:10:05Z',count:100,sumMs:1090,minMs:10,histogram:{100:99,1000:1},alive:false,...changes}}
 test('FPS derives only from frame times: weighted average, slowest 1%',()=>{
- assert.deepEqual(metrics(row()),{average:100000/1090,low1:10,frames:100});
+ assert.deepEqual(metrics(row()),{average:100000/1090,low1:10,low01:null,frames:100});
  assert.equal(metrics(row({count:99})).low1,null);
  for(const value of [row({count:0}),row({minMs:0}),row({sumMs:NaN}),row({count:1.1})])assert.equal(metrics(value),null);
  assert.equal(metrics(row({histogram:{}})).low1,null);
@@ -81,4 +81,11 @@ test('legacy 50,000 FPS spike is removed from the mean, weekly average and histo
  assert.equal(metrics(row({minMs:.03,sumMs:3,histogram:{}})),null);
  assert.equal(metrics(row({minMs:.02,histogram:{1:1,2:2,5:4,60:93}})).average,1000/6);
  assert.equal(metrics(row({count:100,minMs:.5,sumMs:50,histogram:{5:100}})).average,2000);
+});
+test('0.1% low requires 1000 intervals and uses the slowest subset without a peak FPS',()=>{
+ const sample=metrics(row({count:2000,sumMs:20340,histogram:{100:1980,200:18,800:1,1000:1}}));
+ assert.equal(sample.low01,2000/180);
+ assert.equal(sample.low1,20000/540);
+ assert.equal(Object.hasOwn(sample,'maximum'),false);
+ assert.equal(metrics(row({count:999,sumMs:9990,histogram:{100:999}})).low01,null);
 });

@@ -1,13 +1,4 @@
-const apps = {
-  discord: { page:'https://discord.com/', url: 'https://discord.com/api/download?platform=win', file: 'DiscordSetup.exe' },
-  steam: { page:'https://store.steampowered.com/about/', url: 'https://cdn.akamai.steamstatic.com/client/installer/SteamSetup.exe', file: 'SteamSetup.exe' },
-  nanazip: { page: 'https://github.com/M2Team/NanaZip/releases' },
-  qbittorrent: { page: 'https://www.qbittorrent.org/download' },
-  memreduct: { page: 'https://github.com/henrypp/memreduct/releases' },
-  vscode: { page:'https://code.visualstudio.com/', url: 'https://update.code.visualstudio.com/latest/win32-x64-user/stable', file: 'VSCodeSetup.exe' },
-  firefox: { page:'https://www.mozilla.org/firefox/', url: 'https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=ru', file: 'FirefoxSetup.exe' },
-  vlc: { page: 'https://www.videolan.org/vlc/' },
-};
+const apps = require('../shared/applications.json');
 const links = {
   nvidia: 'https://www.nvidia.com/en-us/software/nvidia-app/',
   amd: 'https://www.amd.com/en/support/download/drivers.html',

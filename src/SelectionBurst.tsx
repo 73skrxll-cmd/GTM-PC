@@ -1,8 +1,9 @@
-import {useEffect,useRef} from 'react';
+import {useLayoutEffect,useRef} from 'react';
+import {playCue} from './sounds';
 
 // Short, single-shot effect. Motion is derived from elapsed time so a slow
 // frame or a change in display frequency cannot stretch out the transition.
-const lifetime=1250;
+export const burstDuration=3250;
 function sparks(){
  let seed=4271;
  const next=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
@@ -27,7 +28,7 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
  if(!c)return;
  const w=canvas.width,h=canvas.height;
  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);
- if(elapsed>=lifetime)return;
+ if(elapsed>=burstDuration)return;
  const scale=Math.min(w/1440,h/900);
  if(!scale)return;
  // The burst scales with the viewport. The mark and label stay in CSS pixels.
@@ -35,8 +36,10 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
  c.setTransform(scale,0,0,scale,w/2,h/2);
  c.save();
  const palette=bright?light:dark;
- const t=clamp(elapsed/lifetime);
- const bloom=(.72+.28*Math.sin(Math.PI*clamp(elapsed/320)))*(1-t)**1.45;
+ const t=clamp(elapsed/burstDuration);
+ // Fast initial spray, then let the remaining sparks drift as the glow fades.
+ const motion=elapsed*.24+467*(1-Math.exp(-elapsed/614));
+ const bloom=(.72+.28*Math.sin(Math.PI*clamp(elapsed/320)))*(1-t*t)**1.45;
  const halo=(radius:number,yscale:number,alpha:number)=>{
   c.save();
   c.scale(1,yscale);
@@ -50,15 +53,9 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
  halo(435+395*(1-Math.exp(-4.2*t)),.77,bloom*(bright?.68:.84));
  halo(205+240*t,.95,bloom*(bright?.42:.51));
  halo(690,.046,.64*(1-clamp(elapsed/420))**2);
- const wave=clamp(elapsed/760);
- if(wave<1){
-  const radius=72+385*(1-(1-wave)**2.1);
-  c.beginPath();c.arc(0,0,radius,0,Math.PI*2);
-  c.lineWidth=1.35;c.globalAlpha=.48*(1-wave)**2;c.strokeStyle=palette[1];c.stroke();
- }
  c.lineCap='round';
  for(const p of particles){
-  const u=(elapsed-p.delay)/p.life;
+  const u=(motion-p.delay)/p.life;
   if(u<0||u>=1)continue;
   const offset=p.distance*(1-Math.exp(-p.drag*u)),r=64+offset;
   const x=p.x*r*1.2-p.twist*u*p.y,y=p.y*r*.81+p.twist*u*p.x+p.gravity*u*u;
@@ -89,7 +86,8 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
 
 export function SelectionBurst(){
  const ref=useRef<HTMLCanvasElement>(null);
- useEffect(()=>{
+ const played=useRef(false);
+ useLayoutEffect(()=>{
   const canvas=ref.current!;
   const bright=document.documentElement.dataset.theme==='white';
   const fit=()=>{
@@ -103,9 +101,12 @@ export function SelectionBurst(){
   const draw=(now:number)=>{
    const elapsed=Math.max(0,now-start);
    drawSelectionBurst(canvas,elapsed,bright);
-   if(elapsed<lifetime)frame=requestAnimationFrame(draw);
+   if(elapsed<burstDuration)frame=requestAnimationFrame(draw);
   };
   draw(start);
+  // Use the first painted burst as the trigger, including delayed arrivals.
+  // StrictMode can run this effect twice during development.
+  if(!played.current){played.current=true;playCue('selection')}
   window.addEventListener('resize',fit);
   return ()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',fit)};
  },[]);

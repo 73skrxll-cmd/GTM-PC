@@ -1,5 +1,5 @@
 import type {CSSProperties} from 'react';
-import {SelectionBurst} from './SelectionBurst';
+import {SelectionBurst,burstDuration} from './SelectionBurst';
 
 export function WindowsLogo({eleven=false}:{eleven?:boolean}){
  return <span className={'windows-logo '+(!eleven?'tilted':'')} aria-hidden="true"><i/><i/><i/><i/></span>;
@@ -9,7 +9,7 @@ export type WindowsChoice={
  stage:'travel'|'title'|'hold'|'reveal'|'dismiss';
  origin:{x:number;y:number;width:number;height:number;color:string};
 };
-export const windowsChoiceTiming=()=>({travel:1000,title:450,hold:850,reveal:900,dismiss:700});
+export const windowsChoiceTiming=()=>({travel:1000,title:450,hold:burstDuration-450+50,reveal:900,dismiss:700});
 
 export function WindowsSelection({choice,onArrived,onTitleShown,onDismissed}:{
  choice:WindowsChoice;onArrived:()=>void;onTitleShown:()=>void;onDismissed:()=>void;

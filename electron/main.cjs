@@ -58,8 +58,10 @@ async function system(refresh=false) {
   }).finally(()=>{readingHardware=null});
   return readingHardware;
 }
+let pendingDownload=null;
 const lifecycle=require('./app-lifecycle.cjs').attachLifecycle({
   app,fps,reads,
+  pendingIO:()=>pendingDownload?.saving,
   isMutating:()=>optimizer.isMutating(),
   notifyBusy:()=>void appDialogs.showMessageBox(win,{
     type:'info',message:'Дождитесь завершения операции Windows.',
@@ -95,36 +97,45 @@ ipcMain.handle('security:recovery',event=>{if(!win||win.isDestroyed()||event.sen
 ipcMain.handle('apps:installed',()=>require('./installed-apps.cjs').inspectInstalled(readSignal));
 const executeWindowsAction=require('./windows-actions.cjs').createWindowsActions({isRunning:()=>optimizer.isRunning(),system,run:powershell,activities});
 ipcMain.handle('action',(_,id,version)=>executeWindowsAction(id,version));
-ipcMain.handle('open', async (_, id) => {
+ipcMain.handle('open', async (event, id) => {
+  if(!trusted(event)||typeof id!=='string')throw Error('Недоступное окно.');
   const url = Object.hasOwn(links,id) ? links[id] : Object.hasOwn(apps,id) ? apps[id].page : null;
   if (!url) throw new Error('Неизвестная ссылка');
   await shell.openExternal(url);
 });
-const downloading = new Set();
-ipcMain.handle('download', async (_, id) => {
-  if (!Object.hasOwn(apps,id) || !apps[id].url) throw new Error('Прямая загрузка недоступна');
-  if (downloading.has(id)) throw new Error('Загрузка уже выполняется');
-  const item = apps[id];
-  const choice = await dialog.showSaveDialog(win, { title:'Сохранить установщик', defaultPath:path.join(app.getPath('downloads'),item.file) });
-  if (choice.canceled || !choice.filePath) return 'Сохранение отменено.';
-  downloading.add(id);
-  const partial = choice.filePath+'.lagophone-part';
-  let created = false;
+ipcMain.handle('download:cancel',(event,id)=>{
+  if(!trusted(event)||typeof id!=='string')throw Error('Недоступное окно.');
+  if(pendingDownload?.id===id)pendingDownload.controller.abort();
+});
+ipcMain.handle('download', async (event, id) => {
+  if(!trusted(event)||typeof id!=='string')throw Error('Недоступное окно.');
+  if(!Object.hasOwn(apps,id))throw Error('Неизвестный установщик.');
+  if(pendingDownload)throw Error('Загрузка уже выполняется.');
+  const item=apps[id];
+  const job=pendingDownload={id,controller:new AbortController()};
+  const cancelled='Сохранение отменено.';
   try {
-    const { net } = require('electron');
-    const response = await net.fetch(item.url, { signal: AbortSignal.timeout(300000) });
-    if(!response.ok || !response.body) throw new Error('Сервер загрузки недоступен');
-    const total=Number(response.headers.get('content-length'));
-    const file=await fs.promises.open(partial,'wx');
-    created = true;
-    let bytes=0;
-    try { for await (const chunk of response.body) { await file.write(chunk); bytes+=chunk.length; if(!win.isDestroyed()) win.webContents.send('download-progress',{id,percent:total?Math.round(bytes/total*100):null,bytes}); } } finally {await file.close();}
-    await fs.promises.rename(partial,choice.filePath);
-    shell.showItemInFolder(choice.filePath);
+    const choice=await dialog.showSaveDialog(win,{
+      title:'Сохранить установщик · '+item.name,defaultPath:path.join(app.getPath('downloads'),item.file),
+      filters:[{name:'Установщик '+item.name,extensions:[path.extname(item.file).slice(1)]}]
+    });
+    if(choice.canceled||!choice.filePath||job.controller.signal.aborted)return cancelled;
+    const {requestInstaller,saveInstaller}=require('./app-installer.cjs');
+    const signal=AbortSignal.any([readSignal,job.controller.signal,AbortSignal.timeout(600000)]);
+    const progress=state=>{if(!win.isDestroyed())win.webContents.send('download-progress',state)};
+    progress({id,bytes:0,percent:0});
+    const response=await requestInstaller(id,signal);
+    job.saving=saveInstaller({id,response,signal,destination:choice.filePath,progress});
+    await job.saving;
+    if(!readSignal.aborted)shell.showItemInFolder(choice.filePath);
     await activities.add([{target:{page:'apps'},kind:'download',status:'success',title:'Скачан установщик '+item.file,detail:'Установщик сохранён. Автоматическая установка не запускалась.'}]);
-    return 'Установщик сохранён. Перед запуском проверьте издателя в свойствах файла. Автоматическая установка не выполняется.';
-  } catch(e) { if(created) await fs.promises.unlink(partial).catch(()=>{}); throw new Error('Не удалось сохранить установщик: '+e.message); }
-  finally { downloading.delete(id); }
+    return 'Установщик сохранён. Перед запуском проверьте издателя в свойствах файла.';
+  } catch(e) {
+    if(job.controller.signal.aborted||readSignal.aborted)return cancelled;
+    if(e.name==='TimeoutError'||e.name==='TypeError')throw Error('Сервер загрузки недоступен. Проверьте подключение или откройте сайт издателя.');
+    if(e.code==='ENOSPC')throw Error('На диске недостаточно места для установщика.');
+    throw new Error('Не удалось сохранить установщик. '+e.message);
+  } finally {pendingDownload=null}
 });
 
 ipcMain.handle('drivers:catalog', async (event, version) => {

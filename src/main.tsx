@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Activity, FileArchive, ArrowDownToLine, ArrowRight, ArrowUpRight, Box, Check, CheckCircle2, ChevronDown, ChevronRight, CircleHelp, Clock3, Cpu, Download, ExternalLink, Gamepad2, HardDrive, Info, Layers3, LayoutGrid, MemoryStick, Monitor, RefreshCw, Search, Settings, Settings2, ShieldCheck, Trash2, X, Zap } from 'lucide-react';
+import { Activity, ArrowRight, ArrowUpRight, Box, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Cpu, Download, Gamepad2, HardDrive, Info, Layers3, LayoutGrid, MemoryStick, Monitor, RefreshCw, Settings, Settings2, ShieldCheck, Trash2, X, Zap } from 'lucide-react';
 import './style.css';
 import '@fontsource-variable/inter';
 import './visual-effects.css';
 import {Computer} from './Computer';
 import {useVisualEffects} from './useVisualEffects';
 import {Welcome} from './Welcome';
-import {listenToActions,operationCue,playCue} from './sounds';
+import {ApplicationCatalog} from './ApplicationCatalog';
+import {listenToActions,operationCue,playCue,prepareBurst} from './sounds';
 import {BrandIntro} from './BrandIntro';
 import {version as appVersion} from '../package.json';
 import {WindowsLogo,WindowsSelection,windowsChoiceTiming,type WindowsChoice} from './WindowsSelection';
@@ -48,7 +49,7 @@ const headings:Record<string,[string,string?]>={
  tweaks:['Твики системы'],
  drivers:['Драйверы'],
  gaming:['Оптимизация игр'],
- apps:['Полезные приложения','Установщики и официальные страницы разработчиков.']
+ apps:['Полезные приложения','Бесплатные программы для Windows 10 и 11 x64.']
 };
 const tweaks=[
  {id:'temp',name:'Временные файлы',desc:'Удалите временные файлы старше 7 дней. Занятые файлы будут пропущены.',icon:Trash2,tag:'Очистка',button:'Очистить',risk:'Удалённые файлы нельзя восстановить.'},
@@ -60,24 +61,6 @@ const tweaks=[
  {id:'storage',name:'Контроль памяти',desc:'Настройте автоматическую очистку диска средствами Windows.',icon:HardDrive,tag:'Очистка',button:'Настроить'},
  {id:'services',name:'Службы Windows',desc:'Откройте список служб. Перед отключением изучите назначение и зависимости.',icon:Settings2,tag:'Для опытных',button:'Открыть',risk:'Отключение служб может нарушить работу системы.'},
 ];
-const appMarks=import.meta.glob<string>('../assets/apps/*.svg',{eager:true,query:'?url',import:'default'});
-function AppMark({id}:{id:string}){
- const mark=appMarks[`../assets/apps/${id}.svg`];
- return <span className="app-logo" aria-hidden="true">
-   {mark?<i style={{maskImage:`url("${mark}")`}}/>:id==='nanazip'?<FileArchive/>:<MemoryStick/>}
- </span>
-}
-const applications=[
- {id:'discord',name:'Discord',category:'Общение',desc:'Голосовые каналы, видеосвязь и чаты.',direct:true},
- {id:'nanazip',name:'NanaZip',category:'Инструменты',desc:'Создание и распаковка архивов в Проводнике.',direct:false},
- {id:'qbittorrent',name:'qBittorrent',category:'Загрузки',desc:'Открытый торрент-клиент без рекламы.',direct:false},
- {id:'steam',name:'Steam',category:'Игры',desc:'Установка и обновление игр из библиотеки Steam.',direct:true},
- {id:'memreduct',name:'Mem Reduct',category:'Инструменты',desc:'Мониторинг использования оперативной памяти.',direct:false},
- {id:'vscode',name:'Visual Studio Code',category:'Разработка',desc:'Редактор кода с расширениями и терминалом.',direct:true},
- {id:'firefox',name:'Firefox',category:'Интернет',desc:'Браузер с акцентом на приватность.',direct:true},
- {id:'vlc',name:'VLC media player',category:'Мультимедиа',desc:'Открытый плеер для видео и музыки.',direct:false},
-];
-
 function App(){
  useEffect(listenToActions,[]);
  const [theme,setTheme]=useTheme();
@@ -124,11 +107,10 @@ function App(){
  }
  function chooseVersion(next:Version|null,source?:HTMLElement){
   if(screenTransition.current||next===version)return;
-  // The wind swells over the one-second flight and peaks with the green wave.
-  if(next)playCue('wind');
   if(!effects.enabled){if(next){setPage('system');setQuery('')}showVersion(next);return}
   screenTransition.current=true;
   if(!next){setLeavingScreen(true);screenTimers.current.push(setTimeout(()=>showVersion(null),effects.reduced?80:140));return}
+  prepareBurst();
   const logo=source?.querySelector<HTMLElement>('.windows-logo')||(version?document.querySelector<HTMLElement>('.os-selector .windows-logo'):null),rect=logo?.getBoundingClientRect();
   const origin={x:rect?rect.left+rect.width/2:innerWidth/2,y:rect?rect.top+rect.height/2:innerHeight/2,width:logo?.offsetWidth||48,height:logo?.offsetHeight||45,color:logo?getComputedStyle(logo).color:'currentColor'};
   screenStage.current='travel';setOsSelection({version:next,stage:'travel',origin});
@@ -199,11 +181,10 @@ function App(){
    setBusy(id);try{setToast(await window.lagophone!.action(id,version));playCue('confirm');}catch(e){playCue('error');setToast((e as Error).message)}finally{setBusy('');setConfirm(null);setActivityRevision(value=>value+1)}
  }
  async function open(id:string){if(!window.lagophone){setToast('Официальные ссылки и загрузки доступны в настольной версии.');return;}try{await window.lagophone.open(id)}catch(e){playCue('error');setToast((e as Error).message)}}
- async function download(id:string){if(!native){setToast('Загрузка установщиков доступна в настольном приложении Windows.');return;}setBusy(id);setProgress(null);try{const note=await window.lagophone!.download(id);setToast(note);if(!note.includes('отменено'))playCue('confirm')}catch(e){playCue('error');setToast((e as Error).message)}finally{setBusy('');setProgress(null);setActivityRevision(value=>value+1)}}
+ async function download(id:string){if(!native){setToast('Загрузка установщиков доступна в настольном приложении Windows.');return;}setBusy(id);setProgress(null);try{const note=await window.lagophone!.download(id);setToast(note);if(!note.includes('отменено'))playCue('confirm')}catch(e){playCue('error');setToast((e as Error).message.replace(/^Error invoking remote method 'download': (?:Error: )?/,''))}finally{setBusy('');setProgress(null);setActivityRevision(value=>value+1)}}
  const gpu=system.gpu?.join(', ')||'Не определена',disk=system.disks?.[0],componentBrands=hardwareBrands(system);
  const brandsFor=(category:string)=>componentBrands.filter(brand=>brand.category===category);
  const mismatch=native&&version!==system.version;
- const visibleApps=applications.filter(a=>(category==='Все приложения'||a.category===category)&&(a.name+' '+a.desc).toLowerCase().includes(query.toLowerCase()));
  const selectionOverlay=osSelection&&<WindowsSelection choice={osSelection} onArrived={()=>advanceChoice('travel','title')} onTitleShown={titleShown} onDismissed={choiceDismissed}/>;
  const settingsButton=<button className="general-settings-button" aria-label="Общие настройки" title="Общие настройки" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button>;
  const intro=introActive&&<BrandIntro onFinish={finishIntro}/>;
@@ -278,7 +259,8 @@ function App(){
   <div className="bottom-cards"><div className="quick-card"><span className="quick-icon"><Settings2 size={21}/></span><div><h3>Инструменты Windows</h3><p>Очистка, автозагрузка и настройки Windows.</p></div><button className="round-button" aria-label="Открыть твики" onClick={()=>{setPage('tweaks');window.scrollTo(0,0)}}><ArrowUpRight size={20}/></button></div><div className="uptime-card"><Clock3 size={21}/><div><span>ВРЕМЯ РАБОТЫ</span><b>{system.uptime??'—'} ч <small>с последнего запуска</small></b></div><Activity size={38} className="uptime-graph"/></div></div>
  </>}
  {<div hidden={page!=='tweaks'}><OptimizationPanel active={page==='tweaks'} native={native} version={version} actualVersion={system.version} build={system.build} mismatch={mismatch} status={optState} error={optError} checking={checkingOptimization} onRefresh={refreshOptimization} onOperationFinished={(response,mode)=>{operationCue(response);setRestartRequest(mode==='apply'?response.restart||null:null);setOptState(previous=>previous?{...previous,running:false,operation:null}:previous);setActivityRevision(value=>value+1)}}/><details hidden={page!=='tweaks'} className="manual-tools"><summary>Дополнительные инструменты Windows и очистка</summary><p>Эти действия выполняются отдельно от обратимого профиля. Очистка файлов необратима.</p><div className="tool-grid">{tweaks.filter(t=>['temp','apps','optimize','startup'].includes(t.id)).map(t=><article className="tool-card" data-action-id={t.id} key={t.id}><div className="tool-top"><span className="tile-icon"><t.icon size={22}/></span><span className="tag">{t.tag}</span></div><h3>{t.name}</h3><p>{t.desc}</p><button disabled={!!busy||mismatch} className="button secondary" onClick={()=>setConfirm(t.id)}>{busy===t.id?'Выполнение…':t.button}<ArrowUpRight size={14}/></button></article>)}</div></details></div>}
- {page==='apps'&&<>{installedError&&<p role="status" className="installed-error">{installedError}</p>}<div className="catalog-toolbar"><div className="search"><Search size={18}/><input aria-label="Поиск приложений" placeholder="Найти приложение…" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="Очистить поиск" onClick={()=>setQuery('')}><X size={15}/></button>}</div><span className="muted">Только официальные источники <ShieldCheck size={15}/></span></div><div className="tabs">{['Все приложения','Инструменты','Игры','Общение','Интернет'].map(c=><button key={c} className={c===category?'selected':''} onClick={()=>setCategory(c)}>{c}</button>)}</div><div className="apps-grid">{visibleApps.map(a=><article className="application-card" key={a.id}><div className="app-card-head"><AppMark id={a.id}/><span className="tag">{a.category}</span></div><h3>{a.name}</h3>{installed[a.id]&&<span className="installed-badge"><CheckCircle2 size={13}/>Установлено{installed[a.id].version?` · ${installed[a.id].version}`:''}</span>}<p>{a.desc}</p><div className="app-meta"><CheckCircle2 size={12}/> Windows 10 / 11 <span>Бесплатно</span></div><button className={'button '+(a.direct?'primary-subtle':'secondary')} disabled={!!busy} onClick={()=>a.direct&&!installed[a.id]?void download(a.id):void open(a.id)}>{busy===a.id?(progress?.id===a.id?`Загрузка ${progress.percent===null?Math.round(progress.bytes/1024/1024)+' МБ':progress.percent+'%'}`:'Подготовка…'):installed[a.id]?'Официальный сайт':a.direct?'Скачать установщик':'Официальная страница'}{a.direct?<ArrowDownToLine size={15}/>:<ExternalLink size={14}/>}</button></article>)}</div>{!visibleApps.length&&<div className="empty"><Search size={30}/><h3>Ничего не найдено</h3><p>Попробуйте другое название или категорию.</p><button className="button secondary" onClick={()=>{setQuery('');setCategory('Все приложения')}}>Сбросить фильтры</button></div>}<div className="footnote"><Info size={15}/> Установщики сохраняются на ваш ПК. Установка запускается вами отдельно. Для приложений без стабильной прямой ссылки открывается сайт разработчика.</div></>}
+ {page==='apps'&&<ApplicationCatalog installed={installed} error={installedError} query={query} setQuery={setQuery}
+   category={category} setCategory={setCategory} busy={busy} progress={progress} open={open} download={download}/>}
  <div key="game-workspace" hidden={page!=='gaming'}><React.Suspense fallback={<p>Загрузка библиотеки игр…</p>}><GameLibrary activityRequest={activityRoute?.page==='gaming'?{game:activityRoute.game,request:activityRoute.request}:undefined} native={native} active={page==='gaming'} version={version} mismatch={mismatch} onCompleted={()=>setActivityRevision(value=>value+1)}/></React.Suspense></div>
  <div key="driver-workspace" hidden={page!=='drivers'}><Drivers active={page==='drivers'} system={system} version={version} installed={installed} onCompleted={ok=>{setActivityRevision(value=>value+1);if(ok)void refresh()}}/></div>
  <div className="workspace-end" aria-hidden="true"/>

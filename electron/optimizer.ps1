@@ -404,6 +404,11 @@ function Game-Inspect {
     foreach($process in @(Get-GameProcesses $game.gamePath)){if($process.priority -notin @('High','RealTime')){$enabled=$false}}
     $targets+=@{id='game-gpu';gamePath=$game.gamePath;enabled=[bool]($gpu.exists -and $gpu.kind -eq 'String' -and [string]$gpu.value -match '(^|;)GpuPreference=2(;|$)')}
     $targets+=@{id='game-priority';gamePath=$game.gamePath;enabled=[bool]$enabled}
+    if($build -ge 15063){
+      $layer=Get-Registry "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers" $game.gamePath
+      $disabled=$layer.exists -and $layer.kind -in @('String','ExpandString') -and [string]$layer.value -match '(?i)(^|\s)DISABLEDXMAXIMIZEDWINDOWEDMODE(\s|$)'
+      $targets+=@{id='game-fullscreen';gamePath=$game.gamePath;enabled=[bool]$disabled}
+    }
   }}
   return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();appliedTargets=@($targets);savedGames=@(if($state){$state.games});removingGame=$state.removingGame;pendingGame=[bool]$state.pendingGame;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
 }
@@ -547,7 +552,7 @@ try {
       if($build -ge 15063){$allowed+=,'game-fullscreen'}
       if(!$payload.ids.Count -or @($payload.ids | Where-Object {$_ -notin $allowed}).Count -or @($payload.ids | Select-Object -Unique).Count -ne $payload.ids.Count){throw 'Invalid action list'}
       if($payload.scope -eq 'power' -and ($payload.ids.Count -ne 1 -or $payload.ids[0] -ne 'power')){throw 'Power optimization cannot change system tweaks'}
-      if($payload.scope -eq 'game' -and @($payload.ids | Where-Object {$_ -notin @('game-gpu','game-priority')}).Count){throw 'Game optimization cannot change system tweaks or power'}
+      if($payload.scope -eq 'game' -and @($payload.ids | Where-Object {$_ -notin @('game-gpu','game-fullscreen','game-priority')}).Count){throw 'Game optimization cannot change system tweaks or power'}
       $entries=New-Object System.Collections.ArrayList
       foreach($id in $payload.ids){
         if($registry.ContainsKey($id) -or $id -in @('game-gpu','game-fullscreen','game-priority')){
@@ -563,17 +568,17 @@ try {
             }
           }
           if($id -eq 'game-fullscreen'){
-            if(!$payload.gamePath -or [IO.Path]::GetExtension($payload.gamePath) -ne '.exe' -or !(Test-Path -LiteralPath $payload.gamePath -PathType Leaf)){throw 'Game executable is unavailable'}
+            if(!(Test-GamePath $payload.gamePath $payload.game) -or !(Test-Path -LiteralPath $payload.gamePath -PathType Leaf)){throw 'Game executable is unavailable'}
             $layerPath="Registry::HKEY_USERS\$sid\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers"
             $existing=Get-Registry $layerPath ([string]$payload.gamePath)
             if($existing.exists -and $existing.kind -notin @('String','ExpandString')){Note $id 'skipped' 'Неизвестный формат параметров совместимости игры.';continue}
             $value=[string]$existing.value
-            if(!$value){$value='~ DISABLEDXMAXIMIZEDWINDOWEDMODE'}elseif($value -notmatch '(?i)(^|\s)DISABLEDXMAXIMIZEDWINDOWEDMODE(\s|$)'){$value=$value.TrimEnd()+' DISABLEDXMAXIMIZEDWINDOWEDMODE'}
+            if([string]::IsNullOrWhiteSpace($value)){$value='~ DISABLEDXMAXIMIZEDWINDOWEDMODE'}elseif($value -notmatch '(?i)(^|\s)DISABLEDXMAXIMIZEDWINDOWEDMODE(\s|$)'){$value=$value.TrimEnd()+' DISABLEDXMAXIMIZEDWINDOWEDMODE'}
             $kind=if($existing.exists){$existing.kind}else{'String'}
             $specs=@(@{path='Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers';name=[string]$payload.gamePath;value=$value;kind=$kind;minBuild=15063;restart=$true})
           }
           if($id -eq 'game-gpu'){
-            if(!$payload.gamePath -or [IO.Path]::GetExtension($payload.gamePath) -ne '.exe' -or !(Test-Path -LiteralPath $payload.gamePath -PathType Leaf)){throw 'Game executable is unavailable'}
+            if(!(Test-GamePath $payload.gamePath $payload.game) -or !(Test-Path -LiteralPath $payload.gamePath -PathType Leaf)){throw 'Game executable is unavailable'}
             $gpuPath="Registry::HKEY_USERS\$sid\Software\Microsoft\DirectX\UserGpuPreferences"
             $existing=Get-Registry $gpuPath ([string]$payload.gamePath)
             if($existing.exists -and $existing.kind -ne 'String'){Note $id 'skipped' 'Неизвестный формат графических настроек игры.';continue}

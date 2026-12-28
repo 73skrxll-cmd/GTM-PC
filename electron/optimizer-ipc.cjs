@@ -139,7 +139,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
     const actual=status?.windows||JSON.parse(await ps("$build=[int](Get-CimInstance Win32_OperatingSystem).BuildNumber; @{version=$(if($build -ge 22000){'11'}else{'10'});build=$build} | ConvertTo-Json -Compress",30000));
     let gamePath=null;
     if(input?.scope==='game'){
-      if(!Array.isArray(input.selected)||input.selected.some(id=>!['game-gpu','game-priority'].includes(id)))throw Error('Недопустимый игровой профиль.');
+      if(!Array.isArray(input.selected)||input.selected.some(id=>!['game-gpu','game-fullscreen','game-priority'].includes(id)))throw Error('Недопустимый игровой профиль.');
       const saved=status.savedGames?.find(row=>row.id===input.game);
       const picked=pendingGame;
       pendingGame=null;

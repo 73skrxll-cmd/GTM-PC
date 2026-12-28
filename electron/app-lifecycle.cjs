@@ -3,7 +3,7 @@
 // The portable launcher waits for the main process. Do not let a delayed
 // capture, a stuck read, or another close event keep that process alive.
 function attachLifecycle({
-  app, fps, reads, isMutating, notifyBusy, reopen,
+  app, fps, reads, isMutating, notifyBusy, reopen, pendingIO=()=>undefined,
   schedule=setTimeout, cancel=clearTimeout, defer=setImmediate,
 }) {
   let phase='open';
@@ -44,7 +44,7 @@ function attachLifecycle({
     if (window&&!window.isDestroyed()) window.destroy();
     window=null;
     const complete=()=>defer(finish);
-    try { Promise.resolve(fps.stop()).then(complete,complete); }
+    try { Promise.allSettled([fps.stop(),pendingIO()]).then(complete,complete); }
     catch { complete(); }
   }
 

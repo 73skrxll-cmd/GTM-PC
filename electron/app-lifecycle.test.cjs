@@ -7,7 +7,7 @@ const {createFpsController}=require('./fps-controller.cjs');
 const event=()=>({prevented:false,preventDefault(){this.prevented=true}});
 const flush=()=>new Promise(resolve=>setImmediate(()=>setImmediate(resolve)));
 
-function harness({stop=async()=>{},capturing=false,nativeStuck=false}={}) {
+function harness({stop=async()=>{},capturing=false,nativeStuck=false,pendingIO}={}) {
   const calls=[],timers=new Map(),reads=new AbortController();
   const app=new EventEmitter(),win=new EventEmitter();
   let destroyed=false,busy=false;
@@ -36,7 +36,7 @@ function harness({stop=async()=>{},capturing=false,nativeStuck=false}={}) {
   };
   const fps={isCapturing:()=>capturing,start:async()=>calls.push('start'),stop:()=>{calls.push('stop');return stop()}};
   const lifecycle=attachLifecycle({
-    app,fps,reads,isMutating:()=>busy,notifyBusy:()=>calls.push('warn'),reopen:()=>calls.push('reopen'),
+    app,fps,reads,pendingIO,isMutating:()=>busy,notifyBusy:()=>calls.push('warn'),reopen:()=>calls.push('reopen'),
     schedule:(fn,delay)=>{timers.set(fn,delay);return fn},cancel:fn=>timers.delete(fn),
   });
   const fire=delay=>{
@@ -130,4 +130,13 @@ test('a pending task list read is cancelled before waiting for the capture queue
   await Promise.all([starting,controller.stop()]);
   assert.equal(canceled,true);
   assert.deepEqual(await fs.readdir(dir),[]);
+});
+test('close allows in-flight installer cleanup without blocking a future launch',async()=>{
+  let finish;
+  const {win,reads,calls}=harness({pendingIO:()=>new Promise(resolve=>finish=resolve)});
+  win.close();await flush();
+  assert.ok(reads.signal.aborted);
+  assert.deepEqual(calls,['stop']);
+  finish();await flush();
+  assert.deepEqual(calls,['stop','unlock','quit']);
 });

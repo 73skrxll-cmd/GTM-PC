@@ -52,7 +52,10 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  const securityFixture={supported:true,checkedAt:'2026-11-06T10:30:00Z',firmware:'uefi',secureBoot:{enabled:true,source:'firmware',issue:null},tpm:{present:true,version:'2.0',enabled:true,ready:true,lockedOut:false,source:'tbs'}};
  const empty={ok:true,active:false,remaining:0,checks:[],savedGames:[],appliedTargets:[],windows:{version:'11',build:26100}};
  await send('Page.addScriptToEvaluateOnNewDocument',{source:`
- window.__cues=[];HTMLMediaElement.prototype.play=async function(){window.__cues.push(this.src)};
+ window.__cues=[];window.__burstStarts=[];HTMLMediaElement.prototype.play=async function(){
+  window.__cues.push(this.src);
+  if(this.src.includes('/selection.'))window.__burstStarts.push(document.querySelector('.os-selection-overlay')?.dataset.stage);
+ };
  window.__fps={enabled:true,supported:true,phase:'waiting-game',message:'',version:'2.6.0',games:[],runningGames:[]};window.__fpsToggles=[];window.__game=JSON.parse(sessionStorage.getItem('game-test')||'null')||${JSON.stringify(empty)};window.__paths={cs2:'C:/Games/cs2.exe',dota2:'D:/Dota/dota2.exe',deadlock:'D:/Deadlock/DeadlockClient.exe',fortnite:'C:/Games/FortniteClient.exe'};window.__requests=[];window.__dialogReplies=[];window.__security=${JSON.stringify(securityFixture)};window.__securityCalls=0;window.__recoveryOpened=0;window.__testHardware=${JSON.stringify(hardware)};
  if(!sessionStorage.getItem('theme-migration-checked')){localStorage.setItem('lagophone-theme','purple');sessionStorage.setItem('theme-migration-checked','1')}
  window.__testSettings=async()=>{document.querySelector('[aria-label="Общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testCloseSettings=async()=>{document.querySelector('[aria-label="Закрыть общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testTheme=async theme=>{await window.__testSettings();const select=document.querySelector('[aria-label="Цветовая тема"]');select.value=theme;select.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()};window.__testToggleEffects=async()=>{await window.__testSettings();document.querySelector('[aria-label="Анимации приложения"]').click();await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()}
@@ -70,10 +73,11 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    sessionStorage.setItem('game-test',JSON.stringify(window.__game));
    return {ok:true,report:[]};
  },
- optimize:async input=>{window.__requests.push(input);window.__game={...window.__game,running:true,operation:{mode:'apply',phase:'windows'}};return new Promise((resolve,reject)=>window.__finish=()=>{if(window.__outcome){window.__game={...window.__game,running:false,operation:null};if(window.__outcome==='throw'){reject(Error('native test failure'));return}resolve({ok:window.__outcome==='cancelled',cancelled:window.__outcome==='cancelled',report:[],error:window.__outcome==='error'?'Native operation failed':undefined});return}const gamePath=window.__paths[input.game];window.__game={...window.__game,active:true,running:false,operation:null,savedGames:[...window.__game.savedGames.filter(g=>g.id!==input.game),{id:input.game,gamePath}],appliedTargets:[...window.__game.appliedTargets.filter(t=>t.gamePath!==gamePath),...['game-gpu','game-priority'].map(id=>({id,gamePath,enabled:true}))]};sessionStorage.setItem('game-test',JSON.stringify(window.__game));resolve({ok:true,report:[{id:'game-priority',status:'applied',message:'High verified'}]})})},
+ optimize:async input=>{window.__requests.push(input);window.__game={...window.__game,running:true,operation:{mode:'apply',phase:'windows'}};return new Promise((resolve,reject)=>window.__finish=()=>{if(window.__outcome){window.__game={...window.__game,running:false,operation:null};if(window.__outcome==='throw'){reject(Error('native test failure'));return}resolve({ok:window.__outcome==='cancelled',cancelled:window.__outcome==='cancelled',report:[],error:window.__outcome==='error'?'Native operation failed':undefined});return}const gamePath=window.__paths[input.game];window.__game={...window.__game,active:true,running:false,operation:null,savedGames:[...window.__game.savedGames.filter(g=>g.id!==input.game),{id:input.game,gamePath}],appliedTargets:[...window.__game.appliedTargets.filter(t=>t.gamePath!==gamePath),...input.selected.map(id=>({id,gamePath,enabled:true}))]};sessionStorage.setItem('game-test',JSON.stringify(window.__game));resolve({ok:true,report:[{id:'game-priority',status:'applied',message:'High verified'}]})})},
  driverUpdates:async()=>({ok:true,updates:[{id:'00000000-0000-0000-0000-000000000001',revision:7,title:'Realtek - Net - 11.77.0.1',device:'Realtek PCIe GbE',missing:true,blocked:''}]}),
  installDriver:async(version,id,revision)=>{window.__driverChoice={version,id,revision};return {ok:true,cancelled:true,message:'Установка отменена.'}},
  driverSettings:async()=>{window.__driverSettings=true},
+ download:async id=>{(window.__downloads??=[]).push(id);return 'Сохранение отменено.'},
  installedApps:async()=>({ok:true,apps:{discord:{name:'Discord',version:'1.0',source:'registry'},'nvidia-app':{name:'NVIDIA App',version:'11.0',source:'registry'}}}),driverCatalog:async()=>(${JSON.stringify(categories)}),open:async id=>{window.__opened=id},openDriver:async id=>{window.__openedDriver=id}};
  `});
  await send('Storage.clearDataForOrigin',{origin,storageTypes:'local_storage'});
@@ -178,10 +182,10 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    assert.equal(await evaluate(`document.querySelectorAll('.fps-session-card').length`),0,'No fabricated sessions before a game');
    await evaluate(`window.__fps.runningGames=[{id:'fortnite',name:'Fortnite',pid:123}];window.__fps.phase='watching';window.dispatchEvent(new Event('focus'))`);await waitFor(`document.querySelector('.fps-empty').textContent.includes('Игра обнаружена')`,'Recognized game waits for real frames');
    const today=new Date(),week=Array.from({length:7},(_,i)=>{const date=new Date(today);date.setDate(date.getDate()-6+i);return{date:date.toISOString().slice(0,10),average:[null,80,90,null,null,110,100][i],sessions:[0,1,1,0,0,1,1][i],durationMs:3600000}});
-   await evaluate(`window.__fps.games=[{id:'fixture-session',gameId:'fortnite',name:'Fortnite',startedAt:new Date().toISOString(),lastAt:new Date().toISOString(),endedAt:null,alive:true,partial:false,partialEnd:false,durationMs:3900000,recordedMs:3890000,average:100,low1:65,maximum:180,frames:10000,week:${JSON.stringify(week)}}];window.dispatchEvent(new Event('focus'))`);
+   await evaluate(`window.__fps.games=[{id:'fixture-session',gameId:'fortnite',name:'Fortnite',startedAt:new Date().toISOString(),lastAt:new Date().toISOString(),endedAt:null,alive:true,partial:false,partialEnd:false,durationMs:3900000,recordedMs:3890000,average:100,low1:65,low01:42,maximum:180,frames:10000,week:${JSON.stringify(week)}}];window.dispatchEvent(new Event('focus'))`);
    await waitFor(`document.querySelectorAll('.fps-session-card').length===1`,'Actual measured fixture session');
   }
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fps-session-card dd')].map(x=>x.textContent)`),['100','65']);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fps-session-card dd')].map(x=>x.textContent)`),['100','65','42']);
   assert.ok(!/Макс/i.test(await evaluate(`document.querySelector('.fps-statistics').textContent`)),'No maximum FPS shown for old history');
   assert.ok(await evaluate(`document.querySelector('.fps-duration').textContent.includes('1 ч 5 мин')`));
   if(!await evaluate(`document.querySelector('.fps-week')`))await evaluate(`document.querySelector('.fps-session-card>.button').click()`);
@@ -294,6 +298,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   assert.ok(Math.hypot(initial.moving.x-initial.source.x,initial.moving.y-initial.source.y)<22,'Logo starts in the chosen card: '+JSON.stringify(initial));
   assert.ok(Math.abs(initial.moving.width-initial.source.width)<12,'Logo initially retains the card size');
   assert.equal(await evaluate(`!!document.querySelector('.os-confirm-burst')`),false,'No particles during travel');
+  assert.equal(await evaluate(`window.__cues.length`),audioBefore.count,'No sound during travel');
   assert.equal(await evaluate(`document.querySelector('.os-selection-overlay').dataset.version`),index===0?'10':'11','Repeated clicks cannot replace the selected system');
   assert.equal(await evaluate(`Number(getComputedStyle(document.querySelector('.os-choice-caption')).opacity)`),0,'Name is hidden during travel');assert.equal(await evaluate(`document.querySelector('.welcome').inert`),true,'Keyboard input cannot change a pending selection');
   await waitFor(`(()=>{const b=document.querySelector('.os-choice-mark').getBoundingClientRect();return Math.hypot(b.x+b.width/2-${initial.center.x},b.y+b.height/2-${initial.center.y})<${distance(initial.moving)-20}})()`,'Visible travel toward centre',30);const moving=await evaluate(`(()=>{const b=document.querySelector('.os-choice-mark').getBoundingClientRect();return{x:b.x+b.width/2,y:b.y+b.height/2}})()`);
@@ -317,7 +322,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   assert.ok(Math.abs(centered.x)<2&&Math.abs(centered.y)<2,'Visible logo finishes at the screen centre: '+JSON.stringify(centered));assert.ok(Math.abs(centered.caption)<1,'Visible logo and label share the same axis: '+JSON.stringify(centered));
   assert.equal(await evaluate(`document.querySelector('.os-choice-caption b').textContent`),index===0?'Windows 10':'Windows 11');
   assert.equal(await evaluate(`!!document.querySelector('.app-shell')`),false,'The name is shown before the workspace');await choiceShot(prefix+'-title');
-  await waitFor(`document.querySelector('.os-selection-overlay')?.dataset.stage==='reveal'&&!!document.querySelector('.app-shell')`,'Workspace crossfade begins');
+  await waitFor(`document.querySelector('.os-selection-overlay')?.dataset.stage==='reveal'&&!!document.querySelector('.app-shell')`,'Workspace crossfade begins',190);
   assert.equal(await evaluate(`!!document.querySelector('.os-confirm-burst')`),false,'The celebration releases its canvas before the workspace fades in');
   const revealing=await evaluate(`(async()=>{const app=document.querySelector('.app-shell'),page=document.querySelector('main').dataset.page,inert=app.inert;let opacity=Number(getComputedStyle(app).opacity);for(let i=0;i<60&&opacity===0;i++){await new Promise(requestAnimationFrame);opacity=Number(getComputedStyle(app).opacity)}return{page,inert,opacity}})()`);
   assert.equal(revealing.page,'system','Every explicit OS selection opens System');assert.equal(revealing.inert,true,'Workspace input stays blocked until the logo disappears');
@@ -325,10 +330,11 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await waitFor(`document.querySelector('.os-selection-overlay')?.dataset.stage==='dismiss'`,'Logo dismissal after workspace reveal');
   assert.ok(await evaluate(`Number(getComputedStyle(document.querySelector('.app-shell')).opacity)>.99`),'Workspace is visible before logo dismissal');
   const disappearing=await evaluate(`(async()=>{for(let i=0;i<60;i++){const overlay=document.querySelector('.os-selection-overlay');if(!overlay)return null;const opacity=Number(getComputedStyle(overlay).opacity);if(opacity>0&&opacity<1)return opacity;await new Promise(requestAnimationFrame)}return null})()`);assert.ok(disappearing>0&&disappearing<1,'Logo fades out separately');await choiceShot(prefix+'-dismiss');
-  await waitFor(`!document.querySelector('.os-selection-overlay')`,'Selection animation completes');assert.ok(Date.now()-started>=3700,'The sequence must remain readable, not flash past');
+  await waitFor(`!document.querySelector('.os-selection-overlay')`,'Selection animation completes');assert.ok(Date.now()-started>=5700,'The sequence must remain readable, not flash past');
   assert.equal(await evaluate(`localStorage.getItem('lagophone-windows-version')`),index===0?'10':'11');await delay(120);
   const selectionCues=await evaluate(`window.__cues.slice(${audioBefore.count}).map(src=>new URL(src).pathname.split('/').pop())`);
-  assert.deepEqual(selectionCues,audioBefore.muted?[]:['wind.wav'],'The Windows choice plays only one wind cue and respects mute');
+  assert.deepEqual(selectionCues,audioBefore.muted?[]:['selection.wav'],'The Windows choice plays only one selection cue and respects mute');
+  if(!audioBefore.muted)assert.equal(await evaluate(`window.__burstStarts.at(-1)`),'title','Selection sound starts with the first green frame');
   assert.ok(await evaluate(`Number(getComputedStyle(document.querySelector('.app-shell')).opacity)>.99`),'Completing the overlay does not restart the workspace fade');
   assert.equal(await evaluate(`document.querySelector('.os-selector').disabled`),false);assert.equal(await evaluate(`document.querySelector('.app-shell').inert`),false);
  };
@@ -430,7 +436,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    assert.equal(await evaluate(`window.__requests.length`),before+1);
    const request=await evaluate(`window.__requests.at(-1)`);
    assert.equal(request.scope,'game');assert.equal(request.power,'keep');assert.equal(request.game,id);
-   assert.deepEqual(request.selected,['game-gpu','game-priority']);
+   assert.deepEqual(request.selected,['game-gpu','game-fullscreen','game-priority']);
    assert.ok(await evaluate(`document.querySelector('.library-toolbar .primary').disabled`),'No duplicate apply during confirmation');
    await evaluate(`window.__finish()`);
    await waitFor(`!document.querySelector('.library-toolbar .primary').disabled`,'Library refreshes after confirmation');
@@ -567,7 +573,19 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  for(const value of contrasts)assert.ok(value.ratio>=4.5,'White theme text contrast: '+JSON.stringify(value));
  assert.equal(await evaluate(`getComputedStyle(document.documentElement,'::-webkit-scrollbar-button').display`),'none');
  assert.ok(await evaluate(`['.pc-studio','.hardware-card','aside'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`),'Plain system panels and sidebar');await shot('white-system-footer');await checkFpsStatistics('white-performance');await checkSystemSecurity('white-system-security');await checkThemedDialogs('white-app-dialog');await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});await checkThemedDialogs('white-minimum-app-dialog',true);await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
- await click('Полезные приложения');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.application-card')).backgroundImage==='none'`));await shot('white-apps');await checkDriverRecommendations('white-driver-recommendations');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.driver-recommendations .driver-download-list>li')).backgroundImage==='none'`));await shot('white-drivers');
+ await click('Полезные приложения');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.application-card')).backgroundImage==='none'`));await waitFor(`Array.from(document.querySelectorAll('.app-logo img')).every(img=>img.complete&&img.naturalWidth>0)`,'Local application icons');
+ const appIds=Object.keys(require('../shared/applications.json'));
+ assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.application-card'),a=>a.dataset.app)`),appIds);
+ assert.equal(await evaluate(`document.querySelectorAll('.application-card .app-website').length`),appIds.length);
+ assert.ok(await evaluate(`document.querySelector('.application-card[data-app=discord]').innerText.includes('Скачать повторно')`));
+ for(const id of appIds){
+   await evaluate(`document.querySelector('.application-card[data-app="${id}"] .primary-subtle').click()`);
+   await waitFor(`window.__downloads?.at(-1)==='${id}'&&!document.querySelector('.application-card .primary-subtle:disabled')`,'Direct download '+id);
+ }
+ assert.deepEqual(await evaluate(`window.__downloads`),appIds);
+ await evaluate(`document.querySelector('.application-card[data-app=epic] .app-website').click()`);
+ assert.equal(await evaluate('window.__opened'),'epic');
+ await shot('white-apps');await checkDriverRecommendations('white-driver-recommendations');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.driver-recommendations .driver-download-list>li')).backgroundImage==='none'`));await shot('white-drivers');
  await click('Твики');assert.ok(await evaluate(`['.power-first','.tw-option'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`));await shot('ivory-tweaks');
  await click('Оптимизация игр');await checkNavigation('Оптимизация игр');await checkEffects(true);
  await waitFor(`document.querySelectorAll('.library-game').length===2`,'Game profiles survive reload');

@@ -11,7 +11,9 @@ function buildPlan(input, selected, actual, gamePath = null, actualBuild = undef
   if (!profile || !['keep','balanced','high','ultimate','lagophone'].includes(input.power) || !(catalog.games.some(g=>g.id===input.game)||(input.scope==='game'&&isCustomGame(input.game)&&acceptsGame(input.game,gamePath)))) throw new Error('Неизвестный профиль, план питания или игра');
   if (!input.uses || catalog.features.some(f=>typeof input.uses[f.id] !== 'boolean') || typeof input.sysmain !== 'boolean') throw new Error('Ответьте на вопросы об использовании функций');
   const steps=catalog.steps.filter(s=>{
-    if(s.level>profile.level||!supportsWindows(s,selected,actualBuild)) return false;
+    if(!supportsWindows(s,selected,actualBuild))return false;
+    if(input.scope==='game')return s.special==='game'&&input.game!=='none'&&!!gamePath;
+    if(s.level>profile.level)return false;
     if(s.special==='power') return input.power!=='keep';
     if(s.special==='game') return input.game!=='none' && !!gamePath;
     if(s.id==='sysmain') return input.sysmain===true;

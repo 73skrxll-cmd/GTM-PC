@@ -35,17 +35,22 @@ function normalize(raw){
 function summarize(value){
  const {count,sumMs,histogram}=value;
  const bins=Object.keys(histogram).map(Number).sort((a,b)=>b-a);
- const wanted=Math.ceil(count*.01);
- let remaining=wanted,slow=0;
- for(const key of bins){
-   const take=Math.min(histogram[key],remaining);
-   slow+=key*take/10;
-   remaining-=take;
-   if(!remaining)break;
+ function low(divisor){
+   if(count<divisor)return null;
+   const wanted=Math.ceil(count/divisor);
+   let remaining=wanted,slow=0;
+   for(const key of bins){
+     const take=Math.min(histogram[key],remaining);
+     slow+=key*take/10;
+     remaining-=take;
+     if(!remaining)return 1000*wanted/slow;
+   }
+   return null;
  }
  return {
    average:1000*count/sumMs,
-   low1:count>=100&&remaining===0?1000*wanted/slow:null,
+   low1:low(100),
+   low01:low(1000),
    frames:count
  };
 }

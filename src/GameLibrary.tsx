@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {Check,CheckCircle2,CircleAlert,Cpu,FolderOpen,Gamepad2,LoaderCircle,Monitor,Plus,RefreshCw,Search,Trash2,X} from 'lucide-react';
+import {Check,CheckCircle2,CircleAlert,Cpu,Expand,FolderOpen,Gamepad2,LoaderCircle,Monitor,Plus,RefreshCw,Search,Trash2,X} from 'lucide-react';
 import catalog from '../shared/optimization.json';
 import {withTimeout} from '../shared/optimization-view.mjs';
 import type {OptimizationResult,OptimizationStatus} from './Optimization';
@@ -23,9 +23,11 @@ const friendlyError=(error:unknown)=>String((error as Error)?.message||error).re
 function profileState(game:Game,status:OptimizationStatus|null){
   const targets=status?.appliedTargets?.filter(t=>t.gamePath&&fileKey(t.gamePath)===fileKey(game.gamePath))||[];
   const enabled=(id:string)=>targets.some(t=>t.id===id&&t.enabled)&&!targets.some(t=>t.id===id&&!t.enabled);
-  const gpuSupported=(status?.windows?.build||17134)>=17134;
+  const build=status?.windows?.build||17134;
+  const gpuSupported=build>=17134,fullscreenSupported=build>=15063;
+  const fullscreen=enabled('game-fullscreen');
   const cpu=enabled('game-priority'),gpu=enabled('game-gpu');
-  return {cpu,gpu,gpuSupported,ready:game.available!==false&&cpu&&(!gpuSupported||gpu)};
+  return {cpu,gpu,gpuSupported,fullscreen,fullscreenSupported,ready:game.available!==false&&cpu&&(!gpuSupported||gpu)&&(!fullscreenSupported||fullscreen)};
 }
 
 export function GameLibrary({native,active,version,mismatch,onCompleted,activityRequest}:Props){
@@ -89,7 +91,8 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
   const filtered=games.filter(game=>(title(game)+' '+game.gamePath).toLowerCase().includes(query.trim().toLowerCase()));
   const unavailable=!native||mismatch||!!busy||checking||!!status?.running||!!error||!status?.ok;
   const locked=unavailable||!!status?.needsRecovery;
-  const profileIds=(status?.windows?.build||17134)<17134?['game-priority']:['game-gpu','game-priority'];
+  const build=status?.windows?.build||17134;
+  const profileIds=catalog.steps.filter(step=>step.special==='game'&&step.minBuild<=build).map(step=>step.id);
   async function act(action:'add'|'repair'|'remove'|'recover',game?:Game){
     if(lock.current||unavailable||(status?.needsRecovery&&action!=='recover'))return;
     lock.current=true;
@@ -160,7 +163,7 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
 
   return <section className="game-library" aria-label="Игровые профили">
     <div className="library-toolbar">
-      <p>Выберите EXE самой игры. Windows сохранит высокий приоритет процесса{profileIds.length>1?' и выбор производительной видеокарты':''} для следующих запусков.</p>
+      <p>Выберите EXE игры. GTM PC задаст высокий приоритет процесса{build>=17134?', выберет производительную видеокарту':''}{build>=15063?' и отключит оптимизацию во весь экран для этой игры':''}.</p>
       <div>
         <button className="button secondary" aria-label="Проверить игровые профили" title="Проверить игровые профили" disabled={!native||!!busy||checking} onClick={()=>{setNote('');void refresh()}}>
           <RefreshCw className={checking?'spin':''} size={16}/>
@@ -189,7 +192,7 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
       </div>
       <div ref={grid} className="library-grid">
         {filtered.map(game=>{
-          const {ready,gpu,cpu,gpuSupported}=profileState(game,status);
+          const {ready,gpu,cpu,gpuSupported,fullscreen,fullscreenSupported}=profileState(game,status);
           const missing=game.available===false;
           const verified=!error&&!status?.running&&!status?.needsRecovery;
           const label=missing?'Файл не найден':!verified?'Требует проверки':ready?'Оптимизирована':'Настройки изменились';
@@ -201,8 +204,9 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
             </div>
             <p className="library-path" title={game.gamePath}>{game.gamePath}</p>
             <div className="library-rules">
-              <span><Cpu size={15}/>Приоритет CPU{verified&&cpu&&<Check size={14} aria-label="Действует"/>}</span>
-              {gpuSupported&&<span><Monitor size={15}/>Выбор GPU{verified&&gpu&&<Check size={14} aria-label="Действует"/>}</span>}
+              <span title="Высокий приоритет процесса"><Cpu size={15}/>CPU{verified&&cpu&&<Check size={14} aria-label="Действует"/>}</span>
+              {gpuSupported&&<span title="Предпочтение производительной видеокарты"><Monitor size={15}/>GPU{verified&&gpu&&<Check size={14} aria-label="Действует"/>}</span>}
+              {fullscreenSupported&&<span title="Оптимизация во весь экран отключена для выбранного EXE"><Expand size={15}/>Полный экран{verified&&fullscreen&&<Check size={14} aria-label="Действует"/>}</span>}
             </div>
             {missing?<p className="library-missing">Если игру перенесли, уберите карточку и добавьте EXE из новой папки.</p>:!ready&&verified&&<button className="button secondary library-repair" disabled={locked} onClick={()=>void act('repair',game)}><RefreshCw size={14}/>Восстановить профиль</button>}
           </article>;

@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld('lagophone', {
   securityStatus: () => ipcRenderer.invoke('security:status'),
   openRecoverySettings: () => ipcRenderer.invoke('security:recovery'),
   action: (id, version) => ipcRenderer.invoke('action', id, version),
+  cancelDownload: id => ipcRenderer.invoke('download:cancel', id),
   download: id => ipcRenderer.invoke('download', id),
   open: id => ipcRenderer.invoke('open', id),
   onProgress: callback => {
