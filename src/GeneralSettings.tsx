@@ -50,7 +50,7 @@ export function GeneralSettings({open,onClose,theme,onTheme,effects,onEffects,fp
     </select>
    </div>
    <label className="settings-row">
-    <div><Sparkles size={20}/><span><b>Анимации</b><small>Заставка, переходы между экранами и подсказка в меню.</small></span></div>
+    <div><Sparkles size={20}/><span><b>Анимации</b><small>Переходы и подсказки в меню. Заставку при запуске можно пропустить клавишей Esc.</small></span></div>
     <input type="checkbox" aria-label="Анимации приложения" checked={effects} onChange={e=>onEffects(e.target.checked)}/>
    </label>
    <label className="settings-row" data-quiet>

@@ -8,28 +8,19 @@ using System.Globalization;
 // PresentMon supplies ETW Present intervals. No game memory, hooks or overlay.
 public sealed class GTMFpsCollector : IDisposable {
  // Intervals shorter than 0.5 ms are unreliable for this gameplay counter.
- // Keep the average, 1% low and the sliding peak on the same accepted samples.
+ // Average and 1% low use the same validated intervals.
  const double MinFrameMs=0.5;
  public sealed class Chain {
   public long Count,Rejected;
-  public double Sum,Min=double.MaxValue,PeakFps;
+  public double Sum;
   public Dictionary<long,long> Histogram=new Dictionary<long,long>();
   public bool First=true;
-  readonly Queue<double> window=new Queue<double>();
-  double windowMs;
   public void Add(double milliseconds){
    Count++;
    Sum+=milliseconds;
-   Min=Math.Min(Min,milliseconds);
    long bin=(long)Math.Ceiling(milliseconds*10),previous;
    Histogram.TryGetValue(bin,out previous);
    Histogram[bin]=previous+1;
-   window.Enqueue(milliseconds);
-   windowMs+=milliseconds;
-   // The shortest suffix covering at least a second. A single fast Present
-   // cannot become the record. The queue stays bounded even at 2000 FPS.
-   while(window.Count>1 && windowMs-window.Peek()>=1000.0)windowMs-=window.Dequeue();
-   if(windowMs>=1000.0)PeakFps=Math.Max(PeakFps,1000.0*window.Count/windowMs);
   }
  }
  public sealed class Session { public string Id,GameId,Name,StartedAt,GameStartedAt,CaptureStartedAt,LastAt,EndedAt; public int Pid; public bool Alive=true; public Process Game; public Dictionary<string,Chain> Chains=new Dictionary<string,Chain>(); }
@@ -58,7 +49,7 @@ public sealed class GTMFpsCollector : IDisposable {
  public bool Exited {get{return child==null||child.HasExited;}} public string Error {get{lock(gate)return errors;}} public int ExitCode {get{return Exited&&child!=null?child.ExitCode:0;}}
  public object[] Snapshot(bool ending){lock(gate){var result=new List<object>();foreach(var session in sessions){if(session.Alive&&session.Game!=null){try{if(session.Game.HasExited){session.Alive=false;session.EndedAt=session.Game.ExitTime.ToUniversalTime().ToString("o");}}catch{}}
   Chain chain=session.Chains.Values.OrderByDescending(c=>c.Count).FirstOrDefault();if(chain==null||chain.Count==0)continue;
-  result.Add(new{ id=session.Id,gameId=session.GameId,name=session.Name,startedAt=session.StartedAt,gameStartedAt=session.GameStartedAt,captureStartedAt=session.CaptureStartedAt,lastAt=session.LastAt,endedAt=session.EndedAt,alive=session.Alive&&!ending,partialEnd=ending&&session.Alive,count=chain.Count,sumMs=chain.Sum,minMs=chain.Min,peakFps=chain.PeakFps>0?(double?)chain.PeakFps:null,rejected=chain.Rejected,histogram=chain.Histogram.ToDictionary(p=>p.Key.ToString(CultureInfo.InvariantCulture),p=>p.Value) });
+  result.Add(new{ id=session.Id,gameId=session.GameId,name=session.Name,startedAt=session.StartedAt,gameStartedAt=session.GameStartedAt,captureStartedAt=session.CaptureStartedAt,lastAt=session.LastAt,endedAt=session.EndedAt,alive=session.Alive&&!ending,partialEnd=ending&&session.Alive,count=chain.Count,sumMs=chain.Sum,rejected=chain.Rejected,histogram=chain.Histogram.ToDictionary(p=>p.Key.ToString(CultureInfo.InvariantCulture),p=>p.Value) });
  }return result.ToArray();}}
  public void Stop(string binary,string sessionName){
   if(child==null)return;

@@ -1,5 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('lagophone', {
+  whenWindowShown:()=>ipcRenderer.invoke('window:shown'),
   windowChrome: process.platform==='win32',
   fpsStatus:()=>ipcRenderer.invoke('fps:status'),
   setFpsEnabled:enabled=>ipcRenderer.invoke('fps:enabled',enabled),
@@ -33,6 +34,9 @@ contextBridge.exposeInMainWorld('lagophone', {
   chooseOtherGame: () => ipcRenderer.invoke('optimization:custom-game'),
   removeGame: id => ipcRenderer.invoke('optimization:game-remove', id),
   installedApps: () => ipcRenderer.invoke('apps:installed'),
+  driverUpdates:(version,refresh)=>ipcRenderer.invoke('drivers:updates',version,refresh),
+  installDriver:(version,id,revision)=>ipcRenderer.invoke('drivers:install',version,id,revision),
+  driverSettings:()=>ipcRenderer.invoke('drivers:settings'),
   driverCatalog: version => ipcRenderer.invoke('drivers:catalog',version),
   openDriver: (id,version) => ipcRenderer.invoke('drivers:open',id,version),
   system: () => ipcRenderer.invoke('system'),

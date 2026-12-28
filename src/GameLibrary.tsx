@@ -107,7 +107,7 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
           return;
         }
       }
-      setBusy('Подтвердите изменения и дождитесь ответа Windows…');
+      setBusy(action==='remove'?'Возвращаем настройки игры…':'Подтвердите изменения и дождитесь ответа Windows…');
       modified=true;
       let result:OptimizationResult;
       if(action==='recover')result=await api.restoreGameOptimization();
@@ -116,10 +116,27 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
         scope:'game',profile:'basic',power:'keep',game:game!.id,sysmain:false,
         uses:Object.fromEntries(catalog.features.map(feature=>[feature.id,true])),selected:profileIds
       },version);
+      if(result.cancelled){setNote('Действие отменено.');return}
+      if(!result.ok){
+        await refresh();
+        setNote(result.error||'Не удалось изменить профиль. Проверьте его состояние.');
+        playCue('error');return;
+      }
+      if(action==='remove'){
+        // Windows already verified the rollback. Do not start a second worker
+        // just to enumerate every other game. Recheck on the next visit.
+        const removed=game!;
+        setStatus(previous=>{
+          if(!previous)return previous;
+          const savedGames=previous.savedGames?.filter(item=>item.id!==removed.id)||[];
+          return {...previous,active:savedGames.length>0,savedGames,
+            appliedTargets:previous.appliedTargets?.filter(target=>target.gamePath!==removed.gamePath)};
+        });
+        setNote(result.report.some(row=>row.status==='skipped')?'Игра убрана. Ручные изменения сохранены.':'Игра убрана из библиотеки. Файлы остались на диске.');
+        operationCue(result);return;
+      }
       setBusy('Проверяем сохранённые настройки…');
       const current=await refresh();
-      if(result.cancelled){setNote('Действие отменено.');return}
-      if(!result.ok){setNote(result.error||'Не удалось изменить профиль. Проверьте его состояние.');playCue('error');return}
       if(!current)return;
       if(action==='add'||action==='repair'){
         const saved=current.savedGames?.find(item=>item.id===game!.id);
@@ -130,8 +147,6 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
           playCue('error');return;
         }
         setNote(title(saved)+(action==='add'?' добавлена. Профиль будет действовать при следующих запусках.':' — настройки восстановлены.'));
-      }else if(action==='remove'){
-        setNote(result.report.some(row=>row.status==='skipped')?'Игра убрана. Ручные изменения сохранены.':'Игра убрана из библиотеки. Файлы остались на диске.');
       }else setNote('Восстановление завершено.');
       operationCue(result);
     } catch(e){

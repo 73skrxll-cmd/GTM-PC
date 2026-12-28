@@ -25,9 +25,9 @@ if(!process.argv[2]){
  const crypto=require('node:crypto'),resources=path.join(path.dirname(executable),'resources');
  const spec=require('../../shared/presentmon.json');
  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(resources,'presentmon','PresentMon.exe'))).digest('hex'),spec.sha256,'Official pinned PresentMon is included');
- for(const worker of ['fps-worker.ps1','fps-native.cs'])assert.ok(fs.readFileSync(path.join(resources,'app.asar.unpacked','electron',worker)).equals(fs.readFileSync(path.join('electron',worker))),worker+' is shipped outside ASAR');
+ for(const worker of ['fps-worker.ps1','fps-native.cs','driver-updates.ps1','optimizer.ps1','registry-specs.json'])assert.ok(fs.readFileSync(path.join(resources,'app.asar.unpacked','electron',worker)).equals(fs.readFileSync(path.join('electron',worker))),worker+' is shipped outside ASAR');
  assert.ok(fs.readFileSync(path.join(resources,'presentmon','LICENSE.txt'),'utf8').includes('Permission is hereby granted'),'PresentMon MIT license included');
- console.log('Verified packaged PresentMon SHA-256, MIT license and FPS workers');
+ console.log('Verified packaged PresentMon SHA-256, MIT license and Windows workers');
 }
 
 if(!process.argv[2]){
@@ -36,7 +36,7 @@ if(!process.argv[2]){
  assert.ok(!fs.existsSync(path.join(resources,'blocking')),'Retired network tools must not ship');
  const names=asar.listPackage(archive).map(file=>file.replaceAll('\\','/'));
  assert.ok(!names.some(file=>/\/(?:blocking[.\/-]|aircraft\.png$)/i.test(file)),'No retired code or artwork inside ASAR');
- for(const name of ['brand.png','brand.ico','gtm.png']){
+ for(const name of ['brand.png','brand.ico','gtm.png','jet.png']){
    const file='assets/'+name;
    assert.ok(fs.readFileSync(file).equals(asar.extractFile(archive,file)),file+' matches the master');
  }

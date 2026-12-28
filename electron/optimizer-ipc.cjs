@@ -1,5 +1,5 @@
 const {acceptsGame,selectGame}=require('./game-selection.cjs');
-const { windowsPowerShellEnvironment, windowsPowerShellExecutable } = require('./windows-powershell.cjs');
+const { windowsPowerShellEnvironment, windowsPowerShellExecutable,workerArgs,elevatedWorker} = require('./windows-powershell.cjs');
 const {app,ipcMain,dialog}=require('electron');
 const {execFile}=require('node:child_process');
 const fs=require('node:fs/promises');
@@ -8,7 +8,7 @@ const os=require('node:os');
 const {catalog,buildPlan}=require('./optimization.cjs');
 const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
 function ps(script,timeout=600000){
-  return new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "+script,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout,maxBuffer:4*1024*1024},(e,out)=>e?reject(new Error(e.killed||e.code==='ETIMEDOUT'?`Windows не ответила за ${Math.round(timeout/1000)} секунд. Повторите проверку состояния.`:'Windows не выполнила запрос. Если появлялся запрос прав администратора, он мог быть отменён. Повторите проверку состояния.')):resolve(out.trim())));
+  return new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),[...workerArgs,'-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "+script,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout,maxBuffer:4*1024*1024},(e,out)=>e?reject(new Error(e.killed||e.code==='ETIMEDOUT'?`Windows не ответила за ${Math.round(timeout/1000)} секунд. Повторите проверку состояния.`:'Windows не выполнила запрос. Если появлялся запрос прав администратора, он мог быть отменён. Повторите проверку состояния.')):resolve(out.trim())));
 }
 function registerOptimizer(getWindow,activities,restart,dialogs){
   const {optimizationEvents}=require('./activity.cjs');
@@ -27,8 +27,9 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
     const output=path.join(directory,'result.json');
     try{
       const script=`& ${quote(worker)} -Mode ${quote(mode)} -PayloadBase64 ${quote(encoded)} -ResultPath ${quote(output)}`;
-      const command=Buffer.from(script,'utf16le').toString('base64');
-      await ps(`$p=Start-Process -FilePath "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${command}'; if($p.ExitCode -ne 0){throw 'Optimization worker failed'}`);
+      const code=await elevatedWorker(script);
+      if(code===27)return {ok:true,cancelled:true,report:[]};
+      if(code!==0)throw new Error('Операция Windows не завершилась. Обновите состояние и проверьте журнал.');
       const result=JSON.parse(await fs.readFile(output,'utf8'));
       await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2));
       return result;
@@ -69,9 +70,9 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
     assertWindows();
     if(session.isRunning())return {...(cachedGameStatus||{ok:true,active:false,remaining:0,checks:[]}),running:true,operation:session.current()};
     const state=await gameState();
-    for(const saved of state.savedGames||[]){
+    await Promise.all((state.savedGames||[]).map(async saved=>{
       saved.available=acceptsGame(saved.id,saved.gamePath)&&await fs.stat(saved.gamePath).then(file=>file.isFile(),()=>false);
-    }
+    }));
     cachedGameStatus=state;
     return {...state,running:session.isRunning(),operation:session.current()};
   });
@@ -79,7 +80,10 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
   async function restoreGames(id,recover=false){
     assertWindows();
     return session.exclusive('restore',async setPhase=>{
-      const state=await gameState();
+      // Show the dialog immediately. The privileged worker checks the exact id
+      // and path again under the journal mutex before it changes anything.
+      const state=(!recover&&cachedGameStatus?.ok)?cachedGameStatus:await gameState();
+      if(!recover&&state.needsRecovery)throw Error('Сначала завершите восстановление библиотеки.');
       if(recover&&!state.needsRecovery)throw Error('Незавершённых операций нет.');
       if(recover)id=state.removingGame;
       const selected=state.savedGames?.find(row=>row.id===id);
@@ -99,7 +103,11 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
       if(answer.response!==1)return {ok:true,cancelled:true,report:[]};
       setPhase('windows');
       const result=await run('restore',payload,true);
-      cachedGameStatus=null;
+      if(result.ok&&!result.cancelled&&selected&&!recover){
+        const savedGames=state.savedGames.filter(game=>game.id!==selected.id);
+        cachedGameStatus={...state,savedGames,active:savedGames.length>0,
+          appliedTargets:(state.appliedTargets||[]).filter(rule=>rule.gamePath!==selected.gamePath)};
+      }else cachedGameStatus=null;
       await activities.add(optimizationEvents('restore',payload,result));
       return result;
     });
@@ -114,7 +122,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
     try{
       const choice=await dialog.showOpenDialog(getWindow(),{title:'Добавить игру в библиотеку',properties:['openFile'],filters:[{name:'Исполняемый файл игры',extensions:['exe']}]});
       if(choice.canceled)return null;
-      const state=await gameState();
+      const state=cachedGameStatus||await gameState();
       if(state.needsRecovery||session.isRunning())throw Error('Завершите текущую операцию и повторите выбор.');
       const selected=selectGame(choice.filePaths[0],state.savedGames);
       if(!(await fs.stat(selected.gamePath)).isFile())throw Error('Файл игры недоступен.');
@@ -124,11 +132,12 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
   });
   ipcMain.handle('optimization:apply',(_,input,version)=>{assertWindows();return session.exclusive(input?.scope==='power'?'power':'apply',async setPhase=>{
     try {
-    let status=['game','power'].includes(input?.scope)?await run('inspect',{scope:input.scope},false):null;
+    let status=input?.scope==='game'&&cachedGameStatus?cachedGameStatus:['game','power'].includes(input?.scope)?await run('inspect',{scope:input.scope},false):null;
     if(status&&!status.ok)throw new Error(status.error||(input?.scope==='power'?'Не удалось проверить питание.':'Не удалось проверить игры.'));
     const actual=status?.windows||JSON.parse(await ps("$build=[int](Get-CimInstance Win32_OperatingSystem).BuildNumber; @{version=$(if($build -ge 22000){'11'}else{'10'});build=$build} | ConvertTo-Json -Compress",30000));
     let gamePath=null;
     if(input?.scope==='game'){
+      if(!Array.isArray(input.selected)||input.selected.some(id=>!['game-gpu','game-priority'].includes(id)))throw Error('Недопустимый игровой профиль.');
       const saved=status.savedGames?.find(row=>row.id===input.game);
       const picked=pendingGame;
       pendingGame=null;
@@ -155,7 +164,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
     setPhase('windows');
     const result=await run('apply',plan,true);
     if(plan.scope==='game')cachedGameStatus=null;
-    if(restart&&!plan.scope)result.restart=await restart.afterApply({...plan,profile:result.profile||plan.profile},result,actual.version);
+    if(restart&&!plan.scope&&!result.cancelled)result.restart=await restart.afterApply({...plan,profile:result.profile||plan.profile},result,actual.version);
     await activities.add(optimizationEvents('apply',plan,result));return result;
     } catch(error){await activities.add([{target:input?.scope==='game'?{page:'gaming',game:input.game}:input?.scope==='power'?{page:'tweaks',section:'power'}:{page:'tweaks'},kind:'apply',status:'error',title:'Ошибка применения настроек',detail:error.message}]);throw error}
   });});
@@ -166,7 +175,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
     if(choice.response!==1){const result={ok:true,cancelled:true,report:[]};await activities.add(optimizationEvents('restore',null,result));return result;}
     setPhase('windows');
     const result=await run('restore',{},true);
-    if(restart)await restart.clear().catch(()=>{});
+    if(restart&&result.ok&&!result.cancelled)await restart.clear().catch(()=>{});
     await activities.add(optimizationEvents('restore',null,result));return result;
     } catch(error){await activities.add([{kind:'restore',status:'error',title:'Ошибка восстановления настроек',detail:error.message}]);throw error}
   });});

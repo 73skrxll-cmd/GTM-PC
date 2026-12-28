@@ -17,3 +17,30 @@
 .driver-download-body .driver-domain{margin:9px 0 0;color:var(--muted)}
 .driver-download-list .button{flex-shrink:0;font-size:11px}
 @media(max-width:1050px){.driver-hardware{grid-template-columns:1fr}.driver-download-list>li{flex-wrap:wrap;gap:12px;padding:17px}.driver-download-body{flex-basis:calc(100% - 50px)}.driver-download-list .button{margin-left:46px}}
+.driver-devices,.driver-windows,.driver-extras{background:var(--surface);border:1px solid var(--accent-border);border-radius:11px;margin:0 0 16px}
+.driver-devices summary,.driver-extras summary{display:flex;align-items:center;gap:12px;list-style:none;padding:19px 21px;cursor:pointer}
+.driver-devices summary::-webkit-details-marker,.driver-extras summary::-webkit-details-marker{display:none}
+.driver-devices summary>b,.driver-extras summary>b{flex:1;font-size:13px;font-weight:600;line-height:1.55}
+.driver-devices summary>span,.driver-devices summary>:last-child,.driver-extras summary>:last-child{font-size:11px;color:var(--muted)}
+.driver-devices[open] summary>:last-child,.driver-extras[open] summary>:last-child{transform:rotate(180deg)}
+.driver-devices .driver-hardware{margin:0 18px 17px;gap:9px}
+.driver-devices .driver-hardware>div{padding:14px}
+.driver-devices .driver-hardware p,.driver-devices .driver-hardware small{font-size:11px;line-height:1.6}
+.driver-devices .driver-revision,.driver-extras .driver-guide{margin:0 21px 16px;font-size:11px;color:var(--muted);line-height:1.6}
+.driver-windows{padding:19px 22px;margin-bottom:28px}
+.driver-windows h2{font-size:16px;margin:0 0 5px}
+.driver-scan-row,.driver-offer{display:flex;gap:16px;align-items:center}
+.driver-scan-row>div,.driver-offer>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.driver-scan-row p,.driver-offer p{font-size:12px;line-height:1.6;color:var(--muted);margin:0}
+.driver-settings{background:none;border:none;display:inline-flex;gap:7px;align-items:center;color:var(--muted);font:inherit;font-weight:500;font-size:11px;cursor:pointer}
+.driver-settings:hover{color:inherit;text-decoration:underline}
+.driver-offer,.driver-result{padding-top:15px;margin-top:16px;border-top:1px solid var(--accent-border)}
+.driver-offer h3{margin:0 0 6px;font-size:14px}
+.driver-offer small{display:block;color:var(--muted);margin-top:5px;font-size:11px}
+.driver-result{display:flex;align-items:center;gap:9px;font-size:12px;line-height:1.55}
+.driver-result[data-ok=true] svg{color:var(--success,#55b997)}
+.driver-extras .driver-download-list{margin:14px 18px 18px;gap:8px}
+.driver-libraries>li{padding:14px 17px}
+.driver-browser .driver-download-body p,.driver-browser .driver-scope{font-size:12px;line-height:1.6}
+.driver-browser .driver-domain{font-size:10px}
+.driver-browser summary:focus-visible,.driver-browser button:focus-visible{outline:2px solid currentColor;outline-offset:3px}

@@ -2,8 +2,9 @@ import startup from './sounds/startup.wav';
 import tap from './sounds/tap.wav';
 import confirm from './sounds/confirm.wav';
 import error from './sounds/error.wav';
+import notification from './sounds/notification.wav';
 
-const files={startup,tap,confirm,error};
+const files={startup,tap,confirm,error,notification};
 const preference='gtm-sounds';
 let enabled=true;
 try { enabled=localStorage.getItem(preference)!=='off' } catch {}
@@ -38,6 +39,7 @@ export function listenToActions(){
   const click=(event:MouseEvent)=>{
     if(!event.isTrusted||!(event.target instanceof Element))return;
     if(event.target.closest('[data-quiet],.brand-intro'))return;
+    if(event.target.closest('[data-sound=notification][aria-expanded=false]')){playCue('notification');return}
     if(event.target.closest('button:not(:disabled),input[type=checkbox]:not(:disabled),summary,a.brand'))playCue('tap');
   };
   document.addEventListener('click',click,true);

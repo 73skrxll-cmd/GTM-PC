@@ -3,8 +3,8 @@ const {metrics,cleanSession,publicSession,weekFor,createFpsStore}=require('./fps
 const {detectGames,createFpsController}=require('./fps-controller.cjs');
 const games=require('./fps-games.cjs');
 function row(changes={}){return {id:'session-1',gameId:'fortnite',name:'Fortnite',startedAt:'2026-11-10T12:00:10Z',captureStartedAt:'2026-11-10T12:00:02Z',gameStartedAt:'2026-11-10T12:00:00Z',lastAt:'2026-11-10T12:10:00Z',endedAt:'2026-11-10T12:10:05Z',count:100,sumMs:1090,minMs:10,histogram:{100:99,1000:1},alive:false,...changes}}
-test('FPS derives only from frame times: weighted average, slowest 1%, instantaneous maximum',()=>{
- assert.deepEqual(metrics(row()),{average:100000/1090,low1:10,maximum:100,frames:100});
+test('FPS derives only from frame times: weighted average, slowest 1%',()=>{
+ assert.deepEqual(metrics(row()),{average:100000/1090,low1:10,frames:100});
  assert.equal(metrics(row({count:99})).low1,null);
  for(const value of [row({count:0}),row({minMs:0}),row({sumMs:NaN}),row({count:1.1})])assert.equal(metrics(value),null);
  assert.equal(metrics(row({histogram:{}})).low1,null);
@@ -56,27 +56,29 @@ test('capture begins on recognized game only, stops at game exit, and resumes fo
  try{await controller.start();assert.equal(spawns,0);running=true;await until(()=>spawns===1);running=false;await until(async()=>((await controller.status()).phase==='waiting-game'));assert.equal(spawns,1);running=true;await until(()=>spawns===2);await controller.setEnabled(false);assert.equal((await controller.status()).enabled,false);const count=spawns;await new Promise(r=>setTimeout(r,60));assert.equal(spawns,count);
  }finally{await controller.stop();for(const loop of loops)clearInterval(loop);await fs.rm(dir,{recursive:true,force:true})}
 });
-test('new captures publish the fastest full second and suppress invalid peaks',()=>{
- for(const bad of [99999,Infinity,-5,null,NaN])assert.equal(metrics(row({peakFps:bad})).maximum,null);
- assert.equal(metrics(row({peakFps:105.3})).maximum,105.3);
- assert.equal(metrics(row({count:50,sumMs:500,peakFps:100})).maximum,null);
+test('new and old sessions expose no peak fields and reject corrupted intervals',()=>{
+ for(const oldPeak of [99999,Infinity,-5,null,NaN,105.3]){
+  const saved=cleanSession(row({peakFps:oldPeak,peakKind:'second',rejected:4}));
+  const view=publicSession(saved);
+  assert.equal(view.rejected,4);
+  for(const name of ['maximum','peakFps','peakKind','minMs']){
+    assert.ok(!Object.hasOwn(saved,name));assert.ok(!Object.hasOwn(view,name));
+  }
+  assert.deepEqual(cleanSession(JSON.parse(JSON.stringify(saved))),saved);
+ }
  assert.equal(metrics(row({sumMs:1})),null);
- const saved=cleanSession(row({peakFps:105.3,rejected:4}));
- assert.equal(publicSession(saved).rejected,4);
- assert.equal(publicSession(saved).peakKind,'second');
- assert.equal(publicSession(cleanSession(JSON.parse(JSON.stringify(saved)))).maximum,105.3);
+ assert.deepEqual(metrics(row({minMs:undefined})),metrics(row()));
 });
-test('legacy 50,000 FPS spike is removed from the peak, mean, weekly average and histogram',()=>{
+test('legacy 50,000 FPS spike is removed from the mean, weekly average and histogram',()=>{
  const bad=row({count:101,minMs:.02,sumMs:1090.02,histogram:{1:1,100:99,1000:1}});
  assert.deepEqual(metrics(bad),metrics(row()));
  const session=cleanSession(bad);
  assert.equal(session.rejected,1);
- assert.equal(session.peakKind,'estimate');
  assert.deepEqual(session.histogram,{100:99,1000:1});
  assert.deepEqual(cleanSession(session),session);
  assert.equal(weekFor([session],'fortnite',new Date('2026-11-13T10:00:00Z')).find(d=>d.sessions).average,100000/1090);
  assert.equal(metrics(row({minMs:.03,sumMs:3,histogram:{1:100}})),null);
  assert.equal(metrics(row({minMs:.03,sumMs:3,histogram:{}})),null);
- assert.equal(metrics(row({minMs:.02,histogram:{1:1,2:2,5:4,60:93}})).maximum,1000/6);
- assert.equal(metrics(row({count:100,minMs:.5,sumMs:50,histogram:{5:100}})).maximum,2000);
+ assert.equal(metrics(row({minMs:.02,histogram:{1:1,2:2,5:4,60:93}})).average,1000/6);
+ assert.equal(metrics(row({count:100,minMs:.5,sumMs:50,histogram:{5:100}})).average,2000);
 });

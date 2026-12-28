@@ -1,33 +1,151 @@
-import {useEffect,useState} from 'react';
-import {CheckCircle2, Cpu, Download, ExternalLink, HardDrive, Info, Layers3, Monitor, Radio, ShieldCheck, Volume2, Wifi} from 'lucide-react';
-import {buildDriverCatalog,buildDriverRecommendations,type DriverCategory,type DriverLink} from '../shared/drivers.mjs';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {CheckCircle2,ChevronDown,Cpu,Download,ExternalLink,HardDrive,Info,Layers3,Monitor,Radio,RefreshCw,ShieldCheck,Volume2,Wifi} from 'lucide-react';
+import {buildDriverCatalog,buildDriverRecommendations,type DriverLink,type DriverRecommendation} from '../shared/drivers.mjs';
+import type {DriverInstall,DriverOffer,DriverSearch} from './bridge';
 import type {System} from './main';
+import {operationCue,playCue} from './sounds';
 import './drivers.css';
-const icons={gpu:Monitor,chipset:Cpu,network:Wifi,audio:Volume2,bluetooth:Radio,storage:HardDrive,components:Layers3};
-export function Drivers({system,version,installed={}}:{system:System;version:'10'|'11';installed?:Record<string,{name:string;version:string;source:string}>}){
- const [categories,setCategories]=useState<DriverCategory[]>(()=>buildDriverCatalog(system,version)),[message,setMessage]=useState('');
+
+const icons={gpu:Monitor,chipset:Cpu,network:Wifi,audio:Volume2,bluetooth:Radio,storage:HardDrive};
+type Props={
+ active:boolean;system:System;version:'10'|'11';onCompleted:(ok:boolean)=>void;
+ installed?:Record<string,{name:string;version:string;source:string}>;
+};
+
+export function Drivers({active,system,version,installed={},onCompleted}:Props){
+ const [message,setMessage]=useState('');
+ const [search,setSearch]=useState<DriverSearch|null>(null);
+ const [scanning,setScanning]=useState(false);
+ const [applying,setApplying]=useState('');
+ const [result,setResult]=useState<DriverInstall|null>(null);
+ const revision=useRef(0),working=useRef(false);
+ const previousSystem=useRef(system);
+ const native=!!window.lagophone&&!system.demo;
+ const compatible=native&&system.version===version;
+ const categories=useMemo(()=>buildDriverCatalog(system,version),[system,version]);
+ const all=buildDriverRecommendations(categories);
+ const libraries=all.filter(r=>r.link.id.startsWith('components:'));
+ const recommendations=all.filter(r=>!r.link.id.startsWith('components:'));
+ const boardRevision=categories.find(c=>c.boardRevision)?.boardRevision;
+
+ async function scan(force:boolean){
+  if(!compatible||working.current)return;
+  const token=++revision.current;
+  setScanning(true);
+  setSearch(null);
+  try{
+   const info=await window.lagophone!.driverUpdates(version,force);
+   if(token===revision.current)setSearch(info);
+  }catch{
+   if(token===revision.current)setSearch({ok:false,updates:[]});
+  }finally{if(token===revision.current)setScanning(false)}
+ }
  useEffect(()=>{
-  let active=true;setMessage('');setCategories(buildDriverCatalog(system,version));
-  if(window.lagophone&&!system.demo)window.lagophone.driverCatalog(version).then(data=>{if(active)setCategories(data)}).catch(e=>{if(active)setMessage((e as Error).message)});
-  return()=>{active=false};
- },[system,version]);
- const recommendations=buildDriverRecommendations(categories),boardRevision=categories.find(c=>c.boardRevision)?.boardRevision;
- function installedFor(link:DriverLink){const id=link.id.split(':').at(-1)||'';const key=id==='nvidia-app'?'nvidia-app':id.includes('dsa')?'intel-dsa':id==='amd-gpu'?'amd-software':id==='samsung-storage'?'samsung-magician':id;return installed[key]}
- async function open(link:DriverLink){try{setMessage('');if(window.lagophone&&!system.demo)await window.lagophone.openDriver(link.id,version);else window.open(link.url,'_blank','noopener,noreferrer')}catch(e){setMessage((e as Error).message)}}
+  if(!active||!compatible)return;
+  const changed=system!==previousSystem.current;
+  previousSystem.current=system;
+  void scan(changed);
+  return ()=>{revision.current++};
+ },[active,system,version,compatible]);
+
+ async function install(row:DriverOffer){
+  if(!compatible||working.current||scanning||row.blocked)return;
+  working.current=true;
+  setApplying(row.id);setResult(null);
+  try{
+   const reply=await window.lagophone!.installDriver(version,row.id,row.revision);
+   setResult(reply);
+   operationCue(reply);
+   if(!reply.cancelled){
+    // Windows will re-evaluate applicability after any install. Never reuse
+    // the other rows from a previous hardware snapshot as install candidates.
+    setSearch(null);
+    onCompleted(reply.ok);
+   }
+  }catch{
+   setResult({ok:false,message:'Не удалось запустить установку. Проверьте состояние Центра обновления Windows.'});
+   playCue('error');
+  }finally{working.current=false;setApplying('')}
+ }
+ async function settings(){
+  try{await window.lagophone!.driverSettings()}catch{
+   setResult({ok:false,message:'Откройте «Параметры Windows» → «Центр обновления Windows».'});
+  }
+ }
+ function installedFor(link:DriverLink){
+  const id=link.id.split(':').at(-1)||'';
+  const key=id==='nvidia-app'?'nvidia-app':id.includes('dsa')?'intel-dsa':id==='amd-gpu'?'amd-software':id==='samsung-storage'?'samsung-magician':id;
+  return installed[key];
+ }
+ async function open(link:DriverLink){
+  try{
+   setMessage('');
+   if(native)await window.lagophone!.openDriver(link.id,version);
+   else window.open(link.url,'_blank','noopener,noreferrer');
+  }catch{setMessage('Ссылка недоступна. Обновите данные об устройствах и повторите попытку.');playCue('error')}
+ }
+ function renderLinks(rows:DriverRecommendation[],extras=false){
+  return <ol className={extras?'driver-download-list driver-libraries':'driver-download-list'}>{rows.map(({link,categories:covered,optional},index)=>{
+   const app=installedFor(link),download=link.kind==='installer';
+   return <li key={link.url} data-url={link.url}>
+    <span className="driver-step" aria-hidden="true">{extras?<Layers3 size={16}/>:index+1}</span>
+    <div className="driver-download-body">
+     {!extras&&<span className="driver-scope">{covered.join(' · ')}{optional?' · По необходимости':''}</span>}
+     <h3>{link.title}</h3>
+     {app&&<p className="installed-badge"><CheckCircle2 size={13}/>Установлено{app.version?` · ${app.version}`:''}</p>}
+     {link.note&&<p>{link.note}</p>}
+     <span className="driver-domain">{new URL(link.url).hostname}</span>
+    </div>
+    <button className="button primary-subtle" onClick={()=>void open(link)} aria-label={`${download?'Скачать':'Открыть'}: ${link.title}`}>
+     {download?'Скачать':'Открыть сайт'}{download?<Download size={15}/>:<ExternalLink size={15}/>}
+    </button>
+   </li>;
+  })}</ol>;
+ }
+ const status=scanning?'Ищем совместимые драйверы…':!search?'Проверить наличие драйверов':!search.ok?'Поиск недоступен. Можно воспользоваться сайтами ниже.':
+  !search.updates.length?'Подходящих обновлений не найдено.':`Подходящих драйверов — ${search.updates.length}`;
  return <div className="driver-browser">
-  <div className="restore-banner"><ShieldCheck size={29}/><div><h3>Драйверы для вашего ПК</h3><p>Windows {version} · {system.board||'Модель платы не определена'}</p></div></div>
-  <div className="driver-hardware" aria-label="Обнаруженное оборудование">{categories.filter(c=>c.id!=='components').map(c=>{const Icon=icons[c.id as keyof typeof icons]||Cpu;return <div key={c.id}><Icon size={19}/><div><h3>{c.name}</h3><p>{c.device}</p>{c.installedDrivers?.map(driver=><small key={driver.name}>Установлен драйвер {driver.version}</small>)}</div></div>})}</div>
-  <section className="driver-recommendations" aria-labelledby="driver-recommendations-title">
-   <h2 id="driver-recommendations-title">Рекомендуем</h2>
-   <p className="driver-guide">Если драйверы нужны, устанавливайте в этом порядке. Одна ссылка на каждый источник.</p>
-   <ol className="driver-download-list">{recommendations.map(({link,categories:covered,optional},index)=><li key={link.url} data-url={link.url}>
-    <span className="driver-step" aria-hidden="true">{index+1}</span><div className="driver-download-body"><span className="driver-scope">{covered.join(' · ')}{optional?' · По необходимости':''}</span><h3>{link.title}</h3>{installedFor(link)&&<p className="installed-badge"><CheckCircle2 size={13}/>Установлено{installedFor(link).version?` · ${installedFor(link).version}`:''}</p>}{link.note&&<p>{link.note}</p>}<span className="driver-domain">{new URL(link.url).hostname}</span></div>
-    <button className="button primary-subtle" onClick={()=>void open(link)} aria-label={`${link.kind==='installer'?'Скачать':'Открыть'}: ${link.title}`}>{link.kind==='installer'?'Скачать':'Открыть сайт'}{link.kind==='installer'?<Download size={15}/>:<ExternalLink size={15}/>}</button>
-   </li>)}</ol>
-   {!recommendations.length&&<p className="footnote">Надёжные ссылки не найдены. Уточните модель платы или ноутбука.</p>}
-  </section>
+  <details className="driver-devices">
+   <summary><ShieldCheck size={23}/><b>{system.demo?'Пример подбора драйверов':'Драйверы подобраны конкретно для вашего ПК'}</b><span>Устройства</span><ChevronDown size={16}/></summary>
+   <div className="driver-hardware" aria-label="Обнаруженное оборудование">
+    {categories.filter(c=>c.id!=='components').map(c=>{
+     const Icon=icons[c.id as keyof typeof icons]||Cpu;
+     return <div key={c.id}><Icon size={18}/><div><h3>{c.name}</h3><p>{c.device}</p>
+      {c.installedDrivers?.map((driver,index)=><small key={index}>Установлен драйвер {driver.version}</small>)}
+     </div></div>;
+    })}
+   </div>
+   {boardRevision&&<p className="driver-revision">Ревизия платы по данным Windows — {boardRevision}. Сверьте её с маркировкой на плате.</p>}
+  </details>
+  {compatible&&<section className="driver-windows" aria-label="Центр обновления Windows">
+   <div className="driver-scan-row">
+    <div><h2>Windows Update</h2><p role="status">{applying?'Устанавливаем выбранный драйвер…':status}</p></div>
+    <button className="driver-settings" onClick={()=>void settings()} disabled={!!applying}>Открыть в Windows <ExternalLink size={14}/></button>
+    <button className="round-button" aria-label="Повторить поиск драйверов" title="Повторить поиск драйверов" onClick={()=>{setResult(null);void scan(true)}} disabled={!!applying||scanning}>
+     <RefreshCw size={16} className={scanning?'spin':''}/>
+    </button>
+   </div>
+   {result&&<div role="status" className="driver-result" data-ok={result.ok}>{result.ok?<CheckCircle2 size={17}/>:<Info size={17}/>}{result.message}</div>}
+   {search?.updates.map(row=><div className="driver-offer" key={row.id+'.'+row.revision}>
+    <div><h3>{row.device||row.provider||'Устройство'}</h3><p>{row.title}</p>
+     {row.missing?<small>Драйвер отсутствует</small>:row.current&&<small>Текущая версия {row.current}</small>}
+     {row.blocked&&<p>{row.blocked==='license'?'Ознакомьтесь с условиями лицензии в Windows.':'Для установки потребуется ваше участие.'}</p>}
+    </div>
+    {row.blocked?<button className="button secondary" onClick={()=>void settings()} disabled={!!applying}>В Windows <ExternalLink size={15}/></button>:
+     <button className="button primary" onClick={()=>void install(row)} disabled={!!applying||scanning}>{applying===row.id?'Установка…':'Установить'}<Download size={15}/></button>}
+   </div>)}
+  </section>}
   {message&&<div className="optimization-message" role="status"><Info size={18}/>{message}</div>}
-  <div className="footnote"><Info size={17}/>На сайте выберите свою модель и Windows {version}. DirectX и .NET нужны только по требованиям игры. Исправно работающий драйвер переустанавливать не нужно.</div>
-  {boardRevision&&<p className="driver-revision">Версия платы по данным Windows: {boardRevision}. Перед скачиванием сверьте ревизию на самой плате.</p>}
- </div>
+  <section className="driver-recommendations" aria-labelledby="driver-recommendations-title">
+   <h2 id="driver-recommendations-title">Сайты производителей</h2>
+   <p className="driver-guide">Если нужен драйвер вручную, начните с чипсета. Исправно работающие драйверы можно оставить.</p>
+   {renderLinks(recommendations)}
+   {!recommendations.length&&<p className="footnote">Не удалось определить производителя. Проверьте модель платы или ноутбука.</p>}
+  </section>
+  <details className="driver-extras">
+   <summary><Layers3 size={18}/><b>Библиотеки для игр</b><ChevronDown size={16}/></summary>
+   <p className="driver-guide">Устанавливайте эти компоненты, только если их запрашивает игра или приложение.</p>
+   {renderLinks(libraries,true)}
+  </details>
+ </div>;
 }

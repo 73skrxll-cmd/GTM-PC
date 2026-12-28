@@ -6,24 +6,21 @@ const validRate=n=>Number.isFinite(n)&&n>0&&n<=maximumRate;
 
 // v1 kept a shortest frame and 0.1-ms ceiling bins, but no time series.
 // If a spurious minimum got into an old file, salvage only reliable bins.
-// Never invent a one-second peak from a distribution without timestamps.
 function normalize(raw){
  if(!raw||!validCount(raw.count)||!Number.isFinite(raw.sumMs)||raw.sumMs<=0||
-    !Number.isFinite(raw.minMs)||raw.minMs<=0)return null;
+    (raw.minMs!==undefined&&(!Number.isFinite(raw.minMs)||raw.minMs<=0)))return null;
  const histogram={};
- let frames=0,dropped=0,first=Infinity;
+ let frames=0,dropped=0;
  for(const [key,n] of Object.entries(raw.histogram||{}).slice(0,40000)){
    const bin=Number(key);
    if(!validCount(bin)||String(bin)!==key||!validCount(n)||bin>864000000)continue;
    if(bin<5||(bin===5&&raw.minMs<minimumFrameMs)){dropped+=n;continue}
    frames+=n;
-   first=Math.min(first,bin);
    histogram[key]=n;
  }
  const rejected=validCount(raw.rejected)?raw.rejected:0;
  const hadSpike=raw.minMs<minimumFrameMs||dropped>0;
- let count=raw.count,sumMs=raw.sumMs,minMs=raw.minMs;
- let peakKind=raw.peakKind==='estimate'?'estimate':'interval';
+ let count=raw.count,sumMs=raw.sumMs;
  if(hadSpike){
    if(!frames||frames+dropped!==raw.count)return null;
    // For one bad frame the exact interval is known. For multiple bad frames
@@ -31,19 +28,12 @@ function normalize(raw){
    count=frames;
    sumMs=dropped===1 && raw.minMs<minimumFrameMs ? raw.sumMs-raw.minMs :
      Object.entries(histogram).reduce((sum,[bin,n])=>sum+Number(bin)*n/10,0);
-   minMs=first/10;
-   peakKind='estimate';
  }
  if(!validRate(1000*count/sumMs))return null;
- const result={count,sumMs,minMs,histogram,rejected:rejected+dropped,peakKind};
- if(Object.hasOwn(raw,'peakFps')){
-   result.peakKind='second';
-   result.peakFps=sumMs>=1000&&validRate(raw.peakFps)?raw.peakFps:null;
- }
- return result;
+ return {count,sumMs,histogram,rejected:rejected+dropped};
 }
 function summarize(value){
- const {count,sumMs,minMs,histogram}=value;
+ const {count,sumMs,histogram}=value;
  const bins=Object.keys(histogram).map(Number).sort((a,b)=>b-a);
  const wanted=Math.ceil(count*.01);
  let remaining=wanted,slow=0;
@@ -56,7 +46,6 @@ function summarize(value){
  return {
    average:1000*count/sumMs,
    low1:count>=100&&remaining===0?1000*wanted/slow:null,
-   maximum:Object.hasOwn(value,'peakFps')?value.peakFps:1000/minMs,
    frames:count
  };
 }
@@ -76,14 +65,13 @@ function cleanSession(raw,now=new Date()){
 function publicSession(value,now=Date.now()){
  const end=value.alive?now:Date.parse(value.endedAt||value.lastAt),partial=value.partialStart||value.partialEnd;
  const start=Date.parse(value.gameStartedAt||value.startedAt);
- return {...summarize(value),peakKind:value.peakKind,rejected:value.rejected,id:value.id,gameId:value.gameId,name:value.name,startedAt:value.startedAt,lastAt:value.lastAt,endedAt:value.endedAt,alive:value.alive,partial,partialEnd:value.partialEnd,durationMs:Math.max(0,end-start),recordedMs:Math.max(0,Date.parse(value.lastAt)-Date.parse(value.startedAt))};
+ return {...summarize(value),rejected:value.rejected,id:value.id,gameId:value.gameId,name:value.name,startedAt:value.startedAt,lastAt:value.lastAt,endedAt:value.endedAt,alive:value.alive,partial,partialEnd:value.partialEnd,durationMs:Math.max(0,end-start),recordedMs:Math.max(0,Date.parse(value.lastAt)-Date.parse(value.startedAt))};
 }
 function weekFor(sessions,gameId,now=new Date()){
- const days=Array.from({length:7},(_,i)=>{const day=new Date(now);day.setHours(0,0,0,0);day.setDate(day.getDate()-6+i);return {date:day.getFullYear()+'-'+String(day.getMonth()+1).padStart(2,'0')+'-'+String(day.getDate()).padStart(2,'0'),start:day.getTime(),count:0,sumMs:0,minMs:Infinity,histogram:{},durationMs:0,sessions:0}});
+ const days=Array.from({length:7},(_,i)=>{const day=new Date(now);day.setHours(0,0,0,0);day.setDate(day.getDate()-6+i);return {date:day.getFullYear()+'-'+String(day.getMonth()+1).padStart(2,'0')+'-'+String(day.getDate()).padStart(2,'0'),start:day.getTime(),count:0,sumMs:0,durationMs:0,sessions:0}});
  for(const session of sessions.filter(s=>s.gameId===gameId)){
   const stamp=Date.parse(session.startedAt),day=days.find((d,i)=>stamp>=d.start&&(i===6||stamp<days[i+1].start));if(!day)continue;
-  day.count+=session.count;day.sumMs+=session.sumMs;day.minMs=Math.min(day.minMs,session.minMs);day.sessions++;day.durationMs+=publicSession(session,now.getTime()).durationMs;
-  for(const [key,count] of Object.entries(session.histogram))day.histogram[key]=(day.histogram[key]||0)+count;
+  day.count+=session.count;day.sumMs+=session.sumMs;day.sessions++;day.durationMs+=Math.max(0,(session.alive?now.getTime():Date.parse(session.endedAt||session.lastAt))-Date.parse(session.gameStartedAt||session.startedAt));
  }
  return days.map(d=>({date:d.date,average:d.count?1000*d.count/d.sumMs:null,durationMs:d.durationMs,sessions:d.sessions}));
 }

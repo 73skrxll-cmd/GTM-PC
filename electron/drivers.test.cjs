@@ -38,7 +38,7 @@ test('recommendations merge repeated board pages, use one GPU source and preserv
  assert.equal(board.length,1);assert.deepEqual(board[0].categories,['LAN и Wi-Fi','Звук']);
  assert.equal(list.filter(r=>r.categories.includes('Видеокарта')).length,1);
  assert.ok(list.some(r=>r.link.id.endsWith(':vcredist-x64')));
- assert.ok(list.some(r=>r.link.id.endsWith(':vcredist-x86')));
+ assert.ok(!list.some(r=>r.link.id.endsWith(':vcredist-x86')));
  assert.equal(list.find(r=>r.link.id.endsWith(':directx-runtime')).optional,true);
  assert.equal(list.some(r=>r.categories.includes('Bluetooth')),false,'No Bluetooth download without an adapter');
  assert.equal(list.filter(r=>r.categories.includes('Накопители / NVMe / RAID')).length,1,'Only detected Samsung utility, not a generic RAID driver');
@@ -60,4 +60,41 @@ test('hybrid graphics retain both vendors without suggesting NVIDIA App as a sec
  assert.ok(graphics.some(r=>r.link.id.endsWith(':nvidia-driver')));
  assert.ok(graphics.some(r=>r.link.url.includes('dsadata.intel.com')));
  assert.equal(list.some(r=>r.link.id.endsWith(':nvidia-app')),false);
+});
+test('the installed Windows edition and architecture determine each runtime, including native ARM64',async()=>{
+ const {buildDriverCatalog,buildDriverRecommendations}=await import('../shared/drivers.mjs');
+ for(const arch of ['x64','x86','arm64','unknown']){
+  const data=buildDriverCatalog({...system,architecture:arch,version:'10'},'11');
+  assert.ok(data.every(cat=>cat.windows==='10'));
+  const all=buildDriverRecommendations(data).filter(r=>r.link.id.includes('vcredist'));
+  assert.equal(all.length,arch==='unknown'?0:1);
+  if(all.length){
+   assert.equal(all[0].link.url,'https://aka.ms/vc14/vc_redist.'+arch+'.exe');
+   assert.equal(all[0].optional,true);
+  }
+  if(arch!=='x86')assert.doesNotMatch(JSON.stringify(data),/x86/);
+ }
+});
+test('compact AMD boards use an exact chipset and the board page is revision specific',async()=>{
+ const {buildDriverCatalog}=await import('../shared/drivers.mjs');
+ const board=(name,cpu='AMD Ryzen')=>buildDriverCatalog({cpu,board:name,vendor:'ASRock'},'10').find(c=>c.id==='chipset');
+ const exact=board('B450M-HDV R4.0');
+ assert.equal(exact.device,'B450');
+ assert.equal(exact.links[0].url,'https://www.amd.com/en/support/downloads/drivers.html/chipsets/am4/b450.html');
+ assert.ok(exact.links[1].url.endsWith('B450M-HDV%20R4.0/index.asp#Download'));
+ assert.ok(!board('B450M-HDV R3.0').links[1].url.includes('R4.0'));
+ assert.equal(board('X570I PRO').device,'X570');
+ assert.equal(board('B650M DS3H').device,'B650');
+ for(const name of ['B4500','XB450','B450MARK','B450MX'])assert.ok(!board(name).links[0].url.includes('am4/'));
+ assert.ok(!board('B450','Intel Core').links[0].url.includes('am4/'));
+});
+test('fallback PCI vendor IDs find basic display adapters and ignore VPN and virtual audio endpoints',async()=>{
+ const {buildDriverCatalog}=await import('../shared/drivers.mjs');
+ const data=buildDriverCatalog({gpu:['Microsoft Basic Display Adapter'],gpuVendors:['VEN_10DE','VEN_1002'],
+  network:[{name:'ZeroTier Virtual Port'},{name:'sing-tun'},{name:'Realtek PCIe GbE'}],
+  audio:[{name:'VB-Audio Voicemeeter'},{name:'USB Headset'}]},'11');
+ assert.ok(data[0].links.some(l=>l.id==='gpu:nvidia-driver'));
+ assert.ok(data[0].links.some(l=>l.id==='gpu:amd-gpu'));
+ assert.equal(data.find(c=>c.id==='network').device,'Realtek PCIe GbE');
+ assert.equal(data.find(c=>c.id==='audio').device,'USB Headset');
 });

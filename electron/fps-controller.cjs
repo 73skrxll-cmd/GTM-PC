@@ -1,6 +1,6 @@
 const fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),crypto=require('node:crypto');
 const {spawn,execFile}=require('node:child_process');
-const {windowsPowerShellEnvironment,windowsPowerShellExecutable}=require('./windows-powershell.cjs');
+const {windowsPowerShellEnvironment,windowsPowerShellExecutable,workerArgs}=require('./windows-powershell.cjs');
 const spec=require('../shared/presentmon.json');
 const defaultGames=require('./fps-games.cjs');
 function detectGames(output,games){const found=[];for(const line of output.split(/\r?\n/)){const match=line.match(/^"((?:[^"]|"")*)","(\d+)"/);if(!match)continue;const game=games.find(g=>g.exe.toLowerCase()===match[1].replaceAll('""','"').toLowerCase());if(game)found.push({id:game.id,name:game.name,pid:Number(match[2])})}return found}
@@ -19,10 +19,10 @@ function createFpsController({app,platform=process.platform,runFile=execFile,spa
  async function launchWorker(asAdmin){
   if(!directory||captureStopping||shutdown||!enabled)return;
   const payload={directory,binary:binaryPath(),sessionName:'GTMPC-FPS-'+crypto.randomUUID().replaceAll('-',''),parentPid:process.pid,parentStartedAt:startedAt,games};
-  const encoded=Buffer.from(JSON.stringify(payload)).toString('base64'),args=['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',scriptPath(),'-PayloadBase64',encoded];
+  const encoded=Buffer.from(JSON.stringify(payload)).toString('base64'),args=[...workerArgs,'-ExecutionPolicy','Bypass','-File',scriptPath(),'-PayloadBase64',encoded];
   lastState='';try{await fs.unlink(path.join(directory,'state.json'))}catch{}
   if(asAdmin){const command=`$p=Start-Process -FilePath ${quote(windowsPowerShellExecutable())} -Verb RunAs -PassThru -WindowStyle Hidden -ArgumentList ${quote(args.map(arg=>'"'+arg.replaceAll('"','')+'"').join(' '))}; $p.Id`;
-   await new Promise((resolve,reject)=>runFile(windowsPowerShellExecutable(),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{windowsHide:true,env:windowsPowerShellEnvironment(),timeout:120000},error=>error?reject(Error('Запрос прав Windows отменён. Включите сбор FPS снова в настройках.')):resolve()));
+   await new Promise((resolve,reject)=>runFile(windowsPowerShellExecutable(),[...workerArgs,'-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{windowsHide:true,env:windowsPowerShellEnvironment(),timeout:120000},error=>error?reject(Error('Запрос прав Windows отменён. Включите сбор FPS снова в настройках.')):resolve()));
   }else{child=spawnProcess(windowsPowerShellExecutable(),args,{windowsHide:true,env:windowsPowerShellEnvironment(),stdio:'ignore'});child.on('error',()=>{phase='error';message='Не удалось запустить компонент сбора FPS.';if(directory)void fs.writeFile(path.join(directory,'state.json'),JSON.stringify({phase:'error',message,sessions:[]})).catch(()=>{})})}
  }
  async function startCapture(){await init();if(!enabled||shutdown||platform!=='win32'||directory||launching)return;const token=++generation;captureStopping=false;captureStartedAt=Date.now();phase='starting';message='';

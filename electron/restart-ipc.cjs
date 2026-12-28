@@ -2,7 +2,7 @@ const {app,ipcMain}=require('electron');
 const {execFile}=require('node:child_process');
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const {windowsPowerShellEnvironment,windowsPowerShellExecutable}=require('./windows-powershell.cjs');
+const {windowsPowerShellEnvironment,windowsPowerShellExecutable,workerArgs}=require('./windows-powershell.cjs');
 const RUN_ONCE='HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\RunOnce';
 const VALUE='LAGOPHONEAfterRestart';
 function run(file,args,timeout=15000){return new Promise((resolve,reject)=>execFile(file,args,{windowsHide:true,timeout,env:windowsPowerShellEnvironment(),maxBuffer:1024*1024},(error,stdout)=>error?reject(error):resolve(stdout.trim())))}
@@ -12,7 +12,7 @@ function createWindowsRestart({inspect,dialogs}){
  const systemFile=name=>path.win32.join(process.env.SystemRoot||'C:\\Windows','System32',name);
  const manager=require('./restart.cjs').createRestartManager({
   enabled,file:()=>path.join(app.getPath('userData'),'restart-pending.json'),inspect,
-  getBootId:()=>run(windowsPowerShellExecutable(),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')",'utf16le').toString('base64')]),
+  getBootId:()=>run(windowsPowerShellExecutable(),[...workerArgs,'-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')",'utf16le').toString('base64')]),
   arm:async()=>{const executable=process.env.PORTABLE_EXECUTABLE_FILE||app.getPath('exe');await fs.access(executable);await run(systemFile('reg.exe'),['ADD',RUN_ONCE,'/v',VALUE,'/t','REG_SZ','/d',startupCommand(executable),'/f'])},
   disarm:()=>run(systemFile('reg.exe'),['DELETE',RUN_ONCE,'/v',VALUE,'/f']),
  });

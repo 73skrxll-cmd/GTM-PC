@@ -52,7 +52,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  window.__fps={enabled:true,supported:true,phase:'waiting-game',message:'',version:'2.6.0',games:[],runningGames:[]};window.__fpsToggles=[];window.__game=JSON.parse(sessionStorage.getItem('game-test')||'null')||${JSON.stringify(empty)};window.__paths={cs2:'C:/Games/cs2.exe',dota2:'D:/Dota/dota2.exe',deadlock:'D:/Deadlock/DeadlockClient.exe',fortnite:'C:/Games/FortniteClient.exe'};window.__requests=[];window.__dialogReplies=[];window.__security=${JSON.stringify(securityFixture)};window.__securityCalls=0;window.__recoveryOpened=0;window.__testHardware=${JSON.stringify(hardware)};
  if(!sessionStorage.getItem('theme-migration-checked')){localStorage.setItem('lagophone-theme','purple');sessionStorage.setItem('theme-migration-checked','1')}
  window.__testSettings=async()=>{document.querySelector('[aria-label="Общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testCloseSettings=async()=>{document.querySelector('[aria-label="Закрыть общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testTheme=async theme=>{await window.__testSettings();const select=document.querySelector('[aria-label="Цветовая тема"]');select.value=theme;select.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()};window.__testToggleEffects=async()=>{await window.__testSettings();document.querySelector('[aria-label="Анимации приложения"]').click();await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()}
- window.lagophone={fpsStatus:async()=>JSON.parse(JSON.stringify(window.__fps)),setFpsEnabled:async enabled=>{window.__fpsToggles.push(enabled);window.__fps.enabled=enabled;return JSON.parse(JSON.stringify(window.__fps))},addFpsGame:async()=>{window.__fpsAdded=true;return JSON.parse(JSON.stringify(window.__fps))},windowChrome:sessionStorage.getItem('test-window-chrome')==='true',setWindowTheme:async theme=>{window.__windowTheme=theme},onAppDialog:callback=>{window.__dialogListener=callback;return()=>{window.__dialogListener=null}},respondAppDialog:async(id,response)=>{if(window.__dialogReplyError){window.__dialogReplyError=false;throw Error('IPC unavailable')}window.__dialogReplies.push({id,response});window.__dialogListener({closed:id});return true},system:async()=>JSON.parse(JSON.stringify(window.__testHardware)),securityStatus:async()=>{window.__securityCalls++;if(window.__securityError)throw Error('Access denied');return JSON.parse(JSON.stringify(window.__security))},openRecoverySettings:async()=>{window.__recoveryOpened++},onProgress:()=>()=>{},activities:async()=>({items:window.__activityItems||[],warning:''}),restartStatus:async()=>({pending:false}),optimizationStatus:async()=>({ok:true,active:true,needsRecovery:true,remaining:1,checks:[],windows:{version:'11',build:26100}}),powerOptimizationStatus:async()=>({...${JSON.stringify(empty)},power:'381b4222-f694-41f0-9685-ff5bb260df2e',plans:{balanced:true,lagophone:true}}),gameOptimizationStatus:async()=>structuredClone(window.__game),
+ window.lagophone={fpsStatus:async()=>JSON.parse(JSON.stringify(window.__fps)),setFpsEnabled:async enabled=>{window.__fpsToggles.push(enabled);window.__fps.enabled=enabled;return JSON.parse(JSON.stringify(window.__fps))},addFpsGame:async()=>{window.__fpsAdded=true;return JSON.parse(JSON.stringify(window.__fps))},windowChrome:sessionStorage.getItem('test-window-chrome')==='true',setWindowTheme:async theme=>{window.__windowTheme=theme},onAppDialog:callback=>{window.__dialogListener=callback;return()=>{window.__dialogListener=null}},respondAppDialog:async(id,response)=>{if(window.__dialogReplyError){window.__dialogReplyError=false;throw Error('IPC unavailable')}window.__dialogReplies.push({id,response});window.__dialogListener({closed:id});return true},system:async()=>JSON.parse(JSON.stringify(window.__testHardware)),securityStatus:async()=>{window.__securityCalls++;if(window.__securityError)throw Error('Access denied');return JSON.parse(JSON.stringify(window.__security))},openRecoverySettings:async()=>{window.__recoveryOpened++},onProgress:()=>()=>{},activities:async()=>({items:window.__activityItems||[],warning:''}),restartStatus:async()=>({pending:false}),optimizationStatus:async()=>({ok:true,active:true,needsRecovery:true,remaining:1,checks:[],windows:{version:'11',build:26100}}),powerOptimizationStatus:async()=>({...${JSON.stringify(empty)},power:'381b4222-f694-41f0-9685-ff5bb260df2e',plans:{balanced:true,lagophone:true}}),gameOptimizationStatus:async()=>{window.__inspections=(window.__inspections||0)+1;return structuredClone(window.__game)},
  chooseOtherGame:async()=>{
    const id=window.__choice;if(!id)return null;
    const gamePath=window.__paths[id]||'E:/My Games/FirstGame.exe';
@@ -67,6 +67,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    return {ok:true,report:[]};
  },
  optimize:async input=>{window.__requests.push(input);window.__game={...window.__game,running:true,operation:{mode:'apply',phase:'windows'}};return new Promise((resolve,reject)=>window.__finish=()=>{if(window.__outcome){window.__game={...window.__game,running:false,operation:null};if(window.__outcome==='throw'){reject(Error('native test failure'));return}resolve({ok:window.__outcome==='cancelled',cancelled:window.__outcome==='cancelled',report:[],error:window.__outcome==='error'?'Native operation failed':undefined});return}const gamePath=window.__paths[input.game];window.__game={...window.__game,active:true,running:false,operation:null,savedGames:[...window.__game.savedGames.filter(g=>g.id!==input.game),{id:input.game,gamePath}],appliedTargets:[...window.__game.appliedTargets.filter(t=>t.gamePath!==gamePath),...['game-gpu','game-priority'].map(id=>({id,gamePath,enabled:true}))]};sessionStorage.setItem('game-test',JSON.stringify(window.__game));resolve({ok:true,report:[{id:'game-priority',status:'applied',message:'High verified'}]})})},
+ driverUpdates:async()=>({ok:true,updates:[{id:'00000000-0000-0000-0000-000000000001',revision:7,title:'Realtek - Net - 11.77.0.1',device:'Realtek PCIe GbE',missing:true,blocked:''}]}),
+ installDriver:async(version,id,revision)=>{window.__driverChoice={version,id,revision};return {ok:true,cancelled:true,message:'Установка отменена.'}},
+ driverSettings:async()=>{window.__driverSettings=true},
  installedApps:async()=>({ok:true,apps:{discord:{name:'Discord',version:'1.0',source:'registry'},'nvidia-app':{name:'NVIDIA App',version:'11.0',source:'registry'}}}),driverCatalog:async()=>(${JSON.stringify(categories)}),open:async id=>{window.__opened=id},openDriver:async id=>{window.__openedDriver=id}};
  `});
  await send('Storage.clearDataForOrigin',{origin,storageTypes:'local_storage'});
@@ -114,7 +117,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    const el=document.querySelector(${image}),r=el.getBoundingClientRect();
    return{source:el.currentSrc,width:r.width,height:r.height,visible:el.checkVisibility({opacityProperty:true,visibilityProperty:true})}
   })()`);
-  assert.equal(new URL(mark.source).pathname,'/assets/brand.png','GTM mark in '+selector);
+  assert.equal(new URL(mark.source).pathname,'/assets/jet.png','GTM mark in '+selector);
   assert.ok(mark.visible&&mark.width>=minSize&&mark.width<=maxSize&&Math.abs(mark.width-mark.height)<2,'Visible square mark in '+selector+' at '+mark.width+'×'+mark.height);
   return mark.source;
  };
@@ -126,7 +129,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    return{source:el.currentSrc,visible:el.checkVisibility({opacityProperty:true,visibilityProperty:true}),
     width:Math.min(innerWidth,r.right)-Math.max(0,r.left),height:Math.min(innerHeight,r.bottom)-Math.max(0,r.top)};
   })()`);
-  assert.equal(new URL(artwork.source).pathname,'/assets/gtm.png','GTM artwork in '+container);
+  assert.equal(new URL(artwork.source).pathname,'/assets/jet.png','GTM artwork in '+container);
   assert.ok(artwork.visible&&artwork.width>180&&artwork.height>80,'Visible GTM artwork in '+container+': '+JSON.stringify(artwork));
  };
  const checkWelcomeArtwork=async()=>{
@@ -163,7 +166,8 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    await evaluate(`window.__fps.games=[{id:'fixture-session',gameId:'fortnite',name:'Fortnite',startedAt:new Date().toISOString(),lastAt:new Date().toISOString(),endedAt:null,alive:true,partial:false,partialEnd:false,durationMs:3900000,recordedMs:3890000,average:100,low1:65,maximum:180,frames:10000,week:${JSON.stringify(week)}}];window.dispatchEvent(new Event('focus'))`);
    await waitFor(`document.querySelectorAll('.fps-session-card').length===1`,'Actual measured fixture session');
   }
-  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fps-session-card dd')].map(x=>x.textContent)`),['100','65','180']);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fps-session-card dd')].map(x=>x.textContent)`),['100','65']);
+  assert.ok(!/Макс/i.test(await evaluate(`document.querySelector('.fps-statistics').textContent`)),'No maximum FPS shown for old history');
   assert.ok(await evaluate(`document.querySelector('.fps-duration').textContent.includes('1 ч 5 мин')`));
   if(!await evaluate(`document.querySelector('.fps-week')`))await evaluate(`document.querySelector('.fps-session-card>.button').click()`);
   assert.equal(await evaluate(`document.querySelectorAll('.fps-week circle').length`),4);assert.equal(await evaluate(`document.querySelectorAll('.fps-week polyline').length`),2,'Missing days break the line');await choiceShot(prefix+'-weekly');
@@ -294,8 +298,21 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  };
  const checkDriverRecommendations=async prefix=>{
   await click('Драйверы');
-  await waitFor(`!!document.querySelector('.driver-download-list>li')`,'Driver recommendations');
-  const rows=await evaluate(`[...document.querySelectorAll('.driver-download-list>li')].map(e=>({url:e.dataset.url,step:Number(e.querySelector('.driver-step').textContent),title:e.querySelector('h3').textContent,scope:e.querySelector('.driver-scope').textContent}))`);
+  await waitFor(`!!document.querySelector('.driver-recommendations .driver-download-list>li')`,'Driver recommendations');
+  if(await evaluate(`document.querySelector('.os-selector').textContent.includes('11')`)){
+  await waitFor(`!!document.querySelector('.driver-offer button')`,'Hardware matched by Windows Update');
+  assert.ok(await evaluate(`document.querySelector('.driver-devices b').textContent.includes('подобраны конкретно для вашего ПК')`));
+  assert.ok(await evaluate(`!document.querySelector('.driver-extras').open&&!document.querySelector('.driver-browser').textContent.includes('x86')`));
+  assert.ok(await evaluate(`!document.querySelector('.driver-recommendations').textContent.includes('Visual C++')`));
+  await choiceShot(prefix+'-windows');
+  await evaluate(`document.querySelector('.driver-offer button').click()`);
+  await waitFor(`document.querySelector('.driver-result')?.textContent.includes('отменена')`,'Manual driver confirmation');
+  assert.deepEqual(await evaluate(`window.__driverChoice`),{version:'11',id:'00000000-0000-0000-0000-000000000001',revision:7});
+  }else{
+   assert.equal(await evaluate(`!!document.querySelector('.driver-windows')`),false,'Mismatched OS cannot install drivers');
+   assert.ok(await evaluate(`document.querySelector('.driver-recommendations').textContent.includes('Windows 11')`),'Catalog always uses the installed OS');
+  }
+  const rows=await evaluate(`[...document.querySelectorAll('.driver-recommendations .driver-download-list>li')].map(e=>({url:e.dataset.url,step:Number(e.querySelector('.driver-step').textContent),title:e.querySelector('h3').textContent,scope:e.querySelector('.driver-scope').textContent}))`);
   assert.equal(new Set(rows.map(r=>r.url)).size,rows.length,'No repeated download destinations');
   assert.deepEqual(rows.map(r=>r.step),rows.map((_,i)=>i+1),'Sequential installation order');
   const oem=rows.filter(r=>r.url.includes('asrock.com'));assert.equal(oem.length,1);assert.ok(oem[0].scope.includes('LAN')&&oem[0].scope.includes('Звук'),'One board page covers related components');
@@ -357,8 +374,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   assert.ok(await evaluate(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`),'Choice fits the minimum window');
   console.log('PASS: four-stage OS choice, real logo travel, title hold, System crossfade, final dismissal; Windows motion off; light/minimum window; repeated-click protection');return;
  }
+ await checkDriverRecommendations('black-driver-windows-11');
  const shot=choiceShot;
- await click('Библиотека игр');await checkNavigation('Библиотека игр');
+ await click('Оптимизация игр');await checkNavigation('Оптимизация игр');
  await waitFor(`!!document.querySelector('.library-empty')`,'Empty game library');
  await shot('library-empty');
  const gameCount=()=>evaluate(`document.querySelectorAll('.library-game').length`);
@@ -398,9 +416,11 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  assert.equal(await gameCount(),3,'Repair keeps all saved games');
  await evaluate(`window.__game.savedGames.find(item=>item.id.startsWith('custom-')).available=false;window.dispatchEvent(new Event('focus'))`);
  await waitFor(`!!document.querySelector('.library-missing')`,'Missing EXE');
+ const inspections=await evaluate(`window.__inspections`);
  await evaluate(`document.querySelector('.library-game:has(.library-missing) .library-remove').click()`);
  await waitFor(`document.querySelectorAll('.library-game').length===2`,'Removal only affects a single game');
  assert.equal(await evaluate(`window.__removed`),customId);
+ assert.equal(await evaluate(`window.__inspections`),inspections,'No second Windows scan on successful game removal');
  assert.equal(await evaluate(`document.querySelectorAll('.library-game [data-ready="true"]').length`),2);
  assert.deepEqual(await evaluate(`window.__cues.slice(1)`),[],'No success or failure cues while muted');
  await click('Твики');
@@ -444,9 +464,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  for(const value of contrasts)assert.ok(value.ratio>=4.5,'White theme text contrast: '+JSON.stringify(value));
  assert.equal(await evaluate(`getComputedStyle(document.documentElement,'::-webkit-scrollbar-button').display`),'none');
  assert.ok(await evaluate(`['.pc-studio','.hardware-card','aside'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`),'Plain system panels and sidebar');await shot('white-system-footer');await checkFpsStatistics('white-performance');await checkSystemSecurity('white-system-security');await checkThemedDialogs('white-app-dialog');await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});await checkThemedDialogs('white-minimum-app-dialog',true);await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
- await click('Полезные приложения');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.application-card')).backgroundImage==='none'`));await shot('white-apps');await checkDriverRecommendations('white-driver-recommendations');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.driver-download-list>li')).backgroundImage==='none'`));await shot('white-drivers');
+ await click('Полезные приложения');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.application-card')).backgroundImage==='none'`));await shot('white-apps');await checkDriverRecommendations('white-driver-recommendations');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.driver-recommendations .driver-download-list>li')).backgroundImage==='none'`));await shot('white-drivers');
  await click('Твики');assert.ok(await evaluate(`['.power-first','.profile-card'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`));await shot('ivory-tweaks');
- await click('Библиотека игр');await checkNavigation('Библиотека игр');await checkEffects(true);
+ await click('Оптимизация игр');await checkNavigation('Оптимизация игр');await checkEffects(true);
  await waitFor(`document.querySelectorAll('.library-game').length===2`,'Game profiles survive reload');
  assert.equal(await evaluate(`window.__requests.length`),0,'Startup never applies profiles or triggers UAC');
  await shot('library-restored');
@@ -481,10 +501,18 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate(`window.scrollTo(0,0);document.querySelector('[aria-label^="Недавние действия"]').click()`);await waitFor(`!!document.querySelector('.activity-go')`,'History screenshot');await shot('notifications-with-navigation');
  await evaluate(`(async()=>{await window.__testTheme('white');document.querySelector('.os-selector').click()})()`);await waitFor(`!!document.querySelector('.welcome')`,'Light welcome');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.os-card')).backgroundImage==='none'`));assert.equal(await checkWelcomeArtwork(),brandSource,'Light welcome uses the same GTM mark');await shot('ivory-welcome');
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await delay(80);await selectWindows(1,'windows-11-light');await click('Система');await evaluate(`window.scrollTo(0,0)`);await checkArtwork(meter);await shot('ivory-system');
- await click('Библиотека игр');await shot('ivory-games');
+ await click('Оптимизация игр');await shot('ivory-games');
 
  // Navigation and bridge contain only the remaining sections.
- assert.deepEqual(await evaluate(`[...document.querySelectorAll('aside nav button')].map(b=>b.textContent.trim())`),['Система','Твики','Драйверы','Библиотека игр','Полезные приложения']);
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('aside nav button')].map(b=>b.textContent.trim())`),['Система','Твики','Драйверы','Оптимизация игр','Полезные приложения']);
  assert.equal(await evaluate(`Object.keys(window.lagophone).some(key=>key.startsWith('gamePing'))`),false);
+ // A Windows profile with animations disabled must still see the launch sequence.
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ const restartOrigin=await evaluate(`localStorage.setItem('lagophone-effects','off');performance.timeOrigin`);
+ await send('Page.reload');
+ await waitFor(`performance.timeOrigin!==${restartOrigin}&&!!document.querySelector('.app-shell')&&document.querySelector('.brand-intro')?.dataset.phase==='flight'`,'Jet flies on every launch with saved Windows and motion disabled');
+ await evaluate(`document.querySelector('.brand-intro').click()`);
+ await waitFor(`!document.querySelector('.brand-intro')&&!document.querySelector('.app-shell').inert`,'Click skips the repeated launch');
+ assert.equal(await evaluate(`window.__cues.length`),1);
  console.log('PASS: intro, artwork, quiet sounds, navigation, persistent game profiles, targeted repair and removal, FPS, driver recommendations, tweaks, activity, themes and OS selection');
 })().catch(e=>{console.error(e);if(process.env.GITHUB_ACTIONS)console.log('::error title=Browser assertion details::'+String(e.stack||e).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A'));process.exitCode=1}).finally(()=>{clearTimeout(deadline);ws?.close();browser.kill('SIGKILL');server.kill();console.log('Browser snapshots: '+output)});

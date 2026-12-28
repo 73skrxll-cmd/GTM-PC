@@ -1,7 +1,7 @@
 const {execFile}=require('node:child_process');
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const {windowsPowerShellEnvironment,windowsPowerShellExecutable}=require('./windows-powershell.cjs');
+const {windowsPowerShellEnvironment,windowsPowerShellExecutable,workerArgs}=require('./windows-powershell.cjs');
 const patterns={discord:/^discord(?:\s|$)/i,steam:/^steam$/i,nanazip:/nanazip/i,qbittorrent:/^qbittorrent/i,memreduct:/^mem\s*reduct/i,vscode:/^microsoft visual studio code(?:\s|$)/i,firefox:/^mozilla firefox/i,vlc:/^vlc media player/i,'nvidia-app':/^nvidia app(?:\s|$)/i,'intel-dsa':/^intel.*driver.*support assistant/i,'amd-software':/^amd software/i,'samsung-magician':/^samsung magician/i,'vcredist-x64':/^microsoft visual c\+\+ 2015.*(?:2022|2026|redistributable).*\(x64\)/i,'vcredist-x86':/^microsoft visual c\+\+ 2015.*(?:2022|2026|redistributable).*\(x86\)/i,'dotnet-desktop':/^microsoft windows desktop runtime/i};
 function matchInstalled(records){const found={};for(const [id,pattern] of Object.entries(patterns)){const items=records.filter(row=>row&&typeof row.name==='string'&&pattern.test(row.name));if(items.length)found[id]={name:items[0].name,version:items.map(row=>row.version).filter(Boolean).join(', '),source:'registry'}}return found}
 const query=`$ErrorActionPreference='Stop';[Console]::OutputEncoding=[Text.Encoding]::UTF8;
@@ -15,7 +15,7 @@ async function inspectInstalled(){
  if(cached&&Date.now()-cached.at<15000)return cached.value;
  if(pending)return pending;
  pending=(async()=>{
-  const raw=await new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(query,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout:20000,maxBuffer:4*1024*1024},(error,out)=>error?reject(Error('Не удалось проверить установленные программы.')):resolve(out)));
+  const raw=await new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),[...workerArgs,'-EncodedCommand',Buffer.from(query,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout:20000,maxBuffer:4*1024*1024},(error,out)=>error?reject(Error('Не удалось проверить установленные программы.')):resolve(out)));
   const rows=JSON.parse(raw);const apps=matchInstalled(Array.isArray(rows)?rows:[]);
   const roots={local:process.env.LOCALAPPDATA,program:process.env.ProgramFiles,x86:process.env['ProgramFiles(x86)']};
   const files={steam:[['x86','Steam','steam.exe'],['program','Steam','steam.exe']],vscode:[['local','Programs','Microsoft VS Code','Code.exe'],['program','Microsoft VS Code','Code.exe']],firefox:[['program','Mozilla Firefox','firefox.exe'],['x86','Mozilla Firefox','firefox.exe']],vlc:[['program','VideoLAN','VLC','vlc.exe']],qbittorrent:[['program','qBittorrent','qbittorrent.exe']],memreduct:[['program','Mem Reduct','memreduct.exe']],'nvidia-app':[['program','NVIDIA Corporation','NVIDIA App','CEF','NVIDIA App.exe']],'intel-dsa':[['x86','Intel','Driver and Support Assistant','DSATray.exe']]};

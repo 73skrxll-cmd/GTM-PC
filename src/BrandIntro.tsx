@@ -23,11 +23,15 @@ export function BrandIntro({onFinish}:{onFinish:()=>void}) {
     };
     const image=new Image();
     image.src=artwork;
-    const timeout=setTimeout(finish,5400);
+    let timeout=setTimeout(finish,12000);
     document.addEventListener('keydown',skip);
     window.addEventListener('resize',resize);
-    image.decode().then(()=>{
+    // Electron may paint the first frame while its native window is still hidden.
+    // Wait for 'show', including on repeat launches with a saved Windows choice.
+    Promise.all([image.decode(),window.lagophone?.whenWindowShown?.()]).then(()=>{
       if(stopped)return;
+      clearTimeout(timeout);
+      timeout=setTimeout(finish,6200);
       resize();
       const draw=makeIntroScene(stage,image);
       let start:number|undefined;

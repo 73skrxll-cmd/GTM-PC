@@ -1,6 +1,6 @@
 const {execFile}=require('node:child_process');
 const path=require('node:path');
-const {windowsPowerShellEnvironment,windowsPowerShellExecutable}=require('./windows-powershell.cjs');
+const {windowsPowerShellEnvironment,windowsPowerShellExecutable,workerArgs}=require('./windows-powershell.cjs');
 const bool=value=>typeof value==='boolean'?value:null;
 function normalizeSecurity(raw){
  const secure=raw?.secureBoot||{},tpm=raw?.tpm||{};
@@ -14,7 +14,7 @@ function createSecurityService({app,shell,platform=process.platform,execute=exec
   if(platform!=='win32')return Promise.resolve({...normalizeSecurity(null),supported:false,checkedAt:null});
   if(pending)return pending;
   const script=app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','security.ps1'):path.join(__dirname,'security.ps1');
-  pending=new Promise((resolve,reject)=>execute(windowsPowerShellExecutable(),['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',script],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout:30000,maxBuffer:1024*1024,encoding:'utf8'},(error,output)=>{
+  pending=new Promise((resolve,reject)=>execute(windowsPowerShellExecutable(),[...workerArgs,'-ExecutionPolicy','Bypass','-File',script],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout:30000,maxBuffer:1024*1024,encoding:'utf8'},(error,output)=>{
    if(error){reject(Error('Не удалось проверить Secure Boot и TPM. Повторите проверку.'));return}
    try{resolve({...normalizeSecurity(JSON.parse(output.replace(/^\uFEFF/,''))),supported:true,checkedAt:new Date().toISOString()})}catch{reject(Error('Windows вернула неполные данные проверки. Повторите проверку.'))}
   })).finally(()=>{pending=null});

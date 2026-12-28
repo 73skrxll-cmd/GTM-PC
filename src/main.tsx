@@ -33,21 +33,21 @@ import './interface.css';
 
 const GameLibrary=React.lazy(()=>import('./GameLibrary').then(module=>({default:module.GameLibrary})));
 type Version = '10'|'11';
-export type System = { demo: boolean; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:{manufacturer?:string;partNumber?:string}[]; ramSpeed?:number; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
+export type System = { demo: boolean; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:{manufacturer?:string;partNumber?:string}[]; ramSpeed?:number; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
 type Progress = {id:string;percent:number|null;bytes:number};
-const sample:System={demo:true,version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,ramSpeed:3200,slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
+const sample:System={demo:true,architecture:'x64',version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,ramSpeed:3200,slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
 const navigation=[
  {id:'system',title:'Система',icon:LayoutGrid},
  {id:'tweaks',title:'Твики',icon:Settings2},
  {id:'drivers',title:'Драйверы',icon:Download},
- {id:'gaming',title:'Библиотека игр',icon:Gamepad2},
+ {id:'gaming',title:'Оптимизация игр',icon:Gamepad2},
  {id:'apps',title:'Полезные приложения',icon:Box}
 ];
 const headings:Record<string,[string,string?]>={
  system:['Обзор системы'],
  tweaks:['Твики системы'],
  drivers:['Драйверы'],
- gaming:['Библиотека игр'],
+ gaming:['Оптимизация игр'],
  apps:['Полезные приложения','Установщики и официальные страницы разработчиков.']
 };
 const tweaks=[
@@ -82,9 +82,8 @@ function App(){
  useEffect(listenToActions,[]);
  const [theme,setTheme]=useTheme();
  const effects=useVisualEffects();
- const [introPending,setIntroPending]=useState(()=>effects.enabled&&!effects.reduced);
+ const [introActive,setIntroPending]=useState(true);
  const finishIntro=useCallback(()=>setIntroPending(false),[]);
- const introActive=introPending&&effects.enabled&&!effects.reduced;
  const fps=useFps(introActive);
  const [settingsOpen,setSettingsOpen]=useState(false);
  const closeSettings=useCallback(()=>setSettingsOpen(false),[]);
@@ -184,7 +183,7 @@ function App(){
  const settingsButton=<button className="general-settings-button" aria-label="Общие настройки" title="Общие настройки" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button>;
  const intro=introActive&&<BrandIntro onFinish={finishIntro}/>;
  const settings=<><GeneralSettings open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
- const restartFlow=<RestartFlow native={native} revision={activityRevision} request={restartRequest} onVersion={showVersion}/>;
+ const restartFlow=<RestartFlow native={native&&!introActive} revision={activityRevision} request={restartRequest} onVersion={showVersion}/>;
  if(!version)return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className="welcome screen-stage" data-screen-phase={osSelection?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
    <Welcome settings={settingsButton} detected={native?system.version:undefined} demo={system.demo}
      disabled={leavingScreen||!!osSelection} selecting={osSelection?.version} onChoose={chooseVersion}/>
@@ -244,7 +243,7 @@ function App(){
    <Hardware component="ram" onSelect={selectHardware} selected={hardwareSelection?.component==='ram'} icon={MemoryStick} label="ОПЕРАТИВНАЯ ПАМЯТЬ" name={`${system.ram||'—'} ГБ RAM`} detail={`${system.ramSpeed||'—'} МГц · установлено модулей: ${system.slots||'—'}`} brands={brandsFor('Память')}/>
    <Hardware component="board" onSelect={selectHardware} selected={hardwareSelection?.component==='board'} icon={Layers3} label="МАТЕРИНСКАЯ ПЛАТА" name={system.board||'Не определена'} detail={system.vendor||'Производитель не определён'} brands={brandsFor('Материнская плата')}/>
    <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>`${d.size} ГБ · ${d.type}`).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
-   <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · x64`} platform={system.version}/>
+   <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'x64'}`} platform={system.version}/>
   </div>
   <HardwareDetails system={system} selection={hardwareSelection}/>
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
@@ -254,8 +253,8 @@ function App(){
  </>}
  {<div hidden={page!=='tweaks'}><OptimizationPanel active={page==='tweaks'} native={native} version={version} actualVersion={system.version} build={system.build} mismatch={mismatch} status={optState} error={optError} checking={checkingOptimization} onRefresh={refreshOptimization} onOperationFinished={(response,mode)=>{operationCue(response);setRestartRequest(mode==='apply'?response.restart||null:null);setOptState(previous=>previous?{...previous,running:false,operation:null}:previous);setActivityRevision(value=>value+1)}}/><details hidden={page!=='tweaks'} className="manual-tools"><summary>Дополнительные инструменты Windows и очистка</summary><p>Эти действия выполняются отдельно от обратимого профиля. Очистка файлов необратима.</p><div className="tool-grid">{tweaks.filter(t=>['temp','apps','optimize','startup'].includes(t.id)).map(t=><article className="tool-card" data-action-id={t.id} key={t.id}><div className="tool-top"><span className="tile-icon"><t.icon size={22}/></span><span className="tag">{t.tag}</span></div><h3>{t.name}</h3><p>{t.desc}</p><button disabled={!!busy||mismatch} className="button secondary" onClick={()=>setConfirm(t.id)}>{busy===t.id?'Выполнение…':t.button}<ArrowUpRight size={14}/></button></article>)}</div></details></div>}
  {page==='apps'&&<>{installedError&&<p role="status" className="installed-error">{installedError}</p>}<div className="catalog-toolbar"><div className="search"><Search size={18}/><input aria-label="Поиск приложений" placeholder="Найти приложение…" value={query} onChange={e=>setQuery(e.target.value)}/>{query&&<button aria-label="Очистить поиск" onClick={()=>setQuery('')}><X size={15}/></button>}</div><span className="muted">Только официальные источники <ShieldCheck size={15}/></span></div><div className="tabs">{['Все приложения','Инструменты','Игры','Общение','Интернет'].map(c=><button key={c} className={c===category?'selected':''} onClick={()=>setCategory(c)}>{c}</button>)}</div><div className="apps-grid">{visibleApps.map(a=><article className="application-card" key={a.id}><div className="app-card-head"><AppMark id={a.id}/><span className="tag">{a.category}</span></div><h3>{a.name}</h3>{installed[a.id]&&<span className="installed-badge"><CheckCircle2 size={13}/>Установлено{installed[a.id].version?` · ${installed[a.id].version}`:''}</span>}<p>{a.desc}</p><div className="app-meta"><CheckCircle2 size={12}/> Windows 10 / 11 <span>Бесплатно</span></div><button className={'button '+(a.direct?'primary-subtle':'secondary')} disabled={!!busy} onClick={()=>a.direct&&!installed[a.id]?void download(a.id):void open(a.id)}>{busy===a.id?(progress?.id===a.id?`Загрузка ${progress.percent===null?Math.round(progress.bytes/1024/1024)+' МБ':progress.percent+'%'}`:'Подготовка…'):installed[a.id]?'Официальный сайт':a.direct?'Скачать установщик':'Официальная страница'}{a.direct?<ArrowDownToLine size={15}/>:<ExternalLink size={14}/>}</button></article>)}</div>{!visibleApps.length&&<div className="empty"><Search size={30}/><h3>Ничего не найдено</h3><p>Попробуйте другое название или категорию.</p><button className="button secondary" onClick={()=>{setQuery('');setCategory('Все приложения')}}>Сбросить фильтры</button></div>}<div className="footnote"><Info size={15}/> Установщики сохраняются на ваш ПК. Установка запускается вами отдельно. Для приложений без стабильной прямой ссылки открывается сайт разработчика.</div></>}
- <div key="game-workspace" hidden={page!=='gaming'}><React.Suspense fallback={<p>Загрузка библиотеки игр…</p>}><GameLibrary activityRequest={activityRoute?.page==='gaming'?{game:activityRoute.game,request:activityRoute.request}:undefined} native={native} active={page==='gaming'} version={version} mismatch={mismatch} onCompleted={()=>{void refreshOptimization();setActivityRevision(value=>value+1)}}/></React.Suspense></div>
- {page==='drivers'&&<Drivers system={system} version={version} installed={installed}/>}
+ <div key="game-workspace" hidden={page!=='gaming'}><React.Suspense fallback={<p>Загрузка библиотеки игр…</p>}><GameLibrary activityRequest={activityRoute?.page==='gaming'?{game:activityRoute.game,request:activityRoute.request}:undefined} native={native} active={page==='gaming'} version={version} mismatch={mismatch} onCompleted={()=>setActivityRevision(value=>value+1)}/></React.Suspense></div>
+ <div key="driver-workspace" hidden={page!=='drivers'}><Drivers active={page==='drivers'} system={system} version={version} installed={installed} onCompleted={ok=>{setActivityRevision(value=>value+1);if(ok)void refresh()}}/></div>
  <div className="workspace-end" aria-hidden="true"/>
 
  </main></div>

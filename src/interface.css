@@ -66,18 +66,15 @@ button, .button, select { font-weight:550 }
 .activity-list article+article { border-color:var(--line) }
 [data-theme=white] :is(.modal, .activity-panel, .general-settings, .app-dialog) { box-shadow:0 12px 44px #12121224 }
 
-/* The artwork has a true black background. Screen blending keeps its edges invisible. */
+/* Transparent jet inside the UI. The Windows icon retains the GTM wordmark. */
 .gtm-artwork {
   position:relative; display:grid; place-items:center; min-width:0;
-  pointer-events:none; user-select:none; align-self:stretch;
-  mix-blend-mode:screen
+  pointer-events:none; user-select:none; align-self:stretch
 }
 .gtm-artwork img {
-  position:absolute; width:108%; max-height:135%; object-fit:contain; transform:translate(-1%,5%)
+  position:absolute; width:97%; max-height:117%; object-fit:contain; transform:translateY(2%)
 }
-[data-theme=white] .gtm-artwork {
-  mix-blend-mode:multiply; filter:invert(1) hue-rotate(180deg)
-}
+[data-theme=white] .gtm-artwork img { filter:drop-shadow(0 10px 15px #10163017) }
 
 /* First launch and Windows version selection. */
 .welcome {
@@ -187,8 +184,8 @@ main { padding:27px var(--gutter) 0 }
   overflow:hidden; background:linear-gradient(105deg,var(--surface) 33%,var(--chrome));
   border:1px solid var(--accent-border); border-radius:12px; min-height:214px
 }
-.system-start .gtm-artwork { margin-right:5% }
-.system-start .gtm-artwork img { width:98%; max-width:540px; max-height:124% }
+.system-start .gtm-artwork { margin-right:3% }
+.system-start .gtm-artwork img { width:95%; max-width:440px; max-height:118% }
 .setup-actions { z-index:1; padding:26px 0 26px 29px; align-self:center; min-width:0 }
 .setup-actions .eyebrow { color:var(--accent); letter-spacing:1.6px; margin-bottom:9px }
 .setup-actions h2 { font-size:26px; font-weight:630; letter-spacing:-.75px; line-height:1.24 }

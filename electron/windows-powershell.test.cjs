@@ -24,3 +24,31 @@ test('uses the explicit system Windows PowerShell executable instead of PATH',()
  assert.equal(windowsPowerShellExecutable({systemroot:'E:\\Windows'}),'E:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
  assert.equal(windowsPowerShellExecutable({}),'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
 });
+test('worker windows stay hidden, elevation still uses Windows UAC and preserves cancellation',async()=>{
+ const {workerArgs,elevatedWorker}=require('./windows-powershell.cjs');
+ assert.ok(Object.isFrozen(workerArgs));
+ assert.deepEqual(workerArgs.slice(-2),['-WindowStyle','Hidden']);
+ const body="& 'C:\\Игры\\GTM PC\\действие.ps1' -Mode 'restore'";
+ const run=(file,args,options,callback)=>{
+  assert.equal(file,windowsPowerShellExecutable());
+  assert.equal(options.windowsHide,true);
+  assert.deepEqual(args.slice(0,workerArgs.length),workerArgs);
+  const command=args.at(-1);
+  assert.match(command,/-Verb RunAs -WindowStyle Hidden -Wait/);
+  assert.match(command,/-WindowStyle Hidden -ExecutionPolicy/);
+  assert.equal(Buffer.from(command.match(/-EncodedCommand ([\w+/=]+)/)[1],'base64').toString('utf16le'),body);
+  assert.equal(command.includes(body),false);
+  callback(null,'27\r\n');
+ };
+ assert.equal(await elevatedWorker(body,run),27);
+ await assert.rejects(elevatedWorker(body,(_f,_a,_o,done)=>done(null,'')),/Windows/);
+});
+test('all packaged production PowerShell launchers use the noninteractive hidden options',()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ for(const name of fs.readdirSync(__dirname).filter(n=>n.endsWith('.cjs')&&!n.endsWith('.test.cjs'))){
+  const source=fs.readFileSync(path.join(__dirname,name),'utf8');
+  if(!source.includes('windowsPowerShellExecutable('))continue;
+  assert.ok(source.includes('...workerArgs'),name);
+  assert.match(source,/windowsHide:\s*true/,name);
+ }
+});
