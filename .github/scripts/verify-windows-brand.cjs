@@ -43,7 +43,9 @@ if(!process.argv[2]){
  for(const sound of ['startup','tap','confirm','notification','error']){
    const files=names.filter(name=>name.startsWith('/dist/assets/'+sound+'-')&&name.endsWith('.wav'));
    assert.equal(files.length,1,'Expected one packaged '+sound+' cue');
-   assert.ok(fs.readFileSync('src/sounds/'+sound+'.wav').equals(asar.extractFile(archive,files[0].slice(1))),sound+' matches its WAV source');
+   // ASAR splits nested directory names on the host's path separator.
+   const entry=path.normalize(files[0].slice(1));
+   assert.ok(fs.readFileSync('src/sounds/'+sound+'.wav').equals(asar.extractFile(archive,entry)),sound+' matches its WAV source');
  }
  console.log('Verified GTM marks, all five local sounds and absence of retired components');
 }
