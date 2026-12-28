@@ -103,7 +103,12 @@ function App(){
  const [checkingOptimization,setCheckingOptimization]=useState(false);
  const [optState,setOptState]=useState<OptimizationStatus|null>(null),[optError,setOptError]=useState('');
  const [version,setVersion]=useState<Version|null>(()=>{try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>(sample),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
- useEffect(()=>{if(!activityRoute||page!==activityRoute.page)return;const frame=requestAnimationFrame(()=>{
+ useEffect(()=>{
+  if(!activityRoute)return;
+  if(page!==activityRoute.page){setActivityRoute(null);return}
+  // The library owns focus for an individual game after its asynchronous inspection.
+  if(page==='gaming'&&activityRoute.game)return;
+  const frame=requestAnimationFrame(()=>{
   let target:HTMLElement|null=null;
   if(activityRoute.section==='tools'){const tools=document.querySelector<HTMLDetailsElement>('.manual-tools');if(tools)tools.open=true;target=tools}
   else if(activityRoute.section==='power')target=document.querySelector('.power-first');

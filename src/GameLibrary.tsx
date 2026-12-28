@@ -68,15 +68,21 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
     return ()=>clearTimeout(timer);
   },[active,status?.running,busy,checking,error,refresh]);
   useEffect(()=>{
-    if(!active||!activityRequest?.game||!status||busy||lastVisit.current===activityRequest.request)return;
+    if(!active||!activityRequest?.game||(!status&&!error&&native)||busy||lastVisit.current===activityRequest.request)return;
     lastVisit.current=activityRequest.request;
     setQuery('');setHighlight(activityRequest.game);
-  },[active,activityRequest,status,busy]);
+  },[active,activityRequest,status,busy,error,native]);
   useEffect(()=>{
     if(!active||!highlight||checking||busy)return;
-    const card=Array.from(grid.current?.querySelectorAll<HTMLElement>('[data-game-id]')||[]).find(e=>e.dataset.gameId===highlight);
-    card?.focus({preventScroll:true});
-    card?.scrollIntoView({block:'nearest'});
+    const frame=requestAnimationFrame(()=>{
+      const card=Array.from(grid.current?.querySelectorAll<HTMLElement>('[data-game-id]')||[]).find(e=>e.dataset.gameId===highlight);
+      const target=card||document.querySelector<HTMLElement>('.page-title h1');
+      target?.setAttribute('tabindex','-1');
+      target?.focus({preventScroll:true});
+      target?.scrollIntoView({block:'nearest'});
+      setHighlight('');
+    });
+    return ()=>cancelAnimationFrame(frame);
   },[active,highlight,checking,busy]);
 
   const games=status?.savedGames||[];

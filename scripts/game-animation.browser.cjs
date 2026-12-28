@@ -470,6 +470,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await evaluate(`(()=>{const row=[...document.querySelectorAll('.activity-list article')].find(e=>e.querySelector('h4').textContent===${JSON.stringify(title)});row.querySelector('.activity-go').click()})()`);await delay(250);assert.equal(await evaluate(`!!document.querySelector('.activity-panel')`),false);
  };
  await visit('Настройка Dota 2');await waitFor(`document.activeElement?.dataset.gameId==='dota2'`,'History focuses a saved game');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'gaming');
+ await evaluate(`document.querySelector('.os-selector').focus()`);
+ await visit('Настройка Dota 2');
+ await waitFor(`document.activeElement?.dataset.gameId==='dota2'`,'Repeated activity navigation can focus the same game');
  await visit('Игровые настройки применены');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'gaming');
  await visit('Изменён план питания');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'tweaks');assert.ok(await evaluate(`(()=>{const e=document.querySelector('.power-first').getBoundingClientRect();return e.top>34&&e.bottom<innerHeight})()`),'Power notification scrolls to its section');
  await visit('Выполнено действие Windows');assert.equal(await evaluate(`document.querySelector('.manual-tools').open`),true);
