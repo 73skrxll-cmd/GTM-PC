@@ -1,0 +1,194 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Check,CheckCircle2,CircleAlert,Cpu,FolderOpen,Gamepad2,LoaderCircle,Monitor,Plus,RefreshCw,Search,Trash2,X} from 'lucide-react';
+import catalog from '../shared/optimization.json';
+import {withTimeout} from '../shared/optimization-view.mjs';
+import type {OptimizationResult,OptimizationStatus} from './Optimization';
+import {operationCue,playCue} from './sounds';
+import dota from '../assets/games/dota2.svg';
+import cs2 from '../assets/games/cs2.svg';
+import pubg from '../assets/games/pubg.svg';
+import valorant from '../assets/games/valorant.svg';
+import './game-library.css';
+
+type Game=NonNullable<OptimizationStatus['savedGames']>[number];
+type Props={
+  native:boolean;active:boolean;version:'10'|'11';mismatch:boolean;
+  onCompleted:()=>void;activityRequest?:{game?:string;request:number};
+};
+const marks:Record<string,string>={dota2:dota,cs2,pubg,valorant};
+const fileKey=(path:string)=>path.replaceAll('\\','/').toLowerCase();
+const fileName=(path:string)=>path.split(/[\\/]/).at(-1)?.replace(/\.exe$/i,'')||'Игра';
+const title=(game:Game)=>catalog.games.find(item=>item.id===game.id)?.name||fileName(game.gamePath);
+const friendlyError=(error:unknown)=>String((error as Error)?.message||error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/,'');
+function profileState(game:Game,status:OptimizationStatus|null){
+  const targets=status?.appliedTargets?.filter(t=>t.gamePath&&fileKey(t.gamePath)===fileKey(game.gamePath))||[];
+  const enabled=(id:string)=>targets.some(t=>t.id===id&&t.enabled)&&!targets.some(t=>t.id===id&&!t.enabled);
+  const gpuSupported=(status?.windows?.build||17134)>=17134;
+  const cpu=enabled('game-priority'),gpu=enabled('game-gpu');
+  return {cpu,gpu,gpuSupported,ready:game.available!==false&&cpu&&(!gpuSupported||gpu)};
+}
+
+export function GameLibrary({native,active,version,mismatch,onCompleted,activityRequest}:Props){
+  const [status,setStatus]=useState<OptimizationStatus|null>(null);
+  const [error,setError]=useState(''),[note,setNote]=useState('');
+  const [checking,setChecking]=useState(false),[busy,setBusy]=useState('');
+  const [query,setQuery]=useState(''),[highlight,setHighlight]=useState('');
+  const lock=useRef(false),revision=useRef(0),lastVisit=useRef(0);
+  const grid=useRef<HTMLDivElement>(null);
+
+  const refresh=useCallback(async()=>{
+    if(!native)return null;
+    const token=++revision.current;
+    setChecking(true);
+    try{
+      const data=await withTimeout(window.lagophone!.gameOptimizationStatus(),25000,'Проверка затянулась. Повторите её через минуту.');
+      if(!data.ok)throw Error(data.error||'Не удалось проверить библиотеку.');
+      if(token===revision.current){setStatus(data);setError('')}
+      return data;
+    } catch(e){
+      if(token===revision.current)setError(friendlyError(e));
+      return null;
+    } finally {if(token===revision.current)setChecking(false)}
+  },[native]);
+
+  useEffect(()=>{
+    if(!active||!native)return;
+    const check=()=>{if(!document.hidden&&!lock.current)void refresh()};
+    check();
+    window.addEventListener('focus',check);
+    document.addEventListener('visibilitychange',check);
+    return ()=>{
+      window.removeEventListener('focus',check);
+      document.removeEventListener('visibilitychange',check);
+    };
+  },[native,active,refresh]);
+  useEffect(()=>{
+    if(!active||!status?.running||error||busy||checking)return;
+    const timer=setTimeout(()=>void refresh(),2000);
+    return ()=>clearTimeout(timer);
+  },[active,status?.running,busy,checking,error,refresh]);
+  useEffect(()=>{
+    if(!active||!activityRequest?.game||!status||busy||lastVisit.current===activityRequest.request)return;
+    lastVisit.current=activityRequest.request;
+    setQuery('');setHighlight(activityRequest.game);
+  },[active,activityRequest,status,busy]);
+  useEffect(()=>{
+    if(!active||!highlight||checking||busy)return;
+    const card=Array.from(grid.current?.querySelectorAll<HTMLElement>('[data-game-id]')||[]).find(e=>e.dataset.gameId===highlight);
+    card?.focus({preventScroll:true});
+    card?.scrollIntoView({block:'nearest'});
+  },[active,highlight,checking,busy]);
+
+  const games=status?.savedGames||[];
+  const filtered=games.filter(game=>(title(game)+' '+game.gamePath).toLowerCase().includes(query.trim().toLowerCase()));
+  const unavailable=!native||mismatch||!!busy||checking||!!status?.running||!!error||!status?.ok;
+  const locked=unavailable||!!status?.needsRecovery;
+  const profileIds=(status?.windows?.build||17134)<17134?['game-priority']:['game-gpu','game-priority'];
+  async function act(action:'add'|'repair'|'remove'|'recover',game?:Game){
+    if(lock.current||unavailable||(status?.needsRecovery&&action!=='recover'))return;
+    lock.current=true;
+    setNote('');setHighlight('');setBusy(action==='add'?'Выберите EXE игры…':'Проверяем профиль…');
+    let modified=false;
+    try{
+      const api=window.lagophone!;
+      if(action==='add'){
+        const choice=await api.chooseOtherGame();
+        if(!choice)return;
+        game=choice;
+        if(choice.existing||games.some(item=>fileKey(item.gamePath)===fileKey(choice.gamePath))){
+          setQuery('');setHighlight(choice.id);setNote('Эта игра уже есть в библиотеке.');
+          await refresh();
+          return;
+        }
+      }
+      setBusy('Подтвердите изменения и дождитесь ответа Windows…');
+      modified=true;
+      let result:OptimizationResult;
+      if(action==='recover')result=await api.restoreGameOptimization();
+      else if(action==='remove')result=await api.removeGame(game!.id);
+      else result=await api.optimize({
+        scope:'game',profile:'basic',power:'keep',game:game!.id,sysmain:false,
+        uses:Object.fromEntries(catalog.features.map(feature=>[feature.id,true])),selected:profileIds
+      },version);
+      setBusy('Проверяем сохранённые настройки…');
+      const current=await refresh();
+      if(result.cancelled){setNote('Действие отменено.');return}
+      if(!result.ok){setNote(result.error||'Не удалось изменить профиль. Проверьте его состояние.');playCue('error');return}
+      if(!current)return;
+      if(action==='add'||action==='repair'){
+        const saved=current.savedGames?.find(item=>item.id===game!.id);
+        if(!saved){setNote('Не удалось подтвердить сохранение. Обновите библиотеку.');playCue('error');return}
+        setQuery('');setHighlight(saved.id);
+        if(!profileState(saved,current).ready){
+          setNote('Профиль сохранён частично. Закройте игру и проверьте настройки ещё раз.');
+          playCue('error');return;
+        }
+        setNote(title(saved)+(action==='add'?' добавлена. Профиль будет действовать при следующих запусках.':' — настройки восстановлены.'));
+      }else if(action==='remove'){
+        setNote(result.report.some(row=>row.status==='skipped')?'Игра убрана. Ручные изменения сохранены.':'Игра убрана из библиотеки. Файлы остались на диске.');
+      }else setNote('Восстановление завершено.');
+      operationCue(result);
+    } catch(e){
+      if(modified)await refresh();
+      setNote(friendlyError(e));playCue('error');
+    } finally {
+      lock.current=false;setBusy('');
+      if(modified)onCompleted();
+    }
+  }
+
+  return <section className="game-library" aria-label="Игровые профили">
+    <div className="library-toolbar">
+      <p>Выберите EXE самой игры. Windows сохранит высокий приоритет процесса{profileIds.length>1?' и выбор производительной видеокарты':''} для следующих запусков.</p>
+      <div>
+        <button className="button secondary" aria-label="Проверить игровые профили" title="Проверить игровые профили" disabled={!native||!!busy||checking} onClick={()=>{setNote('');void refresh()}}>
+          <RefreshCw className={checking?'spin':''} size={16}/>
+        </button>
+        <button className="button primary" disabled={locked} onClick={()=>void act('add')}><Plus size={17}/>Добавить игру</button>
+      </div>
+    </div>
+    {!native&&<p className="library-feedback">Выбрать файл и применить профиль можно в приложении для Windows.</p>}
+    {status?.needsRecovery&&<div className="library-recovery" role="alert">
+      <CircleAlert size={20}/><span>Настройка игры прервалась. Завершите восстановление перед изменением библиотеки.</span>
+      <button className="button secondary" disabled={unavailable} onClick={()=>void act('recover')}>{status.removingGame?'Завершить удаление':'Восстановить'}</button>
+    </div>}
+    {(error||busy||note||status?.running||checking&&!status)&&<div className="library-feedback" role="status">
+      {(busy||checking||status?.running&&!error)&&<LoaderCircle className="spin" size={16}/>}
+      {busy||error||note||(status?.running?'Дождитесь окончания операции Windows.':'Проверяем игровые профили…')}
+    </div>}
+    {!games.length&&!error&&(!native||status&&!status.running&&!status.needsRecovery)&&<div className="library-empty">
+      <div><Gamepad2 size={37} strokeWidth={1.6}/></div>
+      <h2>Здесь появятся ваши игры</h2>
+      <p>Нажмите «Добавить игру», выберите файл .exe и подтвердите изменения. Если вы уже настраивали игры в GTM PC, их профили появятся автоматически.</p>
+    </div>}
+    {games.length>0&&<>
+      <div className="library-heading">
+        <h2>Мои игры <span>{games.length}</span></h2>
+        {(games.length>4||query)&&<div className="search"><Search size={16}/><input aria-label="Поиск игр" placeholder="Название или путь" value={query} onChange={e=>{setQuery(e.target.value);setHighlight('')}}/>{query&&<button aria-label="Очистить поиск игр" onClick={()=>setQuery('')}><X size={14}/></button>}</div>}
+      </div>
+      <div ref={grid} className="library-grid">
+        {filtered.map(game=>{
+          const {ready,gpu,cpu,gpuSupported}=profileState(game,status);
+          const missing=game.available===false;
+          const verified=!error&&!status?.running&&!status?.needsRecovery;
+          const label=missing?'Файл не найден':!verified?'Требует проверки':ready?'Оптимизирована':'Настройки изменились';
+          return <article className="library-game" data-game-id={game.id} key={game.id} tabIndex={-1} aria-label={title(game)}>
+            <div className="library-game-title">
+              <div aria-hidden="true">{marks[game.id]?<img src={marks[game.id]} alt=""/>:<Gamepad2 size={24}/>}</div>
+              <div><h3>{title(game)}</h3><span data-ready={verified&&ready}>{verified&&ready?<CheckCircle2 size={14}/>:<CircleAlert size={14}/>}{label}</span></div>
+              <button className="library-remove" disabled={locked} title="Убрать из библиотеки" aria-label={'Убрать из библиотеки '+title(game)} onClick={()=>void act('remove',game)}><Trash2 size={16}/></button>
+            </div>
+            <p className="library-path" title={game.gamePath}>{game.gamePath}</p>
+            <div className="library-rules">
+              <span><Cpu size={15}/>Приоритет CPU{verified&&cpu&&<Check size={14} aria-label="Действует"/>}</span>
+              {gpuSupported&&<span><Monitor size={15}/>Выбор GPU{verified&&gpu&&<Check size={14} aria-label="Действует"/>}</span>}
+            </div>
+            {missing?<p className="library-missing">Если игру перенесли, уберите карточку и добавьте EXE из новой папки.</p>:!ready&&verified&&<button className="button secondary library-repair" disabled={locked} onClick={()=>void act('repair',game)}><RefreshCw size={14}/>Восстановить профиль</button>}
+          </article>;
+        })}
+      </div>
+      {!filtered.length&&<p className="library-feedback">По этому запросу игр нет.</p>}
+    </>}
+    <div className="library-footnote"><FolderOpen size={16}/><p>Профили работают и при закрытом GTM PC. Приоритет общий для файлов с одинаковым именем. Удаление карточки возвращает прежние настройки и оставляет файлы игры на диске.</p></div>
+  </section>;
+}

@@ -1,4 +1,4 @@
-const {isCustomGame,acceptsGame,customGame}=require('./game-selection.cjs');
+const {acceptsGame,selectGame}=require('./game-selection.cjs');
 const { windowsPowerShellEnvironment, windowsPowerShellExecutable } = require('./windows-powershell.cjs');
 const {app,ipcMain,dialog}=require('electron');
 const {execFile}=require('node:child_process');
@@ -14,7 +14,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
   const {optimizationEvents}=require('./activity.cjs');
   const session=require('./optimizer-session.cjs').createOptimizerSession();
   let cachedStatus=null,cachedGameStatus=null,cachedPowerStatus=null,cachedLast=null,sidRequest=null;
-  const games=new Map();
+  let pendingGame=null,pickerOpen=false;
   const worker=app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','optimizer.ps1'):path.join(__dirname,'optimizer.ps1');
   const assertWindows=()=>{if(process.platform!=='win32')throw new Error('Оптимизация выполняется только в настольном приложении Windows.');};
   async function identity(){if(!sidRequest)sidRequest=ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value',15000).catch(error=>{sidRequest=null;throw error});return sidRequest;}
@@ -30,7 +30,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
       const command=Buffer.from(script,'utf16le').toString('base64');
       await ps(`$p=Start-Process -FilePath "$env:SystemRoot\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${command}'; if($p.ExitCode -ne 0){throw 'Optimization worker failed'}`);
       const result=JSON.parse(await fs.readFile(output,'utf8'));
-      await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2));
+      await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2));
       return result;
     }finally{await fs.rm(directory,{recursive:true,force:true});}
   }
@@ -60,47 +60,85 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
     setPhase('windows');const result=await run('restore',{scope:'power'},true);await activities.add(optimizationEvents('restore',{scope:'power'},result));return result;
   })});
 
+  async function gameState(){
+    const state=await run('inspect',{scope:'game'},false);
+    if(!state.ok)throw Error(state.error||'Не удалось проверить библиотеку.');
+    return state;
+  }
   ipcMain.handle('optimization:game-status',async()=>{
     assertWindows();
     if(session.isRunning())return {...(cachedGameStatus||{ok:true,active:false,remaining:0,checks:[]}),running:true,operation:session.current()};
-    const state=await run('inspect',{scope:'game'},false);
-    cachedGameStatus=state;
+    const state=await gameState();
     for(const saved of state.savedGames||[]){
-      if(acceptsGame(saved.id,saved.gamePath)){try{if((await fs.stat(saved.gamePath)).isFile())games.set(saved.id,saved.gamePath)}catch{}}
+      saved.available=acceptsGame(saved.id,saved.gamePath)&&await fs.stat(saved.gamePath).then(file=>file.isFile(),()=>false);
     }
+    cachedGameStatus=state;
     return {...state,running:session.isRunning(),operation:session.current()};
   });
-  ipcMain.handle('optimization:game-restore',()=>{assertWindows();return session.exclusive('restore',async setPhase=>{
-    setPhase('confirmation');
-    const answer=await dialogs.showMessageBox(getWindow(),{type:'question',message:'Восстановить игровые настройки всех игр?',detail:'Отменятся только игровые изменения. Системные твики и планы питания останутся. После восстановления перезапустите игры.',buttons:['Отмена','Восстановить'],defaultId:0,cancelId:0});
-    if(answer.response!==1)return {ok:true,cancelled:true,report:[]};
-    setPhase('windows');const result=await run('restore',{scope:'game'},true);await activities.add(optimizationEvents('restore',{scope:'game'},result));return result;
-  })});
 
+  async function restoreGames(id,recover=false){
+    assertWindows();
+    return session.exclusive('restore',async setPhase=>{
+      const state=await gameState();
+      if(recover&&!state.needsRecovery)throw Error('Незавершённых операций нет.');
+      if(recover)id=state.removingGame;
+      const selected=state.savedGames?.find(row=>row.id===id);
+      if((!recover||id)&&(!selected||!id||state.removingGame&&id!==state.removingGame)){
+        throw Error('Игра не найдена. Обновите библиотеку.');
+      }
+      const payload=selected?{scope:'game',game:id,gamePath:selected.gamePath}:{scope:'game'};
+      const detail=selected
+        ?selected.gamePath+'\nВернутся только настройки этой игры. Файлы игры останутся на диске. Общий приоритет для других копий сохранится.'
+        :state.pendingGame?'Будут отменены изменения последней незавершённой операции. Остальные профили сохранятся.'
+        :'В старой резервной копии нет границы последней операции. Восстановятся игровые настройки всех игр. Системные твики не изменятся.';
+      setPhase('confirmation');
+      const answer=await dialogs.showMessageBox(getWindow(),{
+        type:'question',message:recover?'Завершить восстановление библиотеки?':'Убрать игру из библиотеки?',
+        detail,buttons:['Отмена',recover?'Восстановить':'Убрать игру'],defaultId:0,cancelId:0
+      });
+      if(answer.response!==1)return {ok:true,cancelled:true,report:[]};
+      setPhase('windows');
+      const result=await run('restore',payload,true);
+      cachedGameStatus=null;
+      await activities.add(optimizationEvents('restore',payload,result));
+      return result;
+    });
+  }
+  ipcMain.handle('optimization:game-restore',()=>restoreGames(null,true));
+  ipcMain.handle('optimization:game-remove',(_,id)=>restoreGames(id));
   ipcMain.handle('optimization:custom-game',async()=>{
-    assertWindows();if(session.isRunning())throw Error('Дождитесь завершения операции.');
-    const choice=await dialog.showOpenDialog(getWindow(),{title:'Другая игра',properties:['openFile'],filters:[{name:'Game executable',extensions:['exe']}]});
-    if(choice.canceled)return null;
-    const location=choice.filePaths[0];if(!(await fs.stat(location)).isFile())throw Error('Файл игры недоступен.');
-    const existing=[...games].find(([id,file])=>isCustomGame(id)&&file.toLowerCase()===location.toLowerCase());
-    const selected=customGame(location,existing?.[0]);games.set(selected.id,selected.gamePath);return selected;
-  });
-  ipcMain.handle('optimization:game',async(_,id)=>{
-    assertWindows();if(session.isRunning())throw new Error('Дождитесь завершения операции.');
-    const game=catalog.games.find(g=>g.id===id&&g.id!=='none');
-    if(!game&&!isCustomGame(id))throw new Error('Неизвестная игра');
-    const choice=await dialog.showOpenDialog(getWindow(),{title:'Выберите EXE игры '+(game?.name||''),properties:['openFile'],filters:[{name:'Game executable',extensions:['exe']}]});
-    if(choice.canceled)return null;
-    const executable=choice.filePaths[0];
-    if(!acceptsGame(id,executable)||!(await fs.stat(executable)).isFile())throw new Error('Выберите исполняемый файл игры (.exe).');
-    games.set(id,executable);return executable;
+    assertWindows();
+    if(session.isRunning()||pickerOpen)throw Error('Дождитесь завершения операции.');
+    pickerOpen=true;
+    pendingGame=null;
+    try{
+      const choice=await dialog.showOpenDialog(getWindow(),{title:'Добавить игру в библиотеку',properties:['openFile'],filters:[{name:'Исполняемый файл игры',extensions:['exe']}]});
+      if(choice.canceled)return null;
+      const state=await gameState();
+      if(state.needsRecovery||session.isRunning())throw Error('Завершите текущую операцию и повторите выбор.');
+      const selected=selectGame(choice.filePaths[0],state.savedGames);
+      if(!(await fs.stat(selected.gamePath)).isFile())throw Error('Файл игры недоступен.');
+      if(!selected.existing)pendingGame=selected;
+      return selected;
+    }finally{pickerOpen=false}
   });
   ipcMain.handle('optimization:apply',(_,input,version)=>{assertWindows();return session.exclusive(input?.scope==='power'?'power':'apply',async setPhase=>{
     try {
     let status=['game','power'].includes(input?.scope)?await run('inspect',{scope:input.scope},false):null;
     if(status&&!status.ok)throw new Error(status.error||(input?.scope==='power'?'Не удалось проверить питание.':'Не удалось проверить игры.'));
     const actual=status?.windows||JSON.parse(await ps("$build=[int](Get-CimInstance Win32_OperatingSystem).BuildNumber; @{version=$(if($build -ge 22000){'11'}else{'10'});build=$build} | ConvertTo-Json -Compress",30000));
-    const plan=buildPlan(input,version,actual.version,games.get(input?.game),actual.build);
+    let gamePath=null;
+    if(input?.scope==='game'){
+      const saved=status.savedGames?.find(row=>row.id===input.game);
+      const picked=pendingGame;
+      pendingGame=null;
+      if(picked?.id===input.game&&saved)throw Error('Библиотека изменилась. Обновите список игр.');
+      gamePath=saved?.gamePath||(picked?.id===input.game?picked.gamePath:null);
+      if(!acceptsGame(input.game,gamePath)||!(await fs.stat(gamePath).then(file=>file.isFile(),()=>false)))throw Error('Файл игры недоступен. Проверьте путь.');
+    }else if(!input?.scope&&(input?.game!=='none'||input?.power!=='keep')){
+      throw Error('Игры и питание настраиваются отдельно от системных твиков.');
+    }
+    const plan=buildPlan(input,version,actual.version,gamePath,actual.build);
     status=status||await run('inspect',plan.scope==='game'?{scope:'game'}:{},false);
     if(!status.ok)throw new Error(status.error||'Не удалось прочитать состояние.');
     if(status.needsRecovery)throw new Error(plan.scope==='power'?'Прервана отдельная операция питания. Системные твики восстанавливать не нужно.':'Сначала завершите восстановление прерванной операции.');
@@ -109,11 +147,14 @@ function registerOptimizer(getWindow,activities,restart,dialogs){
     plan.ratingPlan.ids=plan.ratingPlan.ids.filter(id=>status.availability?.[id]?.available!==false);
     if(plan.scope){
     setPhase('confirmation');
-    const choice=await dialogs.showMessageBox(getWindow(),{type:'warning',title:'Применить профиль?',message:'Изменений: '+plan.ids.length,items:plan.ids.map(id=>{const step=catalog.steps.find(s=>s.id===id);const description={...step,...step.variants?.[actual.version]};return {title:description.name,detail:description.attention?.consequence||''}}),detail:'Исходные значения будут сохранены до изменений. Windows запросит права администратора. При ошибке программа попытается выполнить откат; результат будет показан в отчёте.',buttons:['Отмена','Применить'],defaultId:0,cancelId:0});
+    const choice=await dialogs.showMessageBox(getWindow(),{type:'warning',title:'Применить профиль?',
+      message:gamePath?'Применить игровой профиль?':'Изменений: '+plan.ids.length,items:plan.ids.map(id=>{const step=catalog.steps.find(s=>s.id===id);const description={...step,...step.variants?.[actual.version]};return {title:description.name,detail:description.attention?.consequence||''}}),
+      detail:gamePath?gamePath+'\nПриоритет Windows действует на все процессы с именем '+path.win32.basename(gamePath)+'. '+(plan.ids.includes('game-gpu')?'Видеокарта выбирается только для указанного пути. ':'')+'Для сохранения профиля потребуется подтверждение Windows.':'Исходные значения будут сохранены до изменений. Windows запросит права администратора. При ошибке программа попытается выполнить откат; результат будет показан в отчёте.',buttons:['Отмена','Применить'],defaultId:0,cancelId:0});
     if(choice.response!==1){const result={ok:true,cancelled:true,report:[]};await activities.add(optimizationEvents('apply',input,result));return result;}
     }
     setPhase('windows');
     const result=await run('apply',plan,true);
+    if(plan.scope==='game')cachedGameStatus=null;
     if(restart&&!plan.scope)result.restart=await restart.afterApply({...plan,profile:result.profile||plan.profile},result,actual.version);
     await activities.add(optimizationEvents('apply',plan,result));return result;
     } catch(error){await activities.add([{target:input?.scope==='game'?{page:'gaming',game:input.game}:input?.scope==='power'?{page:'tweaks',section:'power'}:{page:'tweaks'},kind:'apply',status:'error',title:'Ошибка применения настроек',detail:error.message}]);throw error}

@@ -31,7 +31,7 @@ contextBridge.exposeInMainWorld('lagophone', {
   optimize: (input, version) => ipcRenderer.invoke('optimization:apply', input, version),
   restoreOptimization: () => ipcRenderer.invoke('optimization:restore'),
   chooseOtherGame: () => ipcRenderer.invoke('optimization:custom-game'),
-  chooseGame: game => ipcRenderer.invoke('optimization:game', game),
+  removeGame: id => ipcRenderer.invoke('optimization:game-remove', id),
   installedApps: () => ipcRenderer.invoke('apps:installed'),
   driverCatalog: version => ipcRenderer.invoke('drivers:catalog',version),
   openDriver: (id,version) => ipcRenderer.invoke('drivers:open',id,version),

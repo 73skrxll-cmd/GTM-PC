@@ -154,6 +154,16 @@ test('standalone game profile sets real High priority now and at next launch wit
   assert.equal(own.ok,true,JSON.stringify(own));assert.equal(run('inspect',{scope:'game'}).savedGames.length,3);assert.equal(systemHash(),beforeSystem);
 
   assert.ok(status.appliedTargets.filter(row=>row.id==='game-priority').every(row=>row.enabled));
+  assert.equal(run('restore',{scope:'game',game:'deadlock',gamePath:anotherExe}).ok,false,'Do not accept an unrelated path');
+  const removed=run('restore',{scope:'game',game:'deadlock',gamePath:customExe});
+  assert.equal(removed.ok,true,JSON.stringify(removed));
+  assert.equal(priority(customPid),customBefore);
+  assert.equal(priority(firstPid),'High');
+  const afterRemoval=run('inspect',{scope:'game'});
+  assert.deepEqual(afterRemoval.savedGames.map(row=>row.id).sort(),['cs2',customId].sort());
+  assert.equal(afterRemoval.appliedTargets.length,4);
+  assert.ok(afterRemoval.appliedTargets.every(row=>row.enabled));
+  assert.equal(systemHash(),beforeSystem);
   assert.equal(run('restore',{scope:'game'}).ok,true);assert.equal(priority(firstPid),beforePriority);assert.equal(priority(customPid),customBefore);
   assert.deepEqual(JSON.parse(capture()),JSON.parse(original),'Priority registry type, value and absence must remain recoverable');
   assert.equal(systemHash(),beforeSystem,'Emergency game recovery must leave system tweaks unchanged');

@@ -43,8 +43,8 @@ declare global {
    optimizationStatus:()=>Promise<OptimizationStatus>;
    optimize:(input:OptimizationInput,version:'10'|'11')=>Promise<OptimizationResult>;
    restoreOptimization:()=>Promise<OptimizationResult>;
-   chooseOtherGame:()=>Promise<{id:string;name:string;gamePath:string}|null>;
-   chooseGame:(game:string)=>Promise<string|null>;
+   chooseOtherGame:()=>Promise<{id:string;name:string;gamePath:string;existing?:boolean}|null>;
+   removeGame:(id:string)=>Promise<OptimizationResult>;
   }
  }
 }

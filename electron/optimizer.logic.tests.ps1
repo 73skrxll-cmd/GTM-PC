@@ -398,6 +398,58 @@ try {
  $script:fakeGameProcesses[0].started='different-process';$script:fakeGameProcesses[0].priority='AboveNormal'
  Restore-Entry $processEntry
  Assert ($script:fakeGameProcesses[0].priority -eq 'AboveNormal') 'PID reuse must never change a different process'
+ # A removal preserves the other installation and the first owner's CPU backup.
+ $exeA=Join-Path $root 'Game.exe'
+ $exeB=Join-Path (Join-Path $root 'Other') 'Game.exe'
+ $keyCpu='Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\Game.exe\PerfOptions'
+ $keyGpu="Registry::HKEY_USERS\$sid\Software\Microsoft\DirectX\UserGpuPreferences"
+ $priorGpu=@{exists=$true;kind='String';value='GpuPreference=1;AutoHDREnable=1;'}
+ $afterGpu=@{exists=$true;kind='String';value='GpuPreference=2;AutoHDREnable=1;'}
+ $afterCpu=@{exists=$true;kind='DWord';value=3}
+ $cpuA=@{id='game-priority';kind='registry';game='cs2';gamePath=$exeA;path=$keyCpu;name='CpuPriorityClass';before=$absent;after=$afterCpu}
+ $gpuA=@{id='game-gpu';kind='registry';game='cs2';gamePath=$exeA;path=$keyGpu;name=$exeA;before=$priorGpu;after=$afterGpu}
+ $gpuB=@{id='game-gpu';kind='registry';game='dota2';gamePath=$exeB;path=$keyGpu;name=$exeB;before=$absent;after=$afterGpu}
+ $a=New-ApplyState $null @{scope='game';game='cs2';profile='basic';gamePath=$exeA} @($cpuA,$gpuA)
+ $a.phase='applied';$a.Remove('pendingGame')
+ Write-Registry $keyCpu 'CpuPriorityClass' $afterCpu
+ Write-Registry $keyGpu $exeA $afterGpu
+ Write-Registry $keyGpu $exeB $afterGpu
+ $b=New-ApplyState $a @{scope='game';game='dota2';profile='basic';gamePath=$exeB} @($gpuB)
+ Save-State $b
+ Assert (Recover-GameBatch (Read-State)) 'Recover only the pending addition'
+ Assert ((Read-State).games.Count -eq 1 -and (Read-State).entries.Count -eq 2) 'The previous profile must survive a failed second apply'
+ Assert ((Same-Registry (Get-Registry $keyGpu $exeA) $afterGpu) -and !(Get-Registry $keyGpu $exeB).exists) 'Undo only the new GPU preference'
+ Write-Registry $keyGpu $exeB $afterGpu
+ $b.phase='applied';$b.Remove('pendingGame');Save-State $b
+ $caught=$false
+ try{Remove-GameProfile (Read-State) 'cs2' $exeB}catch{$caught=$true}
+ Assert $caught 'A stale path cannot remove another game'
+ $script:failName=$exeA
+ Assert (!(Remove-GameProfile (Read-State) 'cs2' $exeA)) 'A failed GPU restore needs a retry'
+ $pending=Read-State
+ Assert ($pending.phase -eq 'removing' -and $pending.removingGame -eq 'cs2' -and $pending.games.Count -eq 2) 'Retry must keep the original selection'
+ $caught=$false
+ try{Remove-GameProfile $pending 'dota2' $exeB}catch{$caught=$true}
+ Assert $caught 'Retry cannot change its game'
+ Assert (Remove-GameProfile (Read-State) 'cs2' $exeA) 'Retry can finish without an existing EXE'
+ $saved=Read-State
+ Assert ($saved.phase -eq 'applied' -and $saved.games.Count -eq 1 -and $saved.games[0].id -eq 'dota2') 'Keep just the second game'
+ Assert ($saved.entries.Count -eq 2 -and $saved.entries[0].gamePath -eq $exeB) 'Transfer the CPU backup to the surviving owner'
+ Assert (Same-Registry (Get-Registry $keyGpu $exeA) $priorGpu) 'Restore the exact GPU string, including unrelated flags'
+ Assert (Same-Registry (Get-Registry $keyGpu $exeB) $afterGpu) 'Leave the second path untouched'
+ Assert (Same-Registry (Get-Registry $keyCpu 'CpuPriorityClass') $afterCpu) 'Shared CPU rule survives'
+ $outside=@{exists=$true;kind='String';value='GpuPreference=1;AutoHDREnable=0;'}
+ Write-Registry $keyGpu $exeB $outside
+ Assert (Remove-GameProfile (Read-State) 'dota2' $exeB) 'Remove the last profile'
+ Assert (!(Test-Path -LiteralPath $statePath)) 'No stale journal when the last profile is removed'
+ Assert (!(Get-Registry $keyCpu 'CpuPriorityClass').exists) 'Last owner restores original CPU settings'
+ Assert (Same-Registry (Get-Registry $keyGpu $exeB) $outside) 'Preserve external changes'
+ Assert ([IO.File]::ReadAllText($systemPath) -ceq $systemBytes) 'Game library must never touch the system journal'
+ $noop=New-ApplyState $null @{scope='game';game='cs2';profile='basic';gamePath=$exeA} @()
+ $noop.phase='applied';$noop.Remove('pendingGame');Save-State $noop
+ Assert (Remove-GameProfile (Read-State) 'cs2' $exeA) 'A game whose settings already matched can still be removed'
+ $payload=@{}
+ Write-Output 'PASS: game library persistence, targeted recovery, shared EXE priority, external changes and independent removal'
  $statePath=$systemPath
  Assert (Restore-State (Read-State)) 'Fixture system journal remains independently usable'
  Write-Output 'PASS: production rollback logic: absent values, interrupted apply, conflict protection, retry journal, tamper rejection, delayed services, power restore, automatic batch rollback, autorun type, owned scheme lifecycle/failure, per-game flag preservation, optional privacy/Explorer build gating and exact rollback, applied profile audits and game verification'

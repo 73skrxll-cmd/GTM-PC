@@ -15,3 +15,20 @@ test('installed program matching distinguishes vendor apps, drivers and runtime 
  assert.equal(matchInstalled([{name:'NVIDIA Graphics Driver 580.0'}])['nvidia-app'],undefined);
  assert.deepEqual(matchInstalled([{name:'Unrelated application',version:'1.0'}]),{});
 });
+
+test('game library matches game titles by the selected EXE, preserves IDs and supports a second copy',()=>{
+ const {selectGame}=require('./game-selection.cjs');
+ const first=selectGame('D:/Games/CS2.exe');
+ assert.equal(first.id,'cs2');
+ assert.equal(first.name,'Counter-Strike 2');
+ const same=selectGame('d:\\games\\cs2.EXE',[first]);
+ assert.deepEqual(same,{...first,existing:true});
+ const second=selectGame('C:/Games/cs2.exe',[first]);
+ assert.ok(isCustomGame(second.id));
+ assert.equal(selectGame(second.gamePath,[first,second]).id,second.id);
+ assert.equal(selectGame('C:/Shooter/Valorant-Win64-Shipping.exe').id,'valorant');
+ assert.equal(selectGame('C:/Game/Launcher.exe',[{id:'cs2',gamePath:'C:/Game/Launcher.exe'}]).id,'cs2');
+ for(const invalid of ['D:relative.exe','//host/share/file.exe','D:/Games/../file.exe','D:/Games/file.exe:other.exe','https://foo.bar/game.exe',null]){
+  assert.throws(()=>selectGame(invalid));
+ }
+});

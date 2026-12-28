@@ -52,8 +52,20 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  window.__fps={enabled:true,supported:true,phase:'waiting-game',message:'',version:'2.6.0',games:[],runningGames:[]};window.__fpsToggles=[];window.__game=JSON.parse(sessionStorage.getItem('game-test')||'null')||${JSON.stringify(empty)};window.__paths={cs2:'C:/Games/cs2.exe',dota2:'D:/Dota/dota2.exe',deadlock:'D:/Deadlock/DeadlockClient.exe',fortnite:'C:/Games/FortniteClient.exe'};window.__requests=[];window.__dialogReplies=[];window.__security=${JSON.stringify(securityFixture)};window.__securityCalls=0;window.__recoveryOpened=0;window.__testHardware=${JSON.stringify(hardware)};
  if(!sessionStorage.getItem('theme-migration-checked')){localStorage.setItem('lagophone-theme','purple');sessionStorage.setItem('theme-migration-checked','1')}
  window.__testSettings=async()=>{document.querySelector('[aria-label="Общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testCloseSettings=async()=>{document.querySelector('[aria-label="Закрыть общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testTheme=async theme=>{await window.__testSettings();const select=document.querySelector('[aria-label="Цветовая тема"]');select.value=theme;select.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()};window.__testToggleEffects=async()=>{await window.__testSettings();document.querySelector('[aria-label="Анимации приложения"]').click();await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()}
- window.lagophone={fpsStatus:async()=>JSON.parse(JSON.stringify(window.__fps)),setFpsEnabled:async enabled=>{window.__fpsToggles.push(enabled);window.__fps.enabled=enabled;return JSON.parse(JSON.stringify(window.__fps))},addFpsGame:async()=>{window.__fpsAdded=true;return JSON.parse(JSON.stringify(window.__fps))},windowChrome:sessionStorage.getItem('test-window-chrome')==='true',setWindowTheme:async theme=>{window.__windowTheme=theme},onAppDialog:callback=>{window.__dialogListener=callback;return()=>{window.__dialogListener=null}},respondAppDialog:async(id,response)=>{if(window.__dialogReplyError){window.__dialogReplyError=false;throw Error('IPC unavailable')}window.__dialogReplies.push({id,response});window.__dialogListener({closed:id});return true},system:async()=>JSON.parse(JSON.stringify(window.__testHardware)),securityStatus:async()=>{window.__securityCalls++;if(window.__securityError)throw Error('Access denied');return JSON.parse(JSON.stringify(window.__security))},openRecoverySettings:async()=>{window.__recoveryOpened++},onProgress:()=>()=>{},activities:async()=>({items:window.__activityItems||[],warning:''}),restartStatus:async()=>({pending:false}),optimizationStatus:async()=>({ok:true,active:true,needsRecovery:true,remaining:1,checks:[],windows:{version:'11',build:26100}}),powerOptimizationStatus:async()=>({...${JSON.stringify(empty)},power:'381b4222-f694-41f0-9685-ff5bb260df2e',plans:{balanced:true,lagophone:true}}),gameOptimizationStatus:async()=>window.__game,
- chooseGame:async id=>window.__paths[id],chooseOtherGame:async()=>{const id='custom-'+(window.__game.savedGames.some(g=>g.id.startsWith('custom-'))?'b':'a').repeat(32),gamePath='E:/My Games/'+(id.includes('aaaa')?'FirstGame.exe':'SecondGame.exe');window.__paths[id]=gamePath;return{id,name:gamePath.split('/').at(-1).replace('.exe',''),gamePath}},
+ window.lagophone={fpsStatus:async()=>JSON.parse(JSON.stringify(window.__fps)),setFpsEnabled:async enabled=>{window.__fpsToggles.push(enabled);window.__fps.enabled=enabled;return JSON.parse(JSON.stringify(window.__fps))},addFpsGame:async()=>{window.__fpsAdded=true;return JSON.parse(JSON.stringify(window.__fps))},windowChrome:sessionStorage.getItem('test-window-chrome')==='true',setWindowTheme:async theme=>{window.__windowTheme=theme},onAppDialog:callback=>{window.__dialogListener=callback;return()=>{window.__dialogListener=null}},respondAppDialog:async(id,response)=>{if(window.__dialogReplyError){window.__dialogReplyError=false;throw Error('IPC unavailable')}window.__dialogReplies.push({id,response});window.__dialogListener({closed:id});return true},system:async()=>JSON.parse(JSON.stringify(window.__testHardware)),securityStatus:async()=>{window.__securityCalls++;if(window.__securityError)throw Error('Access denied');return JSON.parse(JSON.stringify(window.__security))},openRecoverySettings:async()=>{window.__recoveryOpened++},onProgress:()=>()=>{},activities:async()=>({items:window.__activityItems||[],warning:''}),restartStatus:async()=>({pending:false}),optimizationStatus:async()=>({ok:true,active:true,needsRecovery:true,remaining:1,checks:[],windows:{version:'11',build:26100}}),powerOptimizationStatus:async()=>({...${JSON.stringify(empty)},power:'381b4222-f694-41f0-9685-ff5bb260df2e',plans:{balanced:true,lagophone:true}}),gameOptimizationStatus:async()=>structuredClone(window.__game),
+ chooseOtherGame:async()=>{
+   const id=window.__choice;if(!id)return null;
+   const gamePath=window.__paths[id]||'E:/My Games/FirstGame.exe';
+   window.__paths[id]=gamePath;
+   return {id,name:gamePath.split('/').at(-1).replace('.exe',''),gamePath,existing:window.__game.savedGames.some(row=>row.id===id)};
+ },
+ removeGame:async id=>{
+   const game=window.__game.savedGames.find(row=>row.id===id);
+   window.__removed=id;
+   window.__game={...window.__game,savedGames:window.__game.savedGames.filter(row=>row.id!==id),appliedTargets:window.__game.appliedTargets.filter(row=>row.gamePath!==game.gamePath)};
+   sessionStorage.setItem('game-test',JSON.stringify(window.__game));
+   return {ok:true,report:[]};
+ },
  optimize:async input=>{window.__requests.push(input);window.__game={...window.__game,running:true,operation:{mode:'apply',phase:'windows'}};return new Promise((resolve,reject)=>window.__finish=()=>{if(window.__outcome){window.__game={...window.__game,running:false,operation:null};if(window.__outcome==='throw'){reject(Error('native test failure'));return}resolve({ok:window.__outcome==='cancelled',cancelled:window.__outcome==='cancelled',report:[],error:window.__outcome==='error'?'Native operation failed':undefined});return}const gamePath=window.__paths[input.game];window.__game={...window.__game,active:true,running:false,operation:null,savedGames:[...window.__game.savedGames.filter(g=>g.id!==input.game),{id:input.game,gamePath}],appliedTargets:[...window.__game.appliedTargets.filter(t=>t.gamePath!==gamePath),...['game-gpu','game-priority'].map(id=>({id,gamePath,enabled:true}))]};sessionStorage.setItem('game-test',JSON.stringify(window.__game));resolve({ok:true,report:[{id:'game-priority',status:'applied',message:'High verified'}]})})},
  installedApps:async()=>({ok:true,apps:{discord:{name:'Discord',version:'1.0',source:'registry'},'nvidia-app':{name:'NVIDIA App',version:'11.0',source:'registry'}}}),driverCatalog:async()=>(${JSON.stringify(categories)}),open:async id=>{window.__opened=id},openDriver:async id=>{window.__openedDriver=id}};
  `});
@@ -346,7 +358,51 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   console.log('PASS: four-stage OS choice, real logo travel, title hold, System crossfade, final dismissal; Windows motion off; light/minimum window; repeated-click protection');return;
  }
  const shot=choiceShot;
- // Check game library and driver installation before changing settings.
+ await click('Библиотека игр');await checkNavigation('Библиотека игр');
+ await waitFor(`!!document.querySelector('.library-empty')`,'Empty game library');
+ await shot('library-empty');
+ const gameCount=()=>evaluate(`document.querySelectorAll('.library-game').length`);
+ const applyGame=async(action,id,outcome='')=>{
+   const before=await evaluate(`window.__requests.length`);
+   await evaluate(`window.__finish=null;window.__choice=${JSON.stringify(id)};window.__outcome=${JSON.stringify(outcome)}`);
+   await click(action);
+   await waitFor(`typeof window.__finish==='function'`,'Native game confirmation');
+   assert.equal(await evaluate(`window.__requests.length`),before+1);
+   const request=await evaluate(`window.__requests.at(-1)`);
+   assert.equal(request.scope,'game');assert.equal(request.power,'keep');assert.equal(request.game,id);
+   assert.deepEqual(request.selected,['game-gpu','game-priority']);
+   assert.ok(await evaluate(`document.querySelector('.library-toolbar .primary').disabled`),'No duplicate apply during confirmation');
+   await evaluate(`window.__finish()`);
+   await waitFor(`!document.querySelector('.library-toolbar .primary').disabled`,'Library refreshes after confirmation');
+ };
+ await applyGame('Добавить игру','cs2','cancelled');assert.equal(await gameCount(),0,'Cancellation does not save a game');
+ await applyGame('Добавить игру','cs2','error');assert.equal(await gameCount(),0,'Failure does not save a game');
+ await applyGame('Добавить игру','cs2','throw');assert.equal(await gameCount(),0,'IPC errors do not save a game');
+ await applyGame('Добавить игру','cs2');assert.equal(await gameCount(),1);
+ const firstCount=await evaluate(`window.__requests.length`);
+ await click('Добавить игру');assert.equal(await gameCount(),1,'Identical path does not create duplicates');
+ assert.equal(await evaluate(`window.__requests.length`),firstCount,'Duplicates do not prompt for elevation');
+ await applyGame('Добавить игру','dota2');
+ const customId='custom-'+('a'.repeat(32));
+ await applyGame('Добавить игру',customId);
+ assert.equal(await gameCount(),3);
+ assert.equal(await evaluate(`document.querySelectorAll('.library-game [data-ready="true"]').length`),3);
+ await shot('library-three');
+ await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});
+ assert.ok(await evaluate(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`),'Library fits the minimum desktop window');
+ await shot('library-minimum');
+ await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
+ await evaluate(`window.__game.appliedTargets[0].enabled=false;window.dispatchEvent(new Event('focus'))`);
+ await waitFor(`!!document.querySelector('[data-game-id=cs2] .library-repair')`,'Detect changed GPU preferences');
+ await applyGame('Восстановить профиль','cs2');
+ assert.equal(await gameCount(),3,'Repair keeps all saved games');
+ await evaluate(`window.__game.savedGames.find(item=>item.id.startsWith('custom-')).available=false;window.dispatchEvent(new Event('focus'))`);
+ await waitFor(`!!document.querySelector('.library-missing')`,'Missing EXE');
+ await evaluate(`document.querySelector('.library-game:has(.library-missing) .library-remove').click()`);
+ await waitFor(`document.querySelectorAll('.library-game').length===2`,'Removal only affects a single game');
+ assert.equal(await evaluate(`window.__removed`),customId);
+ assert.equal(await evaluate(`document.querySelectorAll('.library-game [data-ready="true"]').length`),2);
+ assert.deepEqual(await evaluate(`window.__cues.slice(1)`),[],'No success or failure cues while muted');
  await click('Твики');
  const beforeFilter=await evaluate(`document.querySelector('.profile-list-heading span').textContent`);
  await evaluate(`(()=>{const e=document.querySelector('[aria-label="Поиск твиков"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,'unmatched_12345');e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
@@ -391,6 +447,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await click('Полезные приложения');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.application-card')).backgroundImage==='none'`));await shot('white-apps');await checkDriverRecommendations('white-driver-recommendations');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.driver-download-list>li')).backgroundImage==='none'`));await shot('white-drivers');
  await click('Твики');assert.ok(await evaluate(`['.power-first','.profile-card'].every(selector=>getComputedStyle(document.querySelector(selector)).backgroundImage==='none')`));await shot('ivory-tweaks');
  await click('Библиотека игр');await checkNavigation('Библиотека игр');await checkEffects(true);
+ await waitFor(`document.querySelectorAll('.library-game').length===2`,'Game profiles survive reload');
+ assert.equal(await evaluate(`window.__requests.length`),0,'Startup never applies profiles or triggers UAC');
+ await shot('library-restored');
  const lightSurface=await evaluate(`getComputedStyle(document.querySelector('aside')).backgroundColor`);
  await evaluate(`window.dispatchEvent(new Event('blur'))`);await checkQuietBackground();
  await evaluate(`window.dispatchEvent(new Event('focus'))`);await checkEffects(true);
@@ -410,7 +469,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await evaluate(`window.scrollTo(0,0);document.querySelector('[aria-label^="Недавние действия"]').click()`);await waitFor(`document.querySelectorAll('.activity-go').length===5`,'History destinations');
   await evaluate(`(()=>{const row=[...document.querySelectorAll('.activity-list article')].find(e=>e.querySelector('h4').textContent===${JSON.stringify(title)});row.querySelector('.activity-go').click()})()`);await delay(250);assert.equal(await evaluate(`!!document.querySelector('.activity-panel')`),false);
  };
- await visit('Настройка Dota 2');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'gaming');
+ await visit('Настройка Dota 2');await waitFor(`document.activeElement?.dataset.gameId==='dota2'`,'History focuses a saved game');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'gaming');
  await visit('Игровые настройки применены');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'gaming');
  await visit('Изменён план питания');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'tweaks');assert.ok(await evaluate(`(()=>{const e=document.querySelector('.power-first').getBoundingClientRect();return e.top>34&&e.bottom<innerHeight})()`),'Power notification scrolls to its section');
  await visit('Выполнено действие Windows');assert.equal(await evaluate(`document.querySelector('.manual-tools').open`),true);
@@ -424,5 +483,5 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  // Navigation and bridge contain only the remaining sections.
  assert.deepEqual(await evaluate(`[...document.querySelectorAll('aside nav button')].map(b=>b.textContent.trim())`),['Система','Твики','Драйверы','Библиотека игр','Полезные приложения']);
  assert.equal(await evaluate(`Object.keys(window.lagophone).some(key=>key.startsWith('gamePing'))`),false);
- console.log('PASS: intro, artwork, quiet sounds, navigation, FPS, driver recommendations, tweaks, activity, themes and OS selection');
+ console.log('PASS: intro, artwork, quiet sounds, navigation, persistent game profiles, targeted repair and removal, FPS, driver recommendations, tweaks, activity, themes and OS selection');
 })().catch(e=>{console.error(e);if(process.env.GITHUB_ACTIONS)console.log('::error title=Browser assertion details::'+String(e.stack||e).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A'));process.exitCode=1}).finally(()=>{clearTimeout(deadline);ws?.close();browser.kill('SIGKILL');server.kill();console.log('Browser snapshots: '+output)});

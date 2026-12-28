@@ -138,6 +138,7 @@ function Read-State($file=$statePath) {
   $state=Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
   if($state.schema -ne 1 -or $state.sid -ne $sid){throw 'Backup belongs to another user or has an unsupported format'}
   if($payload.scope -eq 'power' -and @($state.entries | Where-Object {$_.kind -ne 'power'}).Count){throw 'Power backup contains unrelated settings'}
+  if($payload.scope -eq 'game' -and @($state.entries | Where-Object {$_.kind -notin @('registry','process') -or $_.id -notin @('game-gpu','game-fullscreen','game-priority')}).Count){throw 'Game backup contains unrelated settings'}
   foreach($entry in @($state.entries)){
     if($entry.kind -eq 'registry'){
       $valid=$false
@@ -218,6 +219,91 @@ function Restore-State($state) {
   Remove-Item -LiteralPath $statePath -Force
   return $true
 }
+# The GPU key belongs to a full path. The Windows CPU priority rule belongs to
+# the executable name and can be shared by two installs in different folders.
+function Remove-GameProfile($state,$gameId,$gamePath) {
+  $target=@($state.games | Where-Object {$_.id -eq $gameId -and $_.gamePath -eq $gamePath})
+  if($target.Count -ne 1 -or !(Test-GamePath $gamePath $gameId)){throw 'Профиль изменился. Обновите библиотеку.'}
+  if($state.phase -ne 'applied' -and !($state.phase -eq 'removing' -and $state.removingGame -eq $gameId)){
+    throw 'Сначала завершите прерванную операцию в библиотеке.'
+  }
+  $others=@($state.games | Where-Object {$_.id -ne $gameId})
+  $samePath=@($others | Where-Object {$_.gamePath -eq $gamePath})
+  $sameName=@($others | Where-Object {[IO.Path]::GetFileName($_.gamePath) -eq [IO.Path]::GetFileName($gamePath)})
+  $state.phase='removing'
+  if($state -is [Collections.IDictionary]){$state['removingGame']=$gameId}
+  else{$state | Add-Member -NotePropertyName removingGame -NotePropertyValue $gameId -Force}
+  Save-State $state
+
+  $items=@($state.entries)
+  [array]::Reverse($items)
+  $keep=New-Object Collections.ArrayList
+  $failed=@{}
+  $external=@{}
+  foreach($entry in $items){
+    $priorityKey=$entry.kind -eq 'registry' -and $entry.id -eq 'game-priority'
+    $entryPath=if($entry.kind -eq 'registry' -and !$priorityKey){$entry.name}else{$entry.gamePath}
+    $owner=$null
+    if($entryPath -ne $gamePath){[void]$keep.Add($entry);continue}
+    if($samePath.Count){$owner=$samePath[0]}
+    elseif($priorityKey -and $sameName.Count){$owner=$sameName[0]}
+    if($owner){
+      $entry.game=$owner.id
+      $entry.gamePath=$owner.gamePath
+      [void]$keep.Add($entry)
+      continue
+    }
+    $key=Entry-Key $entry
+    if($failed.ContainsKey($key)){[void]$keep.Add($entry);continue}
+    if($external.ContainsKey($key)){continue}
+    try {
+      # A user or graphics control panel may have edited the rule after GTM PC.
+      # Leave that value untouched when the user explicitly forgets the game.
+      if($entry.kind -eq 'registry'){
+        $current=Get-Registry $entry.path $entry.name
+        if(!(Same-Registry $current $entry.before) -and !(Same-Registry $current $entry.after)){
+          $external[$key]=$true
+          Note $entry.id 'skipped' 'Параметр изменён вручную. Текущее значение оставлено без изменений.'
+          continue
+        }
+      } elseif($entry.kind -eq 'process'){
+        $current=Get-GameProcessState $entry.processId $entry.started $entry.gamePath
+        if($current -and $current.priority -notin @($entry.before,'High')){
+          Note $entry.id 'skipped' 'Приоритет запущенной игры уже изменён. Текущее значение сохранено.'
+          continue
+        }
+      }
+      Restore-Entry $entry
+      Note $entry.id 'restored' 'Исходная настройка игры восстановлена.'
+    } catch {
+      $failed[$key]=$true
+      [void]$keep.Add($entry)
+      Note $entry.id 'error' $_.Exception.Message
+    }
+  }
+  $remaining=@($keep)
+  [array]::Reverse($remaining)
+  $state.entries=$remaining
+  if($failed.Count){Save-State $state;return $false}
+  $state.games=$others
+  $state.phase='applied'
+  if($state -is [Collections.IDictionary]){$state.Remove('removingGame')}
+  else{$state.PSObject.Properties.Remove('removingGame')}
+  if(!$others.Count -and !$remaining.Count){Remove-Item -LiteralPath $statePath -Force}
+  else{Save-State $state}
+  return $true
+}
+function Recover-GameBatch($state) {
+  $first=[int]$state.pendingGame.entryCount
+  $entries=@($state.entries)
+  if($first -lt 0 -or $first -gt $entries.Count -or $state.phase -notin @('pending','recovery')){throw 'Invalid interrupted game batch'}
+  $previous=$null
+  if($state.pendingGame.existed){
+    $previous=@{schema=1;sid=$sid;profile=$state.profile;phase='applied';created=$state.created;games=@($state.pendingGame.games);entries=@($entries | Select-Object -First $first)}
+    if($state.ratingPlan){$previous.ratingPlan=$state.ratingPlan}
+  }
+  return (Undo-ApplyBatch @($entries | Select-Object -Skip $first) $previous $state)
+}
 function New-ApplyState($previous,$payload,$entries) {
   $oldEntries=@()
   if($previous){$oldEntries=@($previous.entries)}
@@ -231,6 +317,7 @@ function New-ApplyState($previous,$payload,$entries) {
     $state.ratingPlan=@{basis='profiles-v2';ids=@($ids | Select-Object -Unique);gamePath=$(if($payload.ids -contains 'game-gpu'){$payload.gamePath}elseif($oldRating){$oldRating.gamePath}else{$null})}
   }
   if($payload.scope -eq 'game'){
+    $state.pendingGame=@{entryCount=$oldEntries.Count;existed=[bool]$previous;games=@(if($previous){$previous.games})}
     $games=@();if($previous){$games=@($previous.games | Where-Object {$_.id -ne $payload.game})}
     $state.games=@($games)+@(@{id=$payload.game;gamePath=$payload.gamePath})
   }
@@ -320,7 +407,7 @@ function Game-Inspect {
     $targets+=@{id='game-gpu';gamePath=$game.gamePath;enabled=[bool]($gpu.exists -and $gpu.kind -eq 'String' -and [string]$gpu.value -match '(^|;)GpuPreference=2(;|$)')}
     $targets+=@{id='game-priority';gamePath=$game.gamePath;enabled=[bool]$enabled}
   }}
-  return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();appliedTargets=@($targets);savedGames=@(if($state){$state.games});windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
+  return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();appliedTargets=@($targets);savedGames=@(if($state){$state.games});removingGame=$state.removingGame;pendingGame=[bool]$state.pendingGame;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
 }
 function Power-Inspect {
   $state=Read-State
@@ -436,11 +523,23 @@ try {
     if($Mode -eq 'restore') {
       $state=Read-State
       if(!$state){throw 'No active backup to restore'}
-      $ok=Restore-State $state
+      if($payload.scope -eq 'game' -and $payload.game){
+        $ok=Remove-GameProfile $state $payload.game $payload.gamePath
+      } elseif($payload.scope -eq 'game' -and $state.phase -eq 'removing'){
+        throw 'Завершите удаление выбранной игры.'
+      } elseif($payload.scope -eq 'game' -and $state.pendingGame){
+        $ok=Recover-GameBatch $state
+      } else {
+        $ok=Restore-State $state
+      }
       $result=@{ok=$ok;restored=$ok;report=@($script:report)}
+      if(!$ok -and $payload.scope -eq 'game'){$result.error='Не все настройки удалось вернуть. Закройте игру и повторите восстановление.'}
     } else {
       $previousState=Read-State
       if($previousState -and $previousState.phase -ne 'applied'){throw 'Complete recovery before adding more settings'}
+      if($previousState -and $payload.scope -eq 'game' -and @($previousState.games | Where-Object {
+        ($_.id -eq $payload.game -and $_.gamePath -ne $payload.gamePath) -or ($_.id -ne $payload.game -and $_.gamePath -eq $payload.gamePath)
+      }).Count){throw 'Библиотека изменилась. Обновите список игр.'}
       $build=if($payload.scope -in @('power','game')){[int](Get-ItemPropertyValue -LiteralPath 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber)}else{[int](Get-CimInstance Win32_OperatingSystem).BuildNumber}
       $actual=if($build -ge 22000){'11'}else{'10'}
       if($actual -ne $payload.version){throw 'Selected Windows does not match this computer'}
@@ -526,7 +625,7 @@ try {
           [void]$entries.Add(@{id=$id;kind='power';before=$before;after=$target})
         }
       }
-      if(!$entries.Count -and !$payload.ratingPlan){$result=@{ok=$true;report=@($script:report);noChanges=$true}}
+      if(!$entries.Count -and !$payload.ratingPlan -and $payload.scope -ne 'game'){$result=@{ok=$true;report=@($script:report);noChanges=$true}}
       else {
         $state=New-ApplyState $previousState $payload $entries
         # Persist all original values before the first write. This journal also survives termination.
@@ -571,6 +670,7 @@ try {
             }
             Note $entry.id 'applied' $(if($entry.restart){'Значение записано и проверено. Может понадобиться перезагрузка для применения настроек.'}else{'Применено, проверено. Исходное состояние сохранено.'})
           }
+          if($payload.scope -eq 'game'){$state.Remove('pendingGame')}
           $state.phase='applied'; Save-State $state
           $result=@{ok=$true;profile=$state.profile;report=@($script:report);noChanges=($entries.Count -eq 0)}
         } catch {
