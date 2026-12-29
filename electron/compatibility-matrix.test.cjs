@@ -107,7 +107,7 @@ for(const os of versions){
   const tools=createGameTools({
    system:async()=>hardware,gameState:async()=>({ok:true,windows:{version,build},savedGames:[game]}),
    session:createOptimizerSession(),exists:async()=>true,confirm:async()=>({response:1}),
-   driver:{apply:async target=>{changes.push(target.gamePath);return {state:'applied'}}},
+   driver:{prepare:async()=>({}),apply:async target=>{changes.push(target.gamePath);return {state:'applied'}}},
    shell:{openExternal:async uri=>{visits.push(uri)}},activities:{add:async()=>{}}
   });
   await assert.rejects(tools.open('startup',null,other),/Windows/);

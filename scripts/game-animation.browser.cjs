@@ -66,8 +66,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    (window.__driverActions??=[]).push([action,id,version]);
    if(action==='apply'&&window.__cancelProfile)return {cancelled:true};
    const row=window.__game.savedGames.find(item=>item.id===id);
+   if(action==='inspect'&&window.__driverConflict)return {managed:false,state:'conflict',message:'Драйвер нашёл несколько совпадений для этого EXE.'};
    if(action!=='inspect')row.driverManaged=action==='apply';
-   return {managed:!!row.driverManaged,state:row.driverManaged?'active':'available',message:row.driverManaged?'Максимальная производительность NVIDIA включена. Перезапустите игру.':'Удерживает высокие частоты видеокарты в игре. Могут вырасти нагрев и расход энергии.'};
+   return {profileName:'Counter-Strike 2',applications:['cs2.exe','cs2_launcher.exe'],managed:!!row.driverManaged,state:row.driverManaged?'active':'available',message:row.driverManaged?'Максимальная производительность NVIDIA включена. Перезапустите игру.':'Удерживает высокие частоты видеокарты в игре. Могут вырасти нагрев и расход энергии.'};
  },
  gameTool:async(action,id,version)=>{window.__lastTool=[action,id,version]},
  chooseOtherGame:async()=>{
@@ -520,7 +521,12 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate(`document.querySelector('${csDriver} .driver-toggle').click()`);
  await waitFor(`!!document.querySelector('${csDriver} .driver-actions .button')`,'NVIDIA inspection');
  assert.deepEqual(await evaluate('window.__driverActions'),[['inspect','cs2','11']]);
+ assert.match(await evaluate(`document.querySelector('${csDriver} h4').textContent`),/Counter-Strike 2/);
+ assert.match(await evaluate(`document.querySelector('${csDriver} .driver-scope summary').textContent`),/всех EXE профиля \(2\)/);
  await shot('nvidia-opt-in');
+ await evaluate(`document.querySelector('${csDriver} .driver-scope summary').click()`);
+ assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${csDriver} .driver-scope[open] li'),li=>li.innerText)`),['cs2.exe','cs2_launcher.exe']);
+ await shot('nvidia-shared');
  await evaluate('window.__cancelProfile=true');
  await click('Макс. производительность');
  assert.equal(await evaluate(`!!document.querySelector('${csDriver} .driver-toggle [aria-label]')`),false);
@@ -529,6 +535,19 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await waitFor(`!!document.querySelector('${csDriver} .driver-toggle [aria-label]')`,'Confirmed NVIDIA profile');
  await click('Вернуть настройки NVIDIA');
  assert.deepEqual(await evaluate('window.__driverActions.at(-1)'),['restore','cs2','11']);
+ await evaluate(`window.__driverConflict=true;document.querySelector('${csDriver} .driver-toggle').click()`);
+ await waitFor(`!document.querySelector('${csDriver} .driver-options')`,'Closed NVIDIA profile');
+ await evaluate(`document.querySelector('${csDriver} .driver-toggle').click()`);
+ await waitFor(`document.querySelector('${csDriver}').textContent.includes('Программные настройки')`,'Manual NVIDIA instructions');
+ assert.equal(await evaluate(`document.querySelector('${csDriver}').textContent.includes('Макс. производительность')`),false);
+ assert.equal(await evaluate(`!!document.querySelector('${csDriver} .driver-scope')`),false);
+ await click('Скопировать путь');
+ assert.deepEqual(await evaluate('window.__lastTool'),['copy','cs2','11']);
+ assert.match(await evaluate(`document.querySelector('${csDriver}').innerText`),/Путь скопирован/);
+ await shot('nvidia-conflict');
+ await evaluate('window.__driverConflict=false');
+ await click('Проверить ещё раз');
+ await waitFor(`document.querySelector('${csDriver}').textContent.includes('Макс. производительность')`,'NVIDIA profile available after recheck');
  await evaluate(`document.querySelector('${csDriver} .driver-toggle').click();document.querySelector('.game-settings summary').click()`);
  await click('Графика');
  assert.deepEqual(await evaluate('window.__lastTool'),['graphics',null,'11']);

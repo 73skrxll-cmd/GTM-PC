@@ -42,7 +42,8 @@ type Props=Common&{game:Game;name:string;opened:boolean;onToggle:()=>void;
  onBusy:(busy:boolean)=>void;onChange:(managed:boolean)=>void};
 export function GameDriver({system,game,name,version,locked,opened,onToggle,onBusy,onChange}:Props){
  const [data,setData]=useState<DriverProfile|null>(null);
- const [busy,setBusy]=useState(false),[error,setError]=useState(''),[note,setNote]=useState('');
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ const [note,setNote]=useState<{panel:'nvidia'|'amd';text:string}|null>(null);
  const request=useRef(0);
  const adapters=graphicsAdapters(system);
  const nvidia=adapters.nvidia||!!game.driverManaged;
@@ -51,7 +52,7 @@ export function GameDriver({system,game,name,version,locked,opened,onToggle,onBu
  async function change(action:DriverAction){
    const token=++request.current,write=action!=='inspect';
    if(write)onBusy(true);
-   setBusy(true);setError('');setNote('');
+   setBusy(true);setError('');setNote(null);
    try{
     const result=await window.lagophone!.gameDriver(action,game.id,version);
     if(request.current!==token||'cancelled' in result)return;
@@ -65,17 +66,19 @@ export function GameDriver({system,game,name,version,locked,opened,onToggle,onBu
    }
  }
  useEffect(()=>{
-   setData(null);setError('');setBusy(false);setNote('');
+   setData(null);setError('');setBusy(false);setNote(null);
    if(opened&&nvidia)void change('inspect');
    return ()=>{++request.current};
  },[opened,game.id,game.gamePath,version,nvidia]);
- async function open(action:'amd'|'copy'){
-   setNote('');
-   try{await window.lagophone!.gameTool(action,game.id,version);if(action==='copy')setNote('Путь скопирован.')}
-   catch(e){setNote(explain(e));playCue('error')}
+ async function open(action:'amd'|'copy',panel:'nvidia'|'amd'){
+   setNote(null);
+   try{await window.lagophone!.gameTool(action,game.id,version);if(action==='copy')setNote({panel,text:'Путь скопирован.'})}
+   catch(e){setNote({panel,text:explain(e)});playCue('error')}
  }
  if(!nvidia&&!amd)return null;
  const controls=locked||busy;
+ const manual=data?.state==='conflict'||data?.state==='external';
+ const copyPath=(panel:'nvidia'|'amd')=><button className="button secondary" disabled={controls} onClick={()=>void open('copy',panel)}><Copy size={14}/>Скопировать путь</button>;
  return <div className="game-driver">
   <button className="driver-toggle" aria-expanded={opened} disabled={locked} onClick={onToggle} aria-label={'Настройки драйвера · '+name}>
     <SlidersHorizontal size={14}/> {nvidia&&amd?'Настройки драйверов':nvidia?'Профиль NVIDIA':'Профиль AMD'}
@@ -83,24 +86,31 @@ export function GameDriver({system,game,name,version,locked,opened,onToggle,onBu
   </button>
   {opened&&<div className="driver-options">
    {nvidia&&<div>
-    <h4>Питание NVIDIA</h4>
+    <h4>Питание NVIDIA{data?.profileName&&<> · <bdi>{data.profileName}</bdi></>}</h4>
     {busy?<p role="status"><LoaderCircle className="spin" size={14}/> Проверяем профиль…</p>:
      error?<p role="alert">{error}</p>:<p role="status">{data?.message}</p>}
+    {data?.applications&&data.applications.length>1&&<details className="driver-scope">
+     <summary>Режим общий для всех EXE профиля ({data.applications.length})<ChevronDown size={14}/></summary>
+     <ul>{data.applications.map((exe,index)=><li key={index}><bdi>{exe}</bdi></li>)}</ul>
+    </details>}
+    {manual&&<p>Панель управления NVIDIA → Управление параметрами 3D → Программные настройки</p>}
     <div className="driver-actions">
+     {manual&&available&&copyPath('nvidia')}
      {data?.state==='available'&&available&&<button className="button secondary" disabled={controls} onClick={()=>void change('apply')}><Zap size={14}/>Макс. производительность</button>}
      {data?.managed&&data.state!=='unsupported'&&<button className="button secondary" disabled={controls} onClick={()=>void change('restore')}><Undo2 size={14}/>Вернуть настройки NVIDIA</button>}
      {data?.managed&&data.state==='unsupported'&&<button className="button secondary" disabled={controls} onClick={()=>void change('forget')}>Удалить запись без отката</button>}
      {(error||data?.state!=='available')&&!busy&&<button className="driver-recheck" disabled={controls} onClick={()=>void change('inspect')}>Проверить ещё раз</button>}
     </div>
+    {note?.panel==='nvidia'&&<p role="status">{note.text}</p>}
    </div>}
    {amd&&<div>
     <h4>AMD Software · Adrenalin</h4>
     <p>Выберите «Игры» и добавьте EXE этой игры. В её профиле проверьте, не ограничивает ли Radeon Chill частоту кадров. Сравните результат при одинаковых настройках графики.</p>
     <div className="driver-actions">
-     <button className="button secondary" disabled={controls} onClick={()=>void open('copy')}><Copy size={14}/>Скопировать путь</button>
-     <button className="button secondary" disabled={controls} onClick={()=>void open('amd')}>AMD Software<ArrowUpRight size={14}/></button>
+     {copyPath('amd')}
+     <button className="button secondary" disabled={controls} onClick={()=>void open('amd','amd')}>AMD Software<ArrowUpRight size={14}/></button>
     </div>
-    {note&&<p role="status">{note}</p>}
+    {note?.panel==='amd'&&<p role="status">{note.text}</p>}
    </div>}
   </div>}
  </div>;

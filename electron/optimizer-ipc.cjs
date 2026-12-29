@@ -1,7 +1,7 @@
 const {acceptsGame,selectGame}=require('./game-selection.cjs');
 const { windowsPowerShellEnvironment, windowsPowerShellExecutable,workerArgs,elevatedWorker} = require('./windows-powershell.cjs');
 const {app,ipcMain,dialog,shell,clipboard}=require('electron');
-const {createGameTools}=require('./game-tools.cjs');
+const {createGameTools,driverNotice}=require('./game-tools.cjs');
 const powerPlans=require('../shared/power-plans.json');
 const {execFile}=require('node:child_process');
 const fs=require('node:fs/promises');
@@ -118,16 +118,19 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
       }
       const payload=selected?{scope:'game',game:id,gamePath:selected.gamePath}:{scope:'game'};
       const affected=selected?[selected]:state.pendingGame?[]:(state.savedGames||[]);
-      const drivers=[];
-      for(const row of affected)if(await nvidia.managed(row))drivers.push(row);
+      const drivers=[],notices=[];
+      for(const row of affected)if(await nvidia.managed(row)){
+        drivers.push(row);
+        notices.push(driverNotice(await nvidia.recovery(row)));
+      }
       const detail=selected
-        ?selected.gamePath+'\nВернутся только настройки этой игры. Файлы игры останутся на диске. Общий приоритет для других копий сохранится.'
+        ?selected.gamePath+'\nВернутся настройки Windows для этой игры. Файлы игры останутся на диске. Общий приоритет для других копий сохранится.'
         :state.pendingGame?'Будут отменены изменения последней незавершённой операции. Остальные профили сохранятся.'
         :'В старой резервной копии нет границы последней операции. Восстановятся игровые настройки всех игр. Системные твики не изменятся.';
       setPhase('confirmation');
       const answer=await dialogs.showMessageBox(getWindow(),{
         type:'question',message:recover?'Завершить восстановление библиотеки?':'Убрать игру из библиотеки?',
-        detail:detail+(drivers.length?'\nСначала восстановится режим питания NVIDIA. Если затем отменить запрос Windows, игра останется в библиотеке с исходным режимом NVIDIA.':''),buttons:['Отмена',recover?'Восстановить':'Убрать игру'],defaultId:0,cancelId:0
+        detail:detail+(drivers.length?'\nСначала GTM PC отменит своё изменение питания NVIDIA. Если затем отменить запрос Windows, игра останется в библиотеке.\n'+notices.join(''):''),buttons:['Отмена',recover?'Восстановить':'Убрать игру'],defaultId:0,cancelId:0
       });
       if(answer.response!==1)return {ok:true,cancelled:true,report:[]};
       setPhase('windows');

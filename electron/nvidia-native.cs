@@ -3,6 +3,8 @@
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 
 public static class GtmNvidia
 {
@@ -71,6 +73,7 @@ public static class GtmNvidia
     delegate int CreateSession(out IntPtr session);
     delegate int SessionOp(IntPtr session);
     delegate int Find(IntPtr session, [MarshalAs(UnmanagedType.LPWStr)] string path, out IntPtr profile, ref Application app);
+    delegate int EnumApps(IntPtr session, IntPtr profile, uint start, ref uint count, ref Application app);
     delegate int ReadProfile(IntPtr session, IntPtr profile, ref Profile info);
     delegate int SpecialProfile(IntPtr session, out IntPtr profile);
     delegate int MakeProfile(IntPtr session, ref Profile info, out IntPtr profile);
@@ -92,8 +95,47 @@ public static class GtmNvidia
     {
         public string State;
         public string Name;
+        public string Reason;
+        public string[] Applications;
+        public string Scope;
         public int Code;
         public bool Saving;
+    }
+
+    static string Normalize(string name)
+    {
+        return (name ?? "").Replace('/', '\\').ToUpperInvariant();
+    }
+
+    // DRS can store just the filename or a relative suffix, e.g. bin\win64\cs2.exe.
+    // Never use a basename to retry a failed lookup of the full library path.
+    static bool Matches(string path, string name)
+    {
+        string target = Normalize(path), exe = Normalize(name);
+        if (target == exe) return true;
+        if (exe.Contains(":") || exe.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+        return target.EndsWith('\\' + exe.TrimStart('\\'), StringComparison.Ordinal);
+    }
+
+    // Include the complete binding, not just the visible basename. The identity
+    // survives a driver reordering its applications but not replacing one.
+    static string Identity(Application app)
+    {
+        return Normalize(app.Name) + "\0" + Normalize(app.Launcher) + "\0" + Normalize(app.Files);
+    }
+
+    static string Fingerprint(string[] bindings)
+    {
+        Array.Sort(bindings, StringComparer.Ordinal);
+        using (SHA256 hash = SHA256.Create())
+            return BitConverter.ToString(hash.ComputeHash(Encoding.Unicode.GetBytes(String.Join("\0", bindings)))).Replace("-", "");
+    }
+
+    static bool SameScope(Result row, string expected)
+    {
+        // Old journals and new GTM-created profiles can only own one EXE.
+        return row.Applications != null && (String.IsNullOrEmpty(expected)
+            ? row.Applications.Length == 1 : row.Scope == expected);
     }
 
     sealed class Driver : IDisposable
@@ -155,8 +197,47 @@ public static class GtmNvidia
                 throw new Failure(-1001);
         }
 
+        Result Conflict(string reason)
+        {
+            return new Result { State = "conflict", Reason = reason, Name = info.Name };
+        }
+
+        Result ReadApplications(string path, Application match)
+        {
+            if (String.IsNullOrWhiteSpace(info.Name) || info.Apps == 0) return Conflict("incomplete");
+            if (info.Apps > 64) return Conflict("large");
+            if (match.Flags != 0 || !String.IsNullOrEmpty(match.CommandLine)) return Conflict("special");
+            if (!Matches(path, match.Name)) return Conflict("path");
+
+            string[] names = new string[info.Apps], bindings = new string[info.Apps];
+            EnumApps enumerate = info.Apps == 1 ? null : Api<EnumApps>(0x7fa2173a);
+            bool matched = false;
+            for (uint i = 0; i < info.Apps; i++)
+            {
+                Application member = match;
+                if (enumerate != null)
+                {
+                    // A single item per call also works on older drivers with V3 stride.
+                    uint count = 1;
+                    member = new Application { Version = appVersion };
+                    if (enumerate(session, profile, i, ref count, ref member) != 0 || count != 1)
+                        return Conflict("incomplete");
+                }
+                if (member.Flags != 0 || !String.IsNullOrEmpty(member.CommandLine)) return Conflict("special");
+                if (String.IsNullOrEmpty(member.Name) || !member.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                    return Conflict("incomplete");
+                string file = member.Name.Replace('/', '\\');
+                names[i] = file.Substring(file.LastIndexOf('\\') + 1);
+                bindings[i] = Identity(member);
+                if (Matches(path, member.Name)) matched = true;
+            }
+            if (!matched) return Conflict("path");
+            return new Result { State = "available", Name = info.Name, Applications = names, Scope = Fingerprint(bindings) };
+        }
+
         Result Read(string path)
         {
+            info = new Profile { Version = 0x10000 | 4116 };
             Application app = new Application { Version = appVersion };
             Find find = Api<Find>(0xeee566b2);
             int found = find(session, path, out profile, ref app);
@@ -169,33 +250,35 @@ public static class GtmNvidia
                 app = new Application { Version = appVersion };
                 found = find(session, path, out profile, ref app);
             }
-            if (found == Ambiguous) return new Result { State = "conflict" };
+            if (found == Ambiguous) return Conflict("ambiguous");
             bool missing = found == AppNotFound;
+            Result result = new Result { State = "missing" };
             if (!missing)
             {
                 Check(found);
+                if (profile == global || profile == basis) return Conflict("global");
                 RequireLocal();
-                info = new Profile { Version = 0x10000 | 4116 };
                 Check(Api<ReadProfile>(0x61cd6fd6)(session, profile, ref info));
-                if (info.Apps != 1 || String.IsNullOrEmpty(info.Name) || app.Flags != 0 ||
-                    !(String.Equals(app.Name, path, StringComparison.OrdinalIgnoreCase) ||
-                      String.Equals(app.Name, Path.GetFileName(path), StringComparison.OrdinalIgnoreCase)))
-                    return new Result { State = "conflict" };
+                result = ReadApplications(path, app);
+                if (result.State == "conflict") return result;
             }
             Setting setting = new Setting { Version = 0x10000 | 12320 };
             int status = Api<ReadValue>(0x73bf8338)(session, missing ? global : profile, Power, ref setting);
-            Result result = new Result { State = missing ? "missing" : "available", Name = missing ? null : info.Name };
             if (status == SettingNotFound) return result;
             Check(status);
             if (setting.Id != Power || setting.Type != 0 || setting.Location > 3) throw new Failure(-1001);
-            // Do not change any existing explicit local value, including NVIDIA presets.
-            if (!missing && setting.Location == 0)
-                result.State = setting.Predefined == 0 && setting.Value == PreferMax ? "max" : "external";
-            else if (setting.Value == PreferMax) result.State = "external";
+            // DeleteProfileSetting restores NVIDIA's preset. Never replace a manual override.
+            if (!missing && setting.Location == 0 && setting.Predefined == 0)
+                result.State = setting.Value == PreferMax ? "max" : "external";
+            else if (setting.Value == PreferMax)
+            {
+                result.State = "external";
+                result.Reason = "alreadyMax";
+            }
             return result;
         }
 
-        internal Result Run(string mode, string path, string name, bool created, ref bool saving)
+        internal Result Run(string mode, string path, string name, bool created, string scope, ref bool saving)
         {
             Result before = Read(path);
             if (mode == "inspect") return before;
@@ -213,19 +296,21 @@ public static class GtmNvidia
                     Check(Api<MakeApp>(0x4347a9de)(session, profile, ref app));
                     before = Read(path);
                 }
-                if (before.State != "available" || before.Name != name) throw new Failure(-1001);
+                if (before.State != "available" || before.Name != name || !SameScope(before, scope))
+                    throw new Failure(-1001);
                 Setting setting = new Setting {Version = 0x10000 | 12320, Id = Power, Value = PreferMax};
                 Check(Api<ChangeValue>(0x577dd202)(session, profile, ref setting));
             }
             else
             {
                 if (mode != "restore") throw new Failure(-1001);
-                if (before.State != "max" || before.Name != name)
+                if (before.State == "conflict" && before.Reason == "incomplete") throw new Failure(-1002);
+                if (before.State != "max" || before.Name != name || !SameScope(before, scope))
                     return new Result { State = "changed" };
                 // Remove only a pristine, newly created single-setting profile. Any other
                 // driver setting is retained, even if it appeared after the original save.
                 if (created && name.StartsWith("GTM PC ", StringComparison.Ordinal) &&
-                    info.Predefined == 0 && info.Settings == 1)
+                    info.Predefined == 0 && info.Apps == 1 && info.Settings == 1)
                     Check(Api<RemoveProfile>(0x17093206)(session, profile));
                 else
                     Check(Api<RemoveValue>(0xe4a26362)(session, profile, Power));
@@ -234,14 +319,16 @@ public static class GtmNvidia
             Check(Api<SessionOp>(0xfcbc7e14)(session));
             Reload();
             Result after = Read(path);
-            if (apply ? (after.Name != name || after.State != "max")
-                      : !(after.State == "missing" || (after.Name == name && after.State == "available")))
+            bool same = after.Name == name && SameScope(after, scope);
+            if (apply ? !(same && after.State == "max")
+                      : !((created && after.State == "missing") ||
+                        (same && (after.State == "available" || after.Reason == "alreadyMax"))))
                 throw new Failure(-1002);
             return after;
         }
     }
 
-    public static Result Execute(string mode, string path, string name, bool created)
+    public static Result Execute(string mode, string path, string name, bool created, string scope)
     {
         bool saving = false;
         try
@@ -252,7 +339,7 @@ public static class GtmNvidia
             using (Driver driver = new Driver())
             {
                 driver.Open();
-                return driver.Run(mode, path, name, created, ref saving);
+                return driver.Run(mode, path, name, created, scope, ref saving);
             }
         }
         catch (Failure e) { return new Result { State = "error", Code = e.Code, Saving = saving }; }

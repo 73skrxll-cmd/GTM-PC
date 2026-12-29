@@ -1,4 +1,4 @@
-export type DriverProfile={state:'available'|'active'|'external'|'conflict'|'unsupported'|'pending';message:string;managed:boolean};
+export type DriverProfile={state:'available'|'active'|'external'|'conflict'|'unsupported'|'pending';message:string;managed:boolean;profileName?:string;applications?:string[]};
 export type FpsDay={date:string;average:number|null;durationMs:number;sessions:number};
 export type FpsGame={history?:import('../shared/fps-comparison.mjs').FpsSample[];id:string;gameId:string;name:string;startedAt:string;lastAt:string;endedAt:string|null;alive:boolean;partial:boolean;partialEnd:boolean;durationMs:number;recordedMs:number;average:number|null;low1:number|null;low01:number|null;rejected?:number;frames:number;week:FpsDay[]};
 export type FpsState={enabled:boolean;supported:boolean;phase:string;message:string;version:string;games:FpsGame[];runningGames:{id:string;name:string;pid:number}[]};

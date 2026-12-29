@@ -17,10 +17,21 @@ function fixture(version='10'){
     hw:{version,build:version==='11'?'22621':'19045',gpuVendors:['VEN_10DE','VEN_1002']},
     managed:false,response:1,exists:true
   };
-  const driver={managed:async row=>{assert.equal(row,game);return data.managed}};
+  const driver={
+    managed:async row=>{assert.equal(row,game);return data.managed},
+    prepare:async(row,signal)=>{
+      assert.equal(row,game);
+      assert.equal(signal,readSignal);
+      assert.equal(session.current()?.phase,'checking');
+      if(data.blocked)throw Error('Профиль недоступен');
+      return data.prepared||{};
+    },
+    recovery:async()=>data.prepared||{}
+  };
   for(const action of ['inspect','apply','restore','forget']){
     driver[action]=async (row,signal)=>{
       calls.push({action,row});
+      if(action==='apply'&&data.prepared)assert.equal(signal,data.prepared);
       if(action==='inspect')assert.equal(signal,readSignal);
       else assert.equal(session.current()?.phase,'windows');
       if(data.failure)throw data.failure;
@@ -46,6 +57,28 @@ function fixture(version='10'){
 }
 
 for(const version of ['10','11']){
+  test('Windows '+version+' confirms the full driver scope for both apply and restore',async()=>{
+    const f=fixture(version);
+    f.data.prepared={profileName:'Counter-Strike 2',applications:['cs2.exe','csgos2.exe']};
+    f.data.blocked=true;
+    await assert.rejects(f.profile('apply',game.id,version),/недоступен/);
+    assert.equal(f.prompts.length,0);
+    f.data.blocked=false;
+    f.data.response=0;
+    assert.deepEqual(await f.profile('apply',game.id,version),{cancelled:true});
+    assert.equal(f.calls.length,0);
+    f.data.response=1;
+    await f.profile('apply',game.id,version);
+    f.data.managed=true;
+    await f.profile('restore',game.id,version);
+    assert.equal(f.prompts[1].buttons[1],'Включить для всего профиля');
+    for(const prompt of f.prompts){
+      assert.match(prompt.detail,/Counter-Strike 2/);
+      assert.match(prompt.detail,/все файлы профиля \(2\)\ncs2\.exe\ncsgos2\.exe/);
+      assert.equal(prompt.defaultId,0);
+    }
+  });
+
   test('Windows '+version+' uses only the saved EXE and confirms each NVIDIA change',async()=>{
     const f=fixture(version);
     await f.profile('inspect',game.id,version);

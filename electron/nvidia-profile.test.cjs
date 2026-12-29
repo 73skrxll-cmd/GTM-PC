@@ -7,8 +7,12 @@ const {execFileSync} = require('node:child_process');
 const {createNvidia, nativeSource} = require('./nvidia-profile.cjs');
 const game = {id:'cs2',gamePath:"D:\\Игры\\Player's (test)\\cs2.exe"};
 const other = {id:'custom-'+'0'.repeat(32),gamePath:'D:\\other\\cs2.exe'};
-const available = {State:'available',Name:'Counter-Strike 2'};
+const available = {State:'available',Name:'Counter-Strike 2',Scope:'A'.repeat(64),Applications:['cs2.exe']};
 const max = {...available,State:'max'};
+
+async function apply(service, target=game) {
+  return service.apply(target,await service.prepare(target));
+}
 
 async function fixture(t, rows) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gtm-nvidia-'));
@@ -27,7 +31,7 @@ async function fixture(t, rows) {
 
 test('existing profile can be restored across restarts without changing other copies', async t => {
   const {service, calls, restart} = await fixture(t,[available, max, max, available]);
-  assert.equal((await service.apply(game)).state,'active');
+  assert.equal((await apply(service)).state,'active');
   assert.equal(await service.managed(other),false);
   assert.equal(await service.managed(game),true);
   assert.equal((await restart().inspect(game)).state,'active');
@@ -46,7 +50,7 @@ test('record saved before write, new profile name reused on interrupted session'
       throw Error('worker exited');
     }, {State:'missing'}, {State:'changed'}
   ]);
-  await assert.rejects(service.apply(game), /worker exited/);
+  await assert.rejects(apply(service), /worker exited/);
   assert.equal((await restart().inspect(game)).state,'pending');
   await restart().restore(game);
   assert.equal(calls[3].created,true);
@@ -54,20 +58,20 @@ test('record saved before write, new profile name reused on interrupted session'
   assert.equal(await service.managed(game),false);
 });
 
-test('shared profiles, external overrides and invalid EXE cannot be changed', async t => {
+test('ambiguous profiles, external overrides and invalid EXE cannot be changed', async t => {
   const {service,calls} = await fixture(t,[max,{State:'external'},{State:'conflict'}]);
-  for(let i=0;i<3;i++)await assert.rejects(service.apply(game), /NVIDIA|драйвер/);
-  await assert.rejects(service.apply({...game,gamePath:'C:\\..\\game.exe'}), /EXE/);
-  await assert.rejects(service.apply({...game,id:'bad'}), /EXE/);
+  for(let i=0;i<3;i++)await assert.rejects(apply(service), /NVIDIA|драйвер/);
+  await assert.rejects(apply(service,{...game,gamePath:'C:\\..\\game.exe'}), /EXE/);
+  await assert.rejects(apply(service,{...game,id:'bad'}), /EXE/);
   assert.equal(await service.managed(game),false);
   assert.deepEqual(calls.map(c=>c.mode),['inspect','inspect','inspect']);
 });
 
 test('failed save attempts rollback, pre-save failure leaves no journal', async t => {
   const {service,calls} = await fixture(t,[available,{State:'error',Saving:true},available,available,{State:'error',Saving:false}]);
-  await assert.rejects(service.apply(game), /подтвердить/);
+  await assert.rejects(apply(service), /подтвердить/);
   assert.equal(await service.managed(game),false);
-  await assert.rejects(service.apply(game), /не принял/);
+  await assert.rejects(apply(service), /не принял/);
   assert.equal(await service.managed(game),false);
   assert.deepEqual(calls.map(c=>c.mode),['inspect','apply','restore','inspect','apply']);
 });
@@ -75,7 +79,7 @@ test('failed save attempts rollback, pre-save failure leaves no journal', async 
 test('only an unavailable driver allows explicitly detaching a recovery record', async t => {
   const offline={State:'error',Code:-6};
   const {service}=await fixture(t,[available,max,offline,offline,max,offline]);
-  await service.apply(game);
+  await apply(service);
   assert.deepEqual((await service.inspect(game)).managed,true);
   await assert.rejects(service.restore(game), /недоступен/);
   await assert.rejects(service.forget(game), /недоступном/);
@@ -89,7 +93,7 @@ test('abort propagates and damaged recovery metadata cannot trigger a write', as
   const ctrl = new AbortController();
   ctrl.abort();
   await assert.rejects(service.inspect(game, ctrl.signal),{name:'AbortError'});
-  await service.apply(game);
+  await apply(service);
   const dir=path.join(root,'nvidia-profiles');
   await fs.writeFile(path.join(dir,(await fs.readdir(dir))[0]),'{"created":true}');
   await assert.rejects(service.restore(game), /повреждена/);
@@ -110,7 +114,7 @@ test('obsolete driver cannot persist a setting with unsupported profile ABI',asy
   const unsupported={State:'error',Code:-9};
   const {service,calls}=await fixture(t,[unsupported,unsupported]);
   assert.equal((await service.inspect(game)).state,'unsupported');
-  await assert.rejects(service.apply(game), /драйвер/i);
+  await assert.rejects(apply(service), /драйвер/i);
   assert.deepEqual(calls.map(c=>c.mode),['inspect','inspect']);
   assert.equal(await service.managed(game),false);
 });
@@ -127,4 +131,77 @@ test('Windows read-only worker handles a system without NVIDIA hardware',{skip:p
   const status=await createNvidia(root).inspect({...game,gamePath:"C:\\GTM's test\\gtm-ci-test.exe"});
   assert.ok(['unsupported','available','external','conflict'].includes(status.state));
   assert.equal(status.managed,false);
+});
+
+test('multi-EXE membership survives restart and is pinned on both apply and rollback',async t=>{
+  const shared={...available,Applications:['cs2.exe','csgos2.exe'],Scope:'B'.repeat(64)};
+  const enabled={...shared,State:'max'};
+  const {service,calls,restart}=await fixture(t,[shared,shared,enabled,enabled,shared]);
+  const view=await service.inspect(game);
+  assert.equal(view.state,'available');
+  assert.equal(view.profileName,shared.Name);
+  assert.deepEqual(view.applications,shared.Applications);
+  assert.equal(view.scope,undefined);
+  const plan=await service.prepare(game);
+  assert.deepEqual(plan.applications,shared.Applications);
+  assert.equal((await service.apply(game,plan)).state,'active');
+  assert.equal((await restart().inspect(game)).state,'active');
+  assert.deepEqual((await restart().recovery(game)).applications,shared.Applications);
+  assert.equal((await restart().restore(game)).state,'available');
+  assert.equal(await service.managed(game),false);
+  assert.deepEqual(calls.map(c=>c.mode),['inspect','inspect','apply','inspect','restore']);
+  for(const request of [calls[2],calls[4]]) assert.equal(request.scope,shared.Scope);
+});
+
+test('scope mismatch before save leaves no ownership or rollback of another application',async t=>{
+  const {service,calls}=await fixture(t,[available,{State:'error',Code:-1001,Saving:false}]);
+  const plan=await service.prepare(game);
+  await assert.rejects(service.apply(other,plan),/изменился/);
+  await assert.rejects(service.apply(game),/изменился/);
+  await assert.rejects(service.apply(game,plan),/после проверки/);
+  assert.equal(await service.managed(game),false);
+  assert.deepEqual(calls.map(c=>c.mode),['inspect','apply']);
+});
+
+test('changed membership with the same count is not considered owned',async t=>{
+  const previous={...available,Applications:['cs2.exe','other.exe']};
+  const replaced={...max,Applications:['cs2.exe','changed.exe'],Scope:'B'.repeat(64)};
+  const {service,calls}=await fixture(t,[previous,{...previous,State:'max'},replaced,{State:'changed'}]);
+  await apply(service);
+  assert.equal((await service.inspect(game)).state,'pending');
+  assert.equal((await service.restore(game)).state,'external');
+  assert.equal(calls.at(-1).scope,previous.Scope);
+  assert.equal(await service.managed(game),false);
+});
+
+test('v1 journal retains single-EXE recovery and cannot authorize a shared profile',async t=>{
+  const {root,service,restart,calls}=await fixture(t,[available,max,max,{...max,Applications:['cs2.exe','other.exe']},{State:'changed'}]);
+  await apply(service);
+  const dir=path.join(root,'nvidia-profiles'), file=path.join(dir,(await fs.readdir(dir))[0]);
+  const {key,name,created}=JSON.parse(await fs.readFile(file,'utf8'));
+  await fs.writeFile(file,JSON.stringify({version:1,key,name,created}));
+  assert.equal((await restart().inspect(game)).state,'active');
+  assert.equal((await restart().inspect(game)).state,'pending');
+  assert.equal((await restart().restore(game)).state,'external');
+  assert.equal(calls.at(-1).scope,'');
+});
+
+test('blocked profiles have distinct reasons and an inherited maximum is explained',async t=>{
+  const causes=['ambiguous','global','path','incomplete','special','large'];
+  const {service}=await fixture(t,[...causes.map(Reason=>({State:'conflict',Reason})),{State:'external',Reason:'alreadyMax'}]);
+  const messages=new Set();
+  for(const cause of causes){
+    const row=await service.inspect(game);
+    assert.equal(row.state,'conflict',cause);
+    messages.add(row.message);
+  }
+  assert.equal(messages.size,causes.length);
+  assert.match((await service.inspect(game)).message,/уже выбрана/);
+});
+
+test('missing or unsafe membership is never approved',async t=>{
+  const {service}=await fixture(t,[{...available,Scope:null}, {...available,Applications:[]},
+    {...available,Applications:['cs2.exe','D:\\test.exe']}, {...available,Applications:['cs2.exe','other\n.exe']}]);
+  for(let i=0;i<4;i++)await assert.rejects(service.prepare(game),/проверить/);
+  assert.equal(await service.managed(game),false);
 });

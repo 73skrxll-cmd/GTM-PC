@@ -11,6 +11,13 @@ function currentGame(state,id,version){
   return rows[0];
 }
 
+function driverNotice(profile){
+  if(!profile?.profileName)return '';
+  const apps=profile.applications;
+  return 'Профиль NVIDIA «'+profile.profileName+'».\n'+(apps?.length>1?
+    'Настройка действует на все файлы профиля ('+apps.length+')\n'+apps.join('\n')+'\n\n':'');
+}
+
 // Only the protected game journal supplies paths. The renderer cannot choose a
 // profile name, a driver setting, a command line or an executable to launch.
 function createGameTools({driver,session,gameState,system,confirm,activities,readSignal,exists,clipboard,shell,programFiles}){
@@ -36,15 +43,16 @@ function createGameTools({driver,session,gameState,system,confirm,activities,rea
         if(!await exists(game.gamePath))throw Error('Файл игры недоступен.');
         if(!graphicsAdapters(await system()).nvidia)throw Error('Видеокарта NVIDIA не обнаружена.');
       }else if(!await driver.managed(game))throw Error('У GTM PC нет сохранённых изменений для этой игры.');
+      const prepared=apply?await driver.prepare(game,readSignal):await driver.recovery(game);
       phase('confirmation');
       const answer=await confirm({
         type:apply||forget?'warning':'question',
         message:apply?'Включить максимальную производительность NVIDIA?':forget?'Удалить запись без восстановления?':'Вернуть исходный режим питания NVIDIA?',
-        detail:game.gamePath+'\n'+(apply?
+        detail:game.gamePath+'\n'+driverNotice(prepared)+(apply?
           'Драйвер может применить настройку ко всем пользователям и копиям игры с тем же именем EXE. Возможны больший нагрев и расход энергии. Глобальный профиль останется прежним.':
           forget?'Только для недоступного драйвера. Если настройка сохранится после его переустановки, вернуть её придётся вручную.':
           'GTM PC отменит своё изменение в профиле драйвера. Ручные изменения сохранятся.'),
-        buttons:['Отмена',apply?'Включить':forget?'Удалить запись':'Восстановить'],defaultId:0,cancelId:0
+        buttons:['Отмена',apply?(prepared.applications?.length>1?'Включить для всего профиля':'Включить'):forget?'Удалить запись':'Восстановить'],defaultId:0,cancelId:0
       });
       if(answer.response!==1)return {cancelled:true};
       phase('windows');
@@ -57,7 +65,7 @@ function createGameTools({driver,session,gameState,system,confirm,activities,rea
       }
       const event={target:{page:'gaming',game:id},kind:apply?'apply':'restore'};
       try{
-        const result=await driver[action](latest);
+        const result=apply?await driver.apply(latest,prepared):await driver[action](latest);
         await activities.add([{...event,title:'Профиль NVIDIA · '+path.win32.basename(latest.gamePath),
           status:forget||result.state==='external'?'warning':'success',detail:result.message}]);
         return result;
@@ -88,4 +96,4 @@ function createGameTools({driver,session,gameState,system,confirm,activities,rea
   return {profile,open};
 }
 
-module.exports={createGameTools,currentGame};
+module.exports={createGameTools,currentGame,driverNotice};
