@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Check,CheckCircle2,Info,LoaderCircle,RotateCw,X} from 'lucide-react';
 import type {RestartRequest,RestartState} from './bridge';
 import catalog from '../shared/optimization.json';
-export function RestartFlow({native,revision,request,onVersion}:{native:boolean;revision:number;request:RestartRequest|null;onVersion:(version:'10'|'11')=>void}){
+export function RestartFlow({native,revision,onVersion}:{native:boolean;revision:number;onVersion:(version:'10'|'11')=>void}){
  const [offer,setOffer]=useState<RestartRequest|null>(null),[celebration,setCelebration]=useState<RestartState['celebration']>(),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const reading=useRef<Promise<void>|null>(null),modal=useRef<HTMLDivElement>(null);
  async function refresh(){
@@ -12,13 +12,12 @@ export function RestartFlow({native,revision,request,onVersion}:{native:boolean;
    setError('');
    if(state.celebration){setCelebration(state.celebration);setOffer(null);onVersion(state.celebration.version)}
    else if(state.pending&&state.offer)setOffer({required:true,scheduled:!!state.scheduled,warning:state.warning||''});
-   else if(!state.pending&&!request)setOffer(null);
+   else setOffer(null);
    if(state.warning&&!state.pending)setError(state.warning);
   }).catch(()=>setError('Не удалось проверить итог перезагрузки.')).finally(()=>{reading.current=null});
   reading.current=task;return task;
  }
  useEffect(()=>{void refresh()},[native,revision]);
- useEffect(()=>{setOffer(request)},[request]);
  useEffect(()=>{
   if(!offer&&!celebration)return;
   const before=document.activeElement as HTMLElement;modal.current?.querySelector<HTMLButtonElement>('button')?.focus();

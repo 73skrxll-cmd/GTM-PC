@@ -103,11 +103,45 @@ try {
  $script:failName='AutoGameModeEnabled'
  $batch=@($ast.FindAll({param($n) $n -is [Management.Automation.Language.TryStatementAst] -and $n.Body.Extent.Text -match 'foreach\(\$entry in \$entries\)' -and $n.Extent.Text -match 'Undo-ApplyBatch'},$false) | Sort-Object {$_.Extent.Text.Length})[0]
  Assert ($null -ne $batch) 'Production batch control flow must be located'
+ $Mode='apply';$ResultPath=Join-Path $root 'failed.json'
+ $payload=@{ids=@('transparency','game-mode')}
+ Open-TweakProgress
  Invoke-Expression $batch.Extent.Text
+ Close-TweakProgress
+ $events=[IO.File]::ReadAllLines($ResultPath+'.progress') -join ','
+ Assert ($events -ceq 'applying|transparency|0|2,applying|game-mode|1|2,rolling-back|game-mode|0|2,rolling-back|transparency|1|2') 'Failure should report the failed step and reverse-order recovery'
+ Open-TweakProgress
+ Assert (!$script:progressWriter) 'An existing progress file must never be overwritten'
+ $Mode=$null;$ResultPath=$null
  Assert (!$result.ok -and $result.restored) 'Failed batch must report failure and successful automatic rollback'
  Assert (Same-Registry (Get-Registry $path 'EnableTransparency') $on) 'Earlier applied values must be restored after later failure'
  Assert (!(Get-Registry $gamePath 'AutoGameModeEnabled').exists) 'Failed write must preserve originally absent value'
  Assert (!(Test-Path -LiteralPath $statePath)) 'Successful automatic rollback must clear active journal'
+ # Report actual preparation and verification. One tweak is already set, the other has two writes.
+ & {
+  $ResultPath=Join-Path $root 'success.json'
+  foreach($scope in @('game','power')){
+   $Mode='apply';$payload=@{scope=$scope};Open-TweakProgress
+   Assert (!$script:progressWriter) 'Only system tweaks should publish progress'
+  }
+  $payload=@{profile='basic';ids=@('transparency','capture')}
+  $Mode='restore';Open-TweakProgress
+  Assert (!$script:progressWriter) 'Manual restore must not publish apply progress'
+  $prepare=$ast.Find({param($node) $node -is [Management.Automation.Language.ForEachStatementAst] -and $node.Extent.Text.StartsWith('foreach($id in $payload.ids)')},$false)
+  $Mode='apply';$build=22631;$prepared=0;$entries=New-Object Collections.ArrayList
+  Write-Registry $path 'EnableTransparency' $off
+  Open-TweakProgress
+  Invoke-Expression $prepare.Extent.Text
+  Assert ($entries.Count -eq 2) 'Expected two capture writes'
+  $state=New-ApplyState $null $payload $entries;Save-State $state
+  Invoke-Expression $batch.Extent.Text
+  Close-TweakProgress
+  Assert $result.ok 'Publishing progress should not affect apply'
+  $events=[IO.File]::ReadAllLines($ResultPath+'.progress') -join ','
+  Assert ($events -ceq 'preparing|transparency|0|2,preparing|capture|1|2,applying|capture|1|2,verifying||2|2') 'Progress should count each chosen tweak once, including skipped and multi-write tweaks'
+  Assert (Restore-State (Read-State)) 'Progress should not interfere with later restore'
+ }
+ Write-Output 'PASS: system tweak progress, multi-write and skipped actions, failure and rollback'
  # Append a second successful batch without undoing the first.
  $previousState=$null
  Write-Registry $path 'EnableTransparency' $on
@@ -492,4 +526,4 @@ try {
  Assert ($tested.Count -eq @($catalog.steps | Where-Object {$_.source}).Count) 'No library target left untested'
  Write-Output ('PASS: '+$tested.Count+' new library actions, exact round-trip across two Windows build fixtures')
  Write-Output 'PASS: production rollback logic: absent values, interrupted apply, conflict protection, retry journal, tamper rejection, delayed services, power restore, automatic batch rollback, autorun type, owned scheme lifecycle/failure, per-game flag preservation, optional privacy/Explorer build gating and exact rollback, applied profile audits and game verification'
-} finally {Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}
+} finally {Close-TweakProgress;Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}

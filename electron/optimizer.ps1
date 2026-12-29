@@ -15,6 +15,29 @@ if($sid -notmatch '^S-1-(?:5-21|12-1)-\d+-\d+-\d+-\d+$') { throw 'Invalid user S
 $root=Join-Path $env:ProgramData 'LAGOPHONE'
 $statePath=Join-Path $root $(if($payload.scope -eq 'game'){'game-optimization-state.json'}elseif($payload.scope -eq 'power'){'power-optimization-state.json'}else{'optimization-state.json'})
 $script:report=New-Object System.Collections.ArrayList
+$script:progressWriter=$null
+# Open only a fresh sidecar next to the trusted result path. No new path or
+# command is accepted from the UI. A missing reader must never break rollback.
+function Close-TweakProgress {
+  if($script:progressWriter){
+    try{$script:progressWriter.Dispose()}catch{}
+    $script:progressWriter=$null
+  }
+}
+function Open-TweakProgress {
+  if(!$ResultPath -or $Mode -ne 'apply' -or $payload.scope){return}
+  try{
+    $script:progressWriter=[IO.File]::Open($ResultPath+'.progress',[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::Read)
+  }catch{$script:progressWriter=$null}
+}
+function Report-TweakProgress($phase,$stepId,$completed,$total){
+  if(!$script:progressWriter){return}
+  try{
+    $record=[Text.Encoding]::ASCII.GetBytes("$phase|$stepId|$completed|$total`n")
+    $script:progressWriter.Write($record,0,$record.Length)
+    $script:progressWriter.Flush()
+  }catch{Close-TweakProgress}
+}
 function Load-RegistryCatalog($file) {
   $data=Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
   $map=@{}
@@ -324,7 +347,16 @@ function New-ApplyState($previous,$payload,$entries) {
 function Undo-ApplyBatch($entries,$previous,$state) {
   # Keep the full crash-recovery journal until the new batch has been undone.
   $items=@($entries);[array]::Reverse($items);$ok=$true
+  if($script:progressWriter){
+    $rollbackCount=@($items.id | Select-Object -Unique).Count
+    $rolledBack=0;$undoId=$null
+  }
   foreach($entry in $items){
+    if($script:progressWriter -and $entry.id -ne $undoId){
+      $undoId=$entry.id
+      Report-TweakProgress 'rolling-back' $undoId $rolledBack $rollbackCount
+      $rolledBack++
+    }
     try{Restore-Entry $entry;Note $entry.id 'restored' 'Новое изменение отменено; предыдущие настройки сохранены.'}
     catch{$ok=$false;Note $entry.id 'error' $_.Exception.Message}
   }
@@ -553,8 +585,14 @@ try {
       if(!$payload.ids.Count -or @($payload.ids | Where-Object {$_ -notin $allowed}).Count -or @($payload.ids | Select-Object -Unique).Count -ne $payload.ids.Count){throw 'Invalid action list'}
       if($payload.scope -eq 'power' -and ($payload.ids.Count -ne 1 -or $payload.ids[0] -ne 'power')){throw 'Power optimization cannot change system tweaks'}
       if($payload.scope -eq 'game' -and @($payload.ids | Where-Object {$_ -notin @('game-gpu','game-fullscreen','game-priority')}).Count){throw 'Game optimization cannot change system tweaks or power'}
+      Open-TweakProgress
+      $prepared=0
       $entries=New-Object System.Collections.ArrayList
       foreach($id in $payload.ids){
+        if($script:progressWriter){
+          Report-TweakProgress 'preparing' $id $prepared $payload.ids.Count
+          $prepared++
+        }
         if($registry.ContainsKey($id) -or $id -in @('game-gpu','game-fullscreen','game-priority')){
           $specs=$registry[$id]
           if($id -eq 'game-priority'){
@@ -630,13 +668,27 @@ try {
       }
       # Only the game library saves a new card when the requested settings
       # already match. An empty system or power change has nothing to restore.
-      if(!$entries.Count -and $payload.scope -ne 'game'){$result=@{ok=$true;report=@($script:report);noChanges=$true}}
+      if(!$entries.Count -and $payload.scope -ne 'game'){
+        Report-TweakProgress 'verifying' '' $payload.ids.Count $payload.ids.Count
+        $result=@{ok=$true;report=@($script:report);noChanges=$true}
+      }
       else {
         $state=New-ApplyState $previousState $payload $entries
         # Persist all original values before the first write. This journal also survives termination.
         Save-State $state
         try {
+          # A single tweak can contain multiple writes. They are contiguous
+          # in the plan. Count it only after the last write was verified.
+          if($script:progressWriter){
+            $completed=$payload.ids.Count - @($entries.id | Select-Object -Unique).Count
+            $applyingId=$null
+          }
           foreach($entry in $entries){
+            if($script:progressWriter -and $entry.id -ne $applyingId){
+              if($applyingId){$completed++}
+              $applyingId=$entry.id
+              Report-TweakProgress 'applying' $applyingId $completed $payload.ids.Count
+            }
             if($entry.kind -eq 'registry'){
               Write-Registry $entry.path $entry.name $entry.after
               if(!(Same-Registry (Get-Registry $entry.path $entry.name) $entry.after)){throw 'Registry verification failed'}
@@ -676,6 +728,7 @@ try {
             Note $entry.id 'applied' $(if($entry.restart){'Значение записано и проверено. Может понадобиться перезагрузка для применения настроек.'}else{'Применено, проверено. Исходное состояние сохранено.'})
           }
           if($payload.scope -eq 'game'){$state.Remove('pendingGame')}
+          Report-TweakProgress 'verifying' '' $payload.ids.Count $payload.ids.Count
           $state.phase='applied'; Save-State $state
           $result=@{ok=$true;profile=$state.profile;report=@($script:report);noChanges=($entries.Count -eq 0)}
         } catch {
@@ -687,6 +740,6 @@ try {
     }
   }
 } catch { $result=@{ok=$false;error=$_.Exception.Message;report=@($script:report)} }
-finally {if($locked){$mutex.ReleaseMutex()};if($mutex){$mutex.Dispose()}}
+finally {Close-TweakProgress;if($locked){$mutex.ReleaseMutex()};if($mutex){$mutex.Dispose()}}
 $json=$result | ConvertTo-Json -Depth 20 -Compress
 if($ResultPath){[IO.File]::WriteAllText($ResultPath,$json,[Text.UTF8Encoding]::new($false))}else{Write-Output $json}

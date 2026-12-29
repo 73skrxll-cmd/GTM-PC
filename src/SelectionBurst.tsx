@@ -23,7 +23,57 @@ const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 const dark=['#27f7a2','#5bffab','#13d378','#bdffe2'];
 const light=['#089151','#05aa60','#006d46','#009955'];
 
-export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,bright:boolean){
+const red=['#ff4549','#ff6965','#ff2b3c','#ffc8bc'];
+const redDay=['#ad1521','#cb2633','#d4382d','#ba1228'];
+const smooth=(t:number)=>clamp(t)**2*(3-2*clamp(t));
+
+// Dust arrives in loose, curved streams. Each trail follows the same path
+// as its head, accelerating as it disappears behind the Windows mark.
+function makeIncoming(){
+ let seed=581;
+ const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ return Array.from({length:152},(_,index)=>{
+  const angle=index*2.39996323+.3*random();
+  const depth=random();
+  const finish=-515*(1-random())**2+random()*54;
+  return {angle,depth,finish,span:490+random()*550,range:255+random()*420,
+    curve:(.17+random()*.42)*(random()<.33?-1:1),tint:Math.floor(random()*4)};
+ });
+}
+const incoming=makeIncoming();
+
+function gather(c:CanvasRenderingContext2D,elapsed:number,colors:string[],toCSS:number){
+ const strength=smooth((elapsed+1230)/580);
+ if(!strength||elapsed>=60)return;
+ c.save();
+ c.lineCap='round';
+ for(const p of incoming){
+  const u=1+(elapsed-p.finish)/p.span;
+  if(u<=0||u>=1)continue;
+  const opacity=strength*smooth(u/.32)*smooth((1-u)/.12)*(.29+.68*p.depth);
+  const position=(v:number)=>{
+   const a=p.angle+p.curve*(1-v*v);
+   const r=48/Math.max(.4,toCSS)+p.range*(1-.18*v-.82*v**2.95);
+   return [Math.cos(a)*r*1.14,Math.sin(a)*r*.82];
+  };
+  const [x,y]=position(u);
+  const [tx,ty]=position(Math.max(0,u-(6+13*p.depth)/p.span));
+  const color=colors[p.tint];
+  const width=.65+p.depth*1.8;
+  const trail=c.createLinearGradient(tx,ty,x,y);
+  trail.addColorStop(0,color+'00');trail.addColorStop(1,color);
+  c.strokeStyle=trail;c.globalAlpha=opacity;c.lineWidth=width;
+  c.beginPath();c.moveTo(tx,ty);c.lineTo(x,y);c.stroke();
+  const r=3+width*2.3;
+  const glow=c.createRadialGradient(x,y,0,x,y,r);glow.addColorStop(0,color);glow.addColorStop(1,color+'00');
+  c.globalAlpha=opacity*.60;c.fillStyle=glow;c.fillRect(x-r,y-r,2*r,2*r);
+  c.globalAlpha=opacity;c.fillStyle=color;c.fillRect(x-width/2,y-width/2,width,width);
+ }
+ c.restore();
+}
+
+export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,bright:boolean,mismatch=false){
+
  const c=canvas.getContext('2d');
  if(!c)return;
  const w=canvas.width,h=canvas.height;
@@ -35,24 +85,30 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
  const toCSS=scale*(canvas.clientWidth||w)/w;
  c.setTransform(scale,0,0,scale,w/2,h/2);
  c.save();
- const palette=bright?light:dark;
+ const palette=mismatch?(bright?redDay:red):(bright?light:dark);
  const t=clamp(elapsed/burstDuration);
  // Fast initial spray, then let the remaining sparks drift as the glow fades.
  const motion=elapsed*.24+467*(1-Math.exp(-elapsed/614));
- const bloom=(.72+.28*Math.sin(Math.PI*clamp(elapsed/320)))*(1-t*t)**1.45;
+ const gatherLight=smooth((elapsed+1160)/1130);
+ const core=smooth((elapsed+670)/760);
+ const flash=smooth((elapsed+195)/355);
+ const settle=smooth((elapsed-160)/160);
+ const bloom=(.13*gatherLight+.14*core+.73*flash-.28*settle)*(1-t*t)**1.45;
  const halo=(radius:number,yscale:number,alpha:number)=>{
   c.save();
   c.scale(1,yscale);
   const g=c.createRadialGradient(0,0,0,0,0,radius);
-  g.addColorStop(0,bright?'#3eff96':'#24ef89');
-  g.addColorStop(.38,bright?'#10ec85b0':'#00e68188');
-  g.addColorStop(.7,bright?'#0de77d36':'#00b66629');
-  g.addColorStop(1,'#00a95600');
+  g.addColorStop(0,mismatch?'#ff3e42':bright?'#3eff96':'#24ef89');
+  g.addColorStop(.38,mismatch?'#ff1a308c':bright?'#10ec85b0':'#00e68188');
+  g.addColorStop(.7,mismatch?'#d0001c39':bright?'#0de77d36':'#00b66629');
+  g.addColorStop(1,mismatch?'#a9001800':'#00a95600');
   c.globalAlpha=alpha;c.fillStyle=g;c.fillRect(-radius,-radius,2*radius,2*radius);c.restore();
  }
- halo(435+395*(1-Math.exp(-4.2*t)),.77,bloom*(bright?.68:.84));
- halo(205+240*t,.95,bloom*(bright?.42:.51));
- halo(690,.046,.64*(1-clamp(elapsed/420))**2);
+ halo(210+225*smooth((elapsed+930)/1070)+395*(1-Math.exp(-4.2*t)),.77,bloom*(bright?.68:.84));
+ halo(145+60*core+240*t,.95,bloom*(bright?.42:.51));
+ halo(205+485*flash,.046,.64*smooth((elapsed+85)/212)*(1-smooth((elapsed-125)/305)));
+ gather(c,elapsed,palette,toCSS);
+ if(elapsed<0){c.restore();return}
  c.lineCap='round';
  for(const p of particles){
   const u=(motion-p.delay)/p.life;
@@ -62,8 +118,8 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
   const streak=p.streak?48*Math.exp(-4.3*u)+3:1.8;
   const length=streak*p.shine;
   // Keep the entire stroke, including its trailing end, clear of the label.
-  const marginX=Math.abs(x*toCSS)-Math.abs(p.x*length*toCSS)-104;
-  const marginY=Math.abs(y*toCSS-107)-Math.abs(p.y*length*toCSS)-25;
+  const marginX=Math.abs(x*toCSS)-Math.abs(p.x*length*toCSS)-(mismatch?130:104);
+  const marginY=Math.abs(y*toCSS-(mismatch?125:107))-Math.abs(p.y*length*toCSS)-(mismatch?49:25);
   const textSpace=clamp(marginX/32)+clamp(marginY/25);
   const visibility=clamp(textSpace)*clamp(((Math.hypot(x,y)-length)*toCSS-81)/30);
   if(!visibility)continue;
@@ -84,7 +140,7 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
  c.restore();
 }
 
-export function SelectionBurst(){
+export function SelectionBurst({arrived,mismatch,travel}:{arrived:boolean;mismatch:boolean;travel:number}){
  const ref=useRef<HTMLCanvasElement>(null);
  const played=useRef(false);
  useLayoutEffect(()=>{
@@ -100,15 +156,15 @@ export function SelectionBurst(){
   let frame=0;
   const draw=(now:number)=>{
    const elapsed=Math.max(0,now-start);
-   drawSelectionBurst(canvas,elapsed,bright);
-   if(elapsed<burstDuration)frame=requestAnimationFrame(draw);
+   // If the CSS flight stalls, hold the gathering light until the logo arrives.
+   const phase=arrived?elapsed:Math.min(-.01,elapsed-travel);
+   drawSelectionBurst(canvas,phase,bright,mismatch);
+   if(!arrived||elapsed<burstDuration)frame=requestAnimationFrame(draw);
   };
   draw(start);
-  // Use the first painted burst as the trigger, including delayed arrivals.
-  // StrictMode can run this effect twice during development.
-  if(!played.current){played.current=true;playCue('selection')}
+  if(arrived&&!played.current){played.current=true;playCue(mismatch?'mismatch':'selection')}
   window.addEventListener('resize',fit);
   return ()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',fit)};
- },[]);
+ },[arrived,mismatch,travel]);
  return <canvas className="os-confirm-burst" ref={ref} aria-hidden="true"/>;
 }

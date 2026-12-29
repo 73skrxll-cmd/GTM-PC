@@ -54,7 +54,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await send('Page.addScriptToEvaluateOnNewDocument',{source:`
  window.__cues=[];window.__burstStarts=[];HTMLMediaElement.prototype.play=async function(){
   window.__cues.push(this.src);
-  if(this.src.includes('/selection.'))window.__burstStarts.push(document.querySelector('.os-selection-overlay')?.dataset.stage);
+  if(this.src.includes('/selection.')||this.src.includes('/mismatch.'))window.__burstStarts.push(document.querySelector('.os-selection-overlay')?.dataset.stage);
  };
  window.__fps={enabled:true,supported:true,phase:'waiting-game',message:'',version:'2.6.0',games:[],runningGames:[]};window.__fpsToggles=[];window.__game=JSON.parse(sessionStorage.getItem('game-test')||'null')||${JSON.stringify(empty)};window.__paths={cs2:'C:/Games/cs2.exe',dota2:'D:/Dota/dota2.exe',deadlock:'D:/Deadlock/DeadlockClient.exe',fortnite:'C:/Games/FortniteClient.exe'};window.__requests=[];window.__dialogReplies=[];window.__security=${JSON.stringify(securityFixture)};window.__securityCalls=0;window.__recoveryOpened=0;window.__testHardware=${JSON.stringify(hardware)};
  if(!sessionStorage.getItem('theme-migration-checked')){localStorage.setItem('lagophone-theme','purple');sessionStorage.setItem('theme-migration-checked','1')}
@@ -290,37 +290,52 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  };
  const selectWindows=async(index,prefix)=>{
   await waitFor(`!!document.querySelector('.welcome')&&Number(getComputedStyle(document.querySelector('.welcome')).opacity)>.95`,'Visible OS cards');
-  const audioBefore=await evaluate(`({muted:localStorage.getItem('gtm-sounds')==='off',count:window.__cues.length})`);
+  const selected=index===0?'10':'11',mismatch=selected!==hardware.version;
+  const audioBefore=await evaluate(`({muted:localStorage.getItem('gtm-sounds')==='off',count:window.__cues.length,bursts:window.__burstStarts.length})`);
   assert.equal(await evaluate(`!!document.querySelector('.brand-intro')`),false,'The introduction must not replay when switching Windows versions: '+prefix);
   const started=Date.now();
   const initial=await evaluate(`(async()=>{const card=document.querySelectorAll('.os-card')[${index}],logo=card.querySelector('.windows-logo'),source=logo.getBoundingClientRect();card.click();${index===0?"document.querySelectorAll('.os-card')[1].click();":''}await new Promise(requestAnimationFrame);const moving=document.querySelector('.os-choice-mark').getBoundingClientRect();return{source:{x:source.x+source.width/2,y:source.y+source.height/2,width:source.width},moving:{x:moving.x+moving.width/2,y:moving.y+moving.height/2,width:moving.width},center:{x:innerWidth/2,y:innerHeight/2}}})()`);
   const distance=p=>Math.hypot(p.x-initial.center.x,p.y-initial.center.y);
   assert.ok(Math.hypot(initial.moving.x-initial.source.x,initial.moving.y-initial.source.y)<22,'Logo starts in the chosen card: '+JSON.stringify(initial));
   assert.ok(Math.abs(initial.moving.width-initial.source.width)<12,'Logo initially retains the card size');
-  assert.equal(await evaluate(`!!document.querySelector('.os-confirm-burst')`),false,'No particles during travel');
+  assert.ok(await evaluate(`!!document.querySelector('.os-selection-overlay[data-stage=travel] canvas.os-confirm-burst')`),'The gathering canvas is mounted during travel');
+  assert.equal(await evaluate(`document.querySelector('.os-selection-overlay').dataset.mismatch`),String(mismatch),'Colour follows the installed OS');
   assert.equal(await evaluate(`window.__cues.length`),audioBefore.count,'No sound during travel');
   assert.equal(await evaluate(`document.querySelector('.os-selection-overlay').dataset.version`),index===0?'10':'11','Repeated clicks cannot replace the selected system');
   assert.equal(await evaluate(`Number(getComputedStyle(document.querySelector('.os-choice-caption')).opacity)`),0,'Name is hidden during travel');assert.equal(await evaluate(`document.querySelector('.welcome').inert`),true,'Keyboard input cannot change a pending selection');
   await waitFor(`(()=>{const b=document.querySelector('.os-choice-mark').getBoundingClientRect();return Math.hypot(b.x+b.width/2-${initial.center.x},b.y+b.height/2-${initial.center.y})<${distance(initial.moving)-20}})()`,'Visible travel toward centre',30);const moving=await evaluate(`(()=>{const b=document.querySelector('.os-choice-mark').getBoundingClientRect();return{x:b.x+b.width/2,y:b.y+b.height/2}})()`);
   assert.ok(distance(moving)<distance(initial.moving)-20,'The chosen logo actually travels toward the centre');await choiceShot(prefix+'-travel');
-  await waitFor(`!!document.querySelector('.os-confirm-burst')`,'Green particles start on arrival');
-  await waitFor(`(()=>{
-   const c=document.querySelector('.os-confirm-burst');
-   if(!c||!c.width||!c.height)return false;
+  // During travel, isolated bright points far from the centre distinguish the
+  // incoming trails from the soft central glow. Check the burst separately.
+  const painted=travel=>`(()=>{
+   const overlay=document.querySelector('.os-selection-overlay');
+   const c=overlay?.querySelector('canvas.os-confirm-burst');
+   if(!c?.width||!c.height||!(${travel}?overlay.dataset.stage==='travel':['title','hold'].includes(overlay.dataset.stage)))return false;
    const pixels=c.getContext('2d').getImageData(0,0,c.width,c.height).data;
-   let lit=0,around=0;
-   for(let i=0;i<pixels.length;i+=52){
-    if(pixels[i+3]>35&&pixels[i+1]>pixels[i]+50&&pixels[i+1]>pixels[i+2]+12){
+   let lit=0,around=0,opposite=0;
+   for(let i=0;i<pixels.length;i+=${travel?12:52}){
+    if(pixels[i+3]<=35)continue;
+    const red=pixels[i]>pixels[i+1]+45&&pixels[i]>pixels[i+2]+25;
+    const green=pixels[i+1]>pixels[i]+45&&pixels[i+1]>pixels[i+2]+12;
+    if(${mismatch}?green:red)opposite++;
+    if(${mismatch}?red:green){
      lit++;
      if(Math.abs((i/4)%c.width-c.width/2)>.24*c.width&&pixels[i+3]>75)around++;
     }
    }
-   return lit>60&&around>1;
-  })()`,'Wide emerald burst with particles spanning the window',20);
+   return lit>${travel?12:60}&&around>1&&opposite===0;
+  })()`;
+  const colour=mismatch?'red':'green';
+  await waitFor(painted(true),'Incoming '+colour+' particles before the logo arrives',14);
+  assert.equal(await evaluate(`window.__cues.length`),audioBefore.count,'Gathering particles are silent');
+  await choiceShot(prefix+'-gather');
+  await waitFor(painted(false),'Wide '+colour+' burst after the logo arrives',30);
   await waitFor(`['title','hold'].includes(document.querySelector('.os-selection-overlay')?.dataset.stage)&&Number(getComputedStyle(document.querySelector('.os-choice-caption')).opacity)>.95`,'Readable system name after arrival');
   const centered=await evaluate(`(()=>{const b=document.querySelector('.os-choice-mark .windows-logo').getBoundingClientRect(),label=document.querySelector('.os-choice-caption b').getBoundingClientRect();return{x:b.x+b.width/2-innerWidth/2,y:b.y+b.height/2-innerHeight/2,caption:label.x+label.width/2-(b.x+b.width/2)}})()`);
   assert.ok(Math.abs(centered.x)<2&&Math.abs(centered.y)<2,'Visible logo finishes at the screen centre: '+JSON.stringify(centered));assert.ok(Math.abs(centered.caption)<1,'Visible logo and label share the same axis: '+JSON.stringify(centered));
   assert.equal(await evaluate(`document.querySelector('.os-choice-caption b').textContent`),index===0?'Windows 10':'Windows 11');
+  assert.equal(await evaluate(`document.querySelector('.os-choice-caption .os-mismatch-note')?.textContent??null`),mismatch?'Установлена Windows '+hardware.version:null,'Only a mismatched choice names the installed system');
+  if(mismatch)assert.ok(await evaluate(`document.querySelector('.os-mismatch-note').checkVisibility({opacityProperty:true,visibilityProperty:true})`),'The warning is visible');
   assert.equal(await evaluate(`!!document.querySelector('.app-shell')`),false,'The name is shown before the workspace');await choiceShot(prefix+'-title');
   await waitFor(`document.querySelector('.os-selection-overlay')?.dataset.stage==='reveal'&&!!document.querySelector('.app-shell')`,'Workspace crossfade begins',190);
   assert.equal(await evaluate(`!!document.querySelector('.os-confirm-burst')`),false,'The celebration releases its canvas before the workspace fades in');
@@ -330,11 +345,11 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await waitFor(`document.querySelector('.os-selection-overlay')?.dataset.stage==='dismiss'`,'Logo dismissal after workspace reveal');
   assert.ok(await evaluate(`Number(getComputedStyle(document.querySelector('.app-shell')).opacity)>.99`),'Workspace is visible before logo dismissal');
   const disappearing=await evaluate(`(async()=>{for(let i=0;i<60;i++){const overlay=document.querySelector('.os-selection-overlay');if(!overlay)return null;const opacity=Number(getComputedStyle(overlay).opacity);if(opacity>0&&opacity<1)return opacity;await new Promise(requestAnimationFrame)}return null})()`);assert.ok(disappearing>0&&disappearing<1,'Logo fades out separately');await choiceShot(prefix+'-dismiss');
-  await waitFor(`!document.querySelector('.os-selection-overlay')`,'Selection animation completes');assert.ok(Date.now()-started>=5700,'The sequence must remain readable, not flash past');
+  await waitFor(`!document.querySelector('.os-selection-overlay')`,'Selection animation completes');assert.ok(Date.now()-started>=6100,'Allow for the incoming particles and full glow decay');
   assert.equal(await evaluate(`localStorage.getItem('lagophone-windows-version')`),index===0?'10':'11');await delay(120);
   const selectionCues=await evaluate(`window.__cues.slice(${audioBefore.count}).map(src=>new URL(src).pathname.split('/').pop())`);
-  assert.deepEqual(selectionCues,audioBefore.muted?[]:['selection.wav'],'The Windows choice plays only one selection cue and respects mute');
-  if(!audioBefore.muted)assert.equal(await evaluate(`window.__burstStarts.at(-1)`),'title','Selection sound starts with the first green frame');
+  assert.deepEqual(selectionCues,audioBefore.muted?[]:[mismatch?'mismatch.wav':'selection.wav'],'The Windows choice plays only the matching cue and respects mute');
+  assert.deepEqual(await evaluate(`window.__burstStarts.slice(${audioBefore.bursts})`),audioBefore.muted?[]:['title'],'Only the arrival triggers the Windows cue');
   assert.ok(await evaluate(`Number(getComputedStyle(document.querySelector('.app-shell')).opacity)>.99`),'Completing the overlay does not restart the workspace fade');
   assert.equal(await evaluate(`document.querySelector('.os-selector').disabled`),false);assert.equal(await evaluate(`document.querySelector('.app-shell').inert`),false);
  };
@@ -414,13 +429,17 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate(`document.removeEventListener('animationend',window.__dropEnd,true);delete window.__dropEnd;delete window.__missedEnds`);
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await delay(80);
  if(process.env.GTM_TEST_OS_ONLY){
+  await evaluate(`(async()=>{await __testSettings();document.querySelector('[aria-label="Звуковые эффекты"]').click();await __testCloseSettings()})()`);
+  assert.equal(await evaluate(`localStorage.getItem('gtm-sounds')`),'on','Exercise both OS sounds after testing mute');
   await evaluate(`(async()=>{await window.__testTheme('white');document.querySelector('.os-selector').click()})()`);
   await waitFor(`!!document.querySelector('.welcome')`,'Light choice');
   await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});
+  await selectWindows(1,'windows-11-light-minimum');
+  await evaluate(`document.querySelector('.os-selector').click()`);
   await selectWindows(0,'windows-10-light-minimum');
   await checkDriverRecommendations('white-minimum-driver-recommendations');
   assert.ok(await evaluate(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`),'Choice fits the minimum window');
-  console.log('PASS: four-stage OS choice, real logo travel, title hold, System crossfade, final dismissal; Windows motion off; light/minimum window; repeated-click protection');return;
+  console.log('PASS: OS choice, silent particle gathering, matching and mismatched colours, captions, audio, mute, travel, title, reveal and dismissal, reduced motion and minimum window');return;
  }
  await checkDriverRecommendations('black-driver-windows-11');
  const shot=choiceShot;
@@ -535,12 +554,107 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await shot('black-manual-device-warning');
  await evaluate(`document.querySelector('.tw-consent input').click()`);
  await waitFor(`document.querySelector('.tw-apply')?.disabled===false`,'Reviewed actions can proceed');
- await evaluate(`window.__savedOptimize=window.lagophone.optimize; window.lagophone.optimize=async input=>{window.__tweakPlan=input;return {ok:true,report:input.selected.map(id=>({id,status:'applied',message:'OK'}))}};document.querySelector('.tw-apply').click()`);
- await waitFor(`!!document.querySelector('.tw-result')&&!document.querySelector('.tw-tray')`,'Applied selection clears');
- const plan=await evaluate(`window.lagophone.optimize=window.__savedOptimize;window.__tweakPlan`);
- assert.deepEqual(plan.selected.sort(),['bluetooth','spooler']);
- assert.equal(plan.uses.printer,false);assert.equal(plan.uses.bluetooth,false);assert.equal(plan.uses.recording,true);
- assert.equal(plan.power,'keep');assert.equal(plan.game,'none');
+ // Keep the worker pending between real progress events. No system change or reboot.
+ {
+  await evaluate(`(()=>{
+   const api=window.lagophone;
+   const saved={...api},listeners=new Set();
+   const job=window.__twJob={saved,listeners,calls:0,now:0,later:0,pending:false,
+    emit:event=>listeners.forEach(callback=>callback(event))};
+   api.onOptimizationProgress=callback=>{listeners.add(callback);return ()=>listeners.delete(callback)};
+   api.optimize=input=>new Promise(resolve=>{
+    job.calls++;job.input=input;
+    job.finish=extra=>{
+     job.finish=null;
+     const result={ok:true,report:input.selected.map(id=>({id,status:'applied',message:'OK'})),...extra};
+     job.pending=!!result.restart?.required;
+     resolve(result);
+    };
+   });
+   api.restartStatus=async()=>({pending:job.pending,offer:job.pending,scheduled:job.pending});
+   api.restartNow=async()=>{job.now++;return {ok:true,cancelled:true}};
+   api.restartLater=async()=>{job.later++;job.pending=false;return {ok:true}};
+  })()`);
+  const progress='.tw-progress[role="dialog"]';
+  const phase=async name=>waitFor(`!!document.querySelector('${progress}[data-phase="${name}"]')`,'Tweak status '+name);
+  const percent=async()=>Number(await evaluate(`document.querySelector('${progress} [role="progressbar"][aria-valuenow]')?.getAttribute('aria-valuenow')`));
+  const emit=async event=>{
+   await evaluate(`window.__twJob.emit(${JSON.stringify(event)})`);
+   await phase(event.phase);
+   assert.ok(await percent()<100,'Only a successful worker result can reach 100%');
+   assert.equal(await evaluate(`!!document.querySelector('.tw-progress-restart')`),false);
+  };
+  const applySelection=async()=>{
+   await waitFor(`document.querySelector('dialog[open] .tw-apply')?.disabled===false`,'Review ready to submit');
+   await evaluate(`document.querySelector('dialog[open] .tw-apply').click()`);
+   await phase('waiting');
+   await waitFor(`typeof window.__twJob.finish==='function'&&window.__twJob.listeners.size===1`,'One progress subscriber per application');
+   assert.equal(await percent(),0);
+   assert.equal(await evaluate(`!!document.querySelector('dialog.tw-dialog[open],.tw-progress-restart')`),false);
+   return evaluate('window.__twJob.input');
+  };
+  const dismissProgress=async()=>{
+   await waitFor(`document.querySelector('.tw-progress-later')?.disabled===false`,'Dismiss completed operation');
+   await evaluate(`document.querySelector('.tw-progress-later').click()`);
+   await waitFor(`!document.querySelector('.tw-progress,.restart-modal')&&!window.__twJob.listeners.size&&!document.querySelector('.tw-select-profile').disabled`,'No stale progress or duplicate restart prompt');
+  };
+  const applyPreset=async()=>{
+   await chooseProfiles();
+   await evaluate(`document.querySelector('.tw-preset[data-profile=balanced]').click()`);
+   return applySelection();
+  };
+  const plan=await applySelection();
+  assert.deepEqual(plan.selected.sort(),['bluetooth','spooler']);
+  assert.equal(plan.uses.printer,false);assert.equal(plan.uses.bluetooth,false);assert.equal(plan.uses.recording,true);
+  assert.equal(plan.power,'keep');assert.equal(plan.game,'none');
+  await emit({phase:'preparing',completed:0,total:2});
+  await emit({phase:'applying',id:'bluetooth',completed:1,total:2});
+  assert.ok(await evaluate(`document.querySelector('.tw-progress').textContent.includes('Bluetooth')`));
+  await evaluate('window.__twJob.finish({})');
+  await phase('success');
+  assert.equal(await percent(),100);
+  assert.equal(await evaluate(`!!document.querySelector('.tw-progress-restart,.tw-tray')`),false,'No restart without a pending request, selection clears');
+  await dismissProgress();
+
+  const preset=await applyPreset();
+  assert.equal(preset.profile,'balanced');
+  const total=preset.selected.length,completed=Math.floor(total/2),id=preset.selected[completed];
+  assert.ok(total>2&&!preset.selected.includes('game-mode'));
+  await emit({phase:'preparing',completed:0,total});
+  await emit({phase:'applying',id,completed,total});
+  const step=require('../shared/optimization.json').steps.find(s=>s.id===id);
+  await waitFor(`(()=>{const s=document.querySelector('.tw-progress').textContent;return /Средний/i.test(s)&&${JSON.stringify([step.label,step.name].filter(Boolean))}.some(label=>s.includes(label))})()`,'Profile and current tweak name');
+  assert.ok(await percent()>0);
+  await key('Escape',27);await phase('applying');
+  await delay(350);await shot('black-tweak-progress');
+  await emit({phase:'verifying',completed:total,total});
+  await evaluate(`window.__twJob.finish({restart:{required:true,scheduled:true,warning:''}})`);
+  await phase('success');
+  await waitFor(`document.querySelector('.tw-progress-restart')?.disabled===false`,'Restart available after verified changes');
+  assert.equal(await percent(),100);
+  assert.ok(await evaluate(`document.querySelector('.tw-progress-restart').textContent.includes('Перезагрузить компьютер')`));
+  assert.equal(await evaluate(`!!document.querySelector('.restart-modal')||window.__twJob.now!==0`),false,'One final dialog, no automatic restart');
+  await delay(350);await shot('black-tweak-complete');
+  await evaluate(`document.querySelector('.tw-progress-restart').click()`);
+  await waitFor(`window.__twJob.now===1&&document.querySelector('.tw-progress-restart')?.disabled===false`,'Cancelled restart leaves result available');
+  await dismissProgress();
+  assert.equal(await evaluate('window.__twJob.later'),1);
+
+  await applyPreset();
+  await emit({phase:'applying',id,completed,total});
+  await emit({phase:'rolling-back',id,completed:0,total:completed});
+  await evaluate(`window.__twJob.finish({ok:false,restored:true,error:'Ошибка записи',report:[{id:${JSON.stringify(id)},status:'restored',message:'Возвращено'}]})`);
+  await phase('error');
+  assert.equal(await evaluate(`!!document.querySelector('.tw-progress-restart,[role="progressbar"][aria-valuenow="100"]')`),false,'No restart or success after rollback');
+  await dismissProgress();
+  await applyPreset();
+  await evaluate('window.__twJob.finish({cancelled:true,report:[]})');
+  await phase('cancelled');
+  assert.equal(await evaluate(`!!document.querySelector('.tw-progress-restart')`),false);
+  await dismissProgress();
+  assert.deepEqual(await evaluate('([window.__twJob.calls,window.__twJob.now,window.__twJob.later])'),[4,1,1]);
+  await evaluate(`window.lagophone=window.__twJob.saved;delete window.__twJob`);
+ }
  assert.equal(await evaluate(`document.querySelector('.power-first').textContent.includes('агрессивн')`),false);
  assert.equal(await evaluate(`[...document.querySelectorAll('.power-first option')].some(option=>option.textContent==='GTM PC Performance')`),true);
  // White theme, desktop chrome and empty end-of-page spacing.
@@ -621,7 +735,10 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await visit('Скачан установщик');assert.equal(await evaluate(`document.querySelector('main').dataset.page`),'apps');assert.equal(await evaluate(`window.__requests.length`),requests,'History navigation never reapplies settings');assert.equal(await evaluate(`window.__actions.length`),1,'History navigation does not repeat system actions');
  await evaluate(`window.scrollTo(0,0);document.querySelector('[aria-label^="Недавние действия"]').click()`);await waitFor(`!!document.querySelector('.activity-go')`,'History screenshot');await shot('notifications-with-navigation');
  await evaluate(`(async()=>{await window.__testTheme('white');document.querySelector('.os-selector').click()})()`);await waitFor(`!!document.querySelector('.welcome')`,'Light welcome');assert.ok(await evaluate(`getComputedStyle(document.querySelector('.os-card')).backgroundImage==='none'`));assert.equal(await checkWelcomeArtwork(),brandSource,'Light welcome uses the same GTM mark');await shot('ivory-welcome');
- await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await delay(80);await selectWindows(1,'windows-11-light');await click('Система');await evaluate(`window.scrollTo(0,0)`);await checkArtwork(meter);await shot('ivory-system');
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});await delay(80);
+ await selectWindows(0,'windows-10-light');
+ await evaluate(`document.querySelector('.os-selector').click()`);
+ await selectWindows(1,'windows-11-light');await click('Система');await evaluate(`window.scrollTo(0,0)`);await checkArtwork(meter);await shot('ivory-system');
  await click('Оптимизация игр');await shot('ivory-games');
 
  // Navigation and bridge contain only the remaining sections.

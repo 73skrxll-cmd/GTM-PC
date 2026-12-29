@@ -1,8 +1,8 @@
 /* Card -> centred mark -> readable title -> workspace -> mark dismissal. */
-.welcome[data-screen-phase=selecting]{animation:os-welcome-out 850ms ease-in-out both!important;pointer-events:none}
+.welcome[data-screen-phase=selecting]{animation:os-welcome-out 815ms ease-in-out both!important;pointer-events:none}
 .welcome[data-screen-phase=selecting] .os-card.is-selecting>.windows-logo{visibility:hidden}
 .os-selection-overlay{position:fixed;inset:0;z-index:80;pointer-events:none;color:var(--neutral);overflow:hidden;opacity:1}
-.os-choice-mark{position:absolute;left:50vw;top:50vh;width:120px;height:112.5px;margin:-56.25px 0 0 -60px;transform-origin:center;transform:translate3d(0,0,0) scale(1);color:var(--source-ink);animation:os-logo-travel var(--travel-duration) cubic-bezier(.22,.7,.2,1) both!important;will-change:transform}
+.os-choice-mark{position:absolute;left:50vw;top:50vh;width:120px;height:112.5px;margin:-56.25px 0 0 -60px;transform-origin:center;transform:translate3d(0,0,0) scale(1);color:var(--source-ink);animation:os-logo-travel var(--travel-duration) cubic-bezier(.26,.64,.19,1) both!important;will-change:transform}
 .os-choice-mark .windows-logo{width:120px;height:112.5px;gap:7.5px;color:inherit}
 /* A flat, symmetric SVG viewBox keeps the visible Windows 10 mark centred.
    Both elements use the same viewport axis, including when a scrollbar is present. */
@@ -13,7 +13,7 @@
 .os-selection-overlay[data-stage=dismiss]{animation:os-choice-dismiss var(--dismiss-duration) ease-in-out both!important}
 .app-shell[data-os-reveal=true]{animation:os-workspace-reveal var(--os-reveal-duration) ease-in-out both!important}
 .app-shell[data-selection-active=true]{pointer-events:none}
-.app-shell[data-screen-phase=selecting]{animation:os-welcome-out 850ms ease-in-out both!important;pointer-events:none}
+.app-shell[data-screen-phase=selecting]{animation:os-welcome-out 815ms ease-in-out both!important;pointer-events:none}
 .app-shell[data-screen-phase=selecting] .os-selector .windows-logo{visibility:hidden}
 @keyframes os-logo-travel{from{transform:translate3d(calc(var(--source-x) - 50vw),calc(var(--source-y) - 50vh),0) scale(var(--source-scale-x),var(--source-scale-y))}to{transform:translate3d(0,0,0) scale(1)}}
 @keyframes os-caption-enter{from{opacity:0;transform:translate(-50%,12px)}to{opacity:1;transform:translate(-50%,0)}}
@@ -36,7 +36,7 @@
   0%,100% { filter:none }
   13% { filter:drop-shadow(0 0 10px #8fffc191) drop-shadow(0 0 25px #11f27370) }
 }
-:root[data-theme=white] .os-selection-overlay:is([data-stage=title],[data-stage=hold]) .os-choice-mark .windows-logo {
+:root[data-theme=white] .os-selection-overlay[data-mismatch=false]:is([data-stage=title],[data-stage=hold]) .os-choice-mark .windows-logo {
   animation-name:os-success-day!important
 }
 @keyframes os-success-day {
@@ -59,3 +59,16 @@
   to { opacity:0 }
 }
 #root:has(.os-selection-overlay,.brand-intro) .fps-notice { visibility:hidden }
+
+.os-selection-overlay[data-mismatch=true] .os-choice-caption { text-align:center; color:#ff7f80 }
+.os-mismatch-note { margin:10px auto 0; display:flex; align-items:center; justify-content:center; gap:7px; color:#ffb7ad; font-size:16px; font-weight:520 }
+.os-selection-overlay[data-mismatch=true] .os-choice-mark .windows-logo { color:var(--warn-mark,#ff7879) }
+.os-selection-overlay[data-mismatch=true][data-stage=travel] .os-choice-mark .windows-logo { animation:os-warn-in var(--travel-duration) ease-in-out both!important }
+.os-selection-overlay[data-mismatch=true]:is([data-stage=title],[data-stage=hold]) .os-choice-mark .windows-logo { animation:os-warn-light 1.15s ease-out both!important }
+@keyframes os-warn-in { 0%,23% {color:var(--source-ink)} 79%,100% {color:var(--warn-mark,#ff7879)} }
+@keyframes os-warn-light {
+  0%,100% { filter:none }
+  13% { filter:drop-shadow(0 0 12px #fb141a85) drop-shadow(0 0 24px #e3242370) }
+}
+:root[data-theme=white] .os-selection-overlay[data-mismatch=true] :is(.os-choice-caption,.os-mismatch-note,.os-choice-mark .windows-logo) { color:#800312 }
+:root[data-theme=white] .os-selection-overlay[data-mismatch=true] { --warn-mark:#800312 }

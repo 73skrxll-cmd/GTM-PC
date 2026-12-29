@@ -1,3 +1,4 @@
+import {AlertTriangle} from 'lucide-react';
 import type {CSSProperties} from 'react';
 import {SelectionBurst,burstDuration} from './SelectionBurst';
 
@@ -6,15 +7,17 @@ export function WindowsLogo({eleven=false}:{eleven?:boolean}){
 }
 export type WindowsChoice={
  version:'10'|'11';
+ installed?:'10'|'11';
  stage:'travel'|'title'|'hold'|'reveal'|'dismiss';
  origin:{x:number;y:number;width:number;height:number;color:string};
 };
-export const windowsChoiceTiming=()=>({travel:1000,title:450,hold:burstDuration-450+50,reveal:900,dismiss:700});
+export const windowsChoiceTiming=()=>({travel:1450,title:450,hold:burstDuration-450+50,reveal:900,dismiss:700});
 
 export function WindowsSelection({choice,onArrived,onTitleShown,onDismissed}:{
  choice:WindowsChoice;onArrived:()=>void;onTitleShown:()=>void;onDismissed:()=>void;
 }){
  const time=windowsChoiceTiming();
+ const mismatch=!!choice.installed&&choice.installed!==choice.version;
  const style={
   '--source-x':choice.origin.x+'px','--source-y':choice.origin.y+'px',
   '--source-scale-x':choice.origin.width/120,'--source-scale-y':choice.origin.height/112.5,
@@ -22,10 +25,10 @@ export function WindowsSelection({choice,onArrived,onTitleShown,onDismissed}:{
   '--title-duration':time.title+'ms','--dismiss-duration':time.dismiss+'ms',
  } as CSSProperties;
  const arrived=choice.stage==='title'||choice.stage==='hold';
- return <div className="os-selection-overlay" data-version={choice.version} data-stage={choice.stage}
-   style={style} role="status" aria-label={'Выбрана Windows '+choice.version}
+ return <div className="os-selection-overlay" data-version={choice.version} data-mismatch={mismatch} data-stage={choice.stage}
+   style={style} role="status" aria-label={'Выбрана Windows '+choice.version+(mismatch?'. Установлена Windows '+choice.installed:'')}
    onAnimationEnd={e=>{if(e.target===e.currentTarget&&choice.stage==='dismiss')onDismissed()}}>
-  {arrived&&<SelectionBurst/>}
+  {(arrived||choice.stage==='travel')&&<SelectionBurst arrived={arrived} mismatch={mismatch} travel={time.travel}/>}
   <div className="os-choice-mark" onAnimationEnd={e=>{if(e.target===e.currentTarget&&choice.stage==='travel')onArrived()}}>
    {choice.version==='11'?<WindowsLogo eleven/>:
     <svg className="windows-logo" viewBox="0 0 120 112.5" aria-hidden="true">
@@ -34,6 +37,7 @@ export function WindowsSelection({choice,onArrived,onTitleShown,onDismissed}:{
   </div>
   <div className="os-choice-caption" onAnimationEnd={e=>{if(e.target===e.currentTarget&&choice.stage==='title')onTitleShown()}}>
    <b>Windows {choice.version}</b>
+   {mismatch&&<span className="os-mismatch-note"><AlertTriangle size={17} strokeWidth={2}/>Установлена Windows {choice.installed}</span>}
   </div>
  </div>;
 }

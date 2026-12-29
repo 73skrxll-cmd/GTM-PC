@@ -2,6 +2,7 @@ export type FpsDay={date:string;average:number|null;durationMs:number;sessions:n
 export type FpsGame={id:string;gameId:string;name:string;startedAt:string;lastAt:string;endedAt:string|null;alive:boolean;partial:boolean;partialEnd:boolean;durationMs:number;recordedMs:number;average:number|null;low1:number|null;low01:number|null;rejected?:number;frames:number;week:FpsDay[]};
 export type FpsState={enabled:boolean;supported:boolean;phase:string;message:string;version:string;games:FpsGame[];runningGames:{id:string;name:string;pid:number}[]};
 export type SecurityStatus={supported:boolean;checkedAt:string|null;firmware:'uefi'|'legacy'|'unknown';secureBoot:{enabled:boolean|null;source:'firmware'|'windows-boot'|'none';issue:'legacy'|'access'|null};tpm:{present:boolean|null;version:'1.2'|'2.0'|null;enabled:boolean|null;ready:boolean|null;lockedOut:boolean|null;source:'tbs'|'cim'|'get-tpm'|'none'}};
+export type TweakProgressEvent={phase:'preparing'|'applying'|'verifying'|'rolling-back';id?:string;completed:number;total:number};
 export type RestartRequest={required:boolean;scheduled:boolean;warning:string};
 export type AppDialogRequest={id:string;type:'info'|'question'|'warning'|'error';title:string;message:string;detail:string;items:{title:string;detail:string}[];buttons:string[];cancelId:number;defaultId:number};
 export type RestartState={pending:boolean;offer?:boolean;scheduled?:boolean;warning?:string;celebration?:{profile:string;count:number;version:'10'|'11'}};
@@ -48,6 +49,7 @@ declare global {
    restoreGameOptimization:()=>Promise<OptimizationResult>;
    powerOptimizationStatus:()=>Promise<OptimizationStatus & {plans?:Record<string,boolean>}>;
    restorePowerOptimization:()=>Promise<OptimizationResult>;
+   onOptimizationProgress?:(callback:(progress:TweakProgressEvent)=>void)=>()=>void;
    optimizationStatus:()=>Promise<OptimizationStatus>;
    optimize:(input:OptimizationInput,version:'10'|'11')=>Promise<OptimizationResult>;
    restoreOptimization:()=>Promise<OptimizationResult>;

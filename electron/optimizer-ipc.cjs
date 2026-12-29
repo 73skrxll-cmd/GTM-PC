@@ -6,6 +6,7 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const os=require('node:os');
 const {catalog,buildPlan}=require('./optimization.cjs');
+const {withTweakProgress}=require('./optimizer-progress.cjs');
 const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
 function readOnlyPowerShell(script,timeout,signal){
   signal?.throwIfAborted();
@@ -29,7 +30,13 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
     const output=path.join(directory,'result.json');
     try{
       const script=`& ${quote(worker)} -Mode ${quote(mode)} -PayloadBase64 ${quote(encoded)} -ResultPath ${quote(output)}`;
-      const code=await elevatedWorker(script);
+      const launch=()=>elevatedWorker(script);
+      const code=mode==='apply'&&!payload.scope
+        ?await withTweakProgress(output,payload.ids,progress=>{
+          const win=getWindow();
+          if(win&&!win.isDestroyed())win.webContents.send('optimization:progress',progress);
+        },launch)
+        :await launch();
       if(code===27)return {ok:true,cancelled:true,report:[]};
       if(code!==0)throw new Error('Операция Windows не завершилась. Обновите состояние и проверьте журнал.');
       const result=JSON.parse(await fs.readFile(output,'utf8'));

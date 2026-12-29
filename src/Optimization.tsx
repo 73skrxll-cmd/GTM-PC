@@ -6,6 +6,7 @@ import {optimizationView} from '../shared/optimization-view.mjs';
 import {presetSteps,searchTweaks,systemInput} from '../shared/tweak-selection.mjs';
 import catalog from '../shared/optimization.json';
 import type {RestartRequest} from './bridge';
+import {TweakProgress,type ProgressSession} from './TweakProgress';
 import {PowerPlan} from './PowerPlan';
 import {playCue} from './sounds';
 import './tweak-library.css';
@@ -18,7 +19,7 @@ type Profile=typeof catalog.profiles[number];
 type Props={
  active?:boolean;native:boolean;version:'10'|'11';mismatch:boolean;
  status:OptimizationStatus|null;error:string;checking?:boolean;actualVersion?:'10'|'11';build?:string;
- onRefresh:()=>Promise<void>;onOperationFinished:(result:OptimizationResult,mode:'apply'|'restore')=>void;
+ onRefresh:()=>Promise<void>;onProgressOpen:(open:boolean)=>void;onOperationFinished:(result:OptimizationResult)=>void;
 };
 type Review={profile?:Profile;options:string[];checked:Set<string>};
 const order=['Игры','Интерфейс','Мышь и клавиатура','Службы','Автозагрузка','Фоновые процессы','Проводник','Панель задач','Поиск','Конфиденциальность','Рекомендации','Microsoft Edge','Устройства','Экспериментальные'];
@@ -61,13 +62,14 @@ function ResultReport({result}:{result:OptimizationResult}){
  </details>;
 }
 
-export function OptimizationPanel({active=true,native,version,mismatch,status,error,checking=false,actualVersion,build,onRefresh,onOperationFinished}:Props){
+export function OptimizationPanel({active=true,native,version,mismatch,status,error,checking=false,actualVersion,build,onRefresh,onProgressOpen,onOperationFinished}:Props){
  const [category,setCategory]=useState(''),[query,setQuery]=useState('');
  const [selection,setSelection]=useState(new Set<string>());
  const [power,setPower]=useState('keep');
  const [choosing,setChoosing]=useState(false),[review,setReview]=useState<Review|null>(null);
  const [agreed,setAgreed]=useState(false),[busy,setBusy]=useState('');
  const [message,setMessage]=useState(''),[result,setResult]=useState<OptimizationResult|null>(null);
+ const [progress,setProgress]=useState<ProgressSession|null>(null);
  const confirmRef=useRef<HTMLDialogElement>(null),reviewTitle=useRef<HTMLHeadingElement>(null);
  const operation=useRef(false),notice=useRef<HTMLDivElement>(null);
  const library=useRef<HTMLElement>(null);
@@ -138,11 +140,20 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
   operation.current=true;
   close();setBusy(action);setMessage('');setResult(null);
   requestAnimationFrame(()=>notice.current?.scrollIntoView({block:'center',behavior:'auto'}));
+  let unsubscribe:(()=>void)|undefined;
   try{
+   if(action==='apply'){
+    onProgressOpen(true);
+    setProgress({profile:preset?.name,names:new Map(chosen.map(step=>[step.id,step.label||step.name]))});
+    unsubscribe=window.lagophone.onOptimizationProgress?.(event=>{
+     setProgress(current=>current&&!current.result?{...current,event}:current);
+    });
+   }
    const response=action==='apply'
     ?await window.lagophone.optimize(systemInput(catalog,ids,preset?.id),version)
     :await window.lagophone.restoreOptimization();
-   onOperationFinished(response,action);
+   if(action==='apply')setProgress(current=>current&&{...current,result:response});
+   onOperationFinished(response);
    setResult(response);
    const count=new Set(response.report.filter(row=>row.status==='applied').map(row=>row.id)).size;
    setMessage(response.cancelled?'Действие отменено.':!response.ok?response.error||'Не все изменения выполнены. Проверьте отчёт.':
@@ -151,14 +162,19 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
    if(action==='apply'&&response.ok&&!response.cancelled){
     setSelection(previous=>new Set([...previous].filter(id=>!ids.includes(id))));
    }
-  }catch(e){playCue('error');setMessage((e as Error).message)}
-  finally{
+  }catch(e){
+   const error=(e as Error).message;
+   playCue('error');setMessage(error);
+   if(action==='apply')setProgress(current=>current&&{...current,result:{ok:false,error,report:[]}});
+  }finally{
+   unsubscribe?.();
    try{await onRefresh()}catch{setMessage('Проверьте состояние настроек ещё раз.')}
    operation.current=false;setBusy('');
    requestAnimationFrame(()=>notice.current?.scrollIntoView({block:'nearest'}));
   }
  }
  return <div className="tw-shell">
+  {progress&&<TweakProgress session={progress} onClose={()=>{setProgress(null);onProgressOpen(false)}}/>}
   <div ref={notice} className="tw-status" aria-live="polite">
    {session&&<section className="tw-session" data-warning={hasRecovery||!!problem}>
     {running?<LoaderCircle size={19} className="spin"/>:hasRecovery||problem?<TriangleAlert size={19}/>:<ShieldCheck size={19}/>}

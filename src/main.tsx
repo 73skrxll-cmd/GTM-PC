@@ -13,7 +13,6 @@ import {BrandIntro} from './BrandIntro';
 import {version as appVersion} from '../package.json';
 import {WindowsLogo,WindowsSelection,windowsChoiceTiming,type WindowsChoice} from './WindowsSelection';
 import {RestartFlow} from './RestartFlow';
-import type {RestartRequest} from './bridge';
 import {HardwareLogo} from './HardwareLogo';
 import {hardwareBrands,type HardwareBrand} from '../shared/hardware-brands.mjs';
 import {BrandMark, BrandArtwork} from './Brand';
@@ -80,7 +79,7 @@ function App(){
 
  const [installed,setInstalled]=useState<Record<string,{name:string;version:string;source:string}>>({}),[installedError,setInstalledError]=useState('');
  const [activityRevision,setActivityRevision]=useState(0);
- const [restartRequest,setRestartRequest]=useState<RestartRequest|null>(null);
+ const [tweakProgressOpen,setTweakProgressOpen]=useState(false);
  const optimizationRequest=useRef<Promise<void>|null>(null);
  const [checkingOptimization,setCheckingOptimization]=useState(false);
  const [optState,setOptState]=useState<OptimizationStatus|null>(null),[optError,setOptError]=useState('');
@@ -110,10 +109,11 @@ function App(){
   if(!effects.enabled){if(next){setPage('system');setQuery('')}showVersion(next);return}
   screenTransition.current=true;
   if(!next){setLeavingScreen(true);screenTimers.current.push(setTimeout(()=>showVersion(null),effects.reduced?80:140));return}
-  prepareBurst();
+  const installed=native?system.version:undefined;
+  prepareBurst(!!installed&&installed!==next);
   const logo=source?.querySelector<HTMLElement>('.windows-logo')||(version?document.querySelector<HTMLElement>('.os-selector .windows-logo'):null),rect=logo?.getBoundingClientRect();
   const origin={x:rect?rect.left+rect.width/2:innerWidth/2,y:rect?rect.top+rect.height/2:innerHeight/2,width:logo?.offsetWidth||48,height:logo?.offsetHeight||45,color:logo?getComputedStyle(logo).color:'currentColor'};
-  screenStage.current='travel';setOsSelection({version:next,stage:'travel',origin});
+  screenStage.current='travel';setOsSelection({version:next,stage:'travel',origin,installed});
  }
  function advanceChoice(expected:WindowsChoice['stage'],next:WindowsChoice['stage']){
   if(!screenTransition.current||screenStage.current!==expected)return false;
@@ -189,7 +189,7 @@ function App(){
  const settingsButton=<button className="general-settings-button" aria-label="Общие настройки" title="Общие настройки" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button>;
  const intro=introActive&&<BrandIntro onFinish={finishIntro}/>;
  const settings=<><GeneralSettings open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
- const restartFlow=<RestartFlow native={native&&!introActive} revision={activityRevision} request={restartRequest} onVersion={showVersion}/>;
+ const restartFlow=!tweakProgressOpen&&<RestartFlow native={native&&!introActive} revision={activityRevision} onVersion={showVersion}/>;
  if(!version)return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className="welcome screen-stage" data-screen-phase={osSelection?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
    <Welcome settings={settingsButton} detected={native?system.version:undefined} demo={system.demo}
      disabled={leavingScreen||!!osSelection} selecting={osSelection?.version} onChoose={chooseVersion}/>
@@ -258,7 +258,7 @@ function App(){
   <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>
   <div className="bottom-cards"><div className="quick-card"><span className="quick-icon"><Settings2 size={21}/></span><div><h3>Инструменты Windows</h3><p>Очистка, автозагрузка и настройки Windows.</p></div><button className="round-button" aria-label="Открыть твики" onClick={()=>{setPage('tweaks');window.scrollTo(0,0)}}><ArrowUpRight size={20}/></button></div><div className="uptime-card"><Clock3 size={21}/><div><span>ВРЕМЯ РАБОТЫ</span><b>{system.uptime??'—'} ч <small>с последнего запуска</small></b></div><Activity size={38} className="uptime-graph"/></div></div>
  </>}
- {<div hidden={page!=='tweaks'}><OptimizationPanel active={page==='tweaks'} native={native} version={version} actualVersion={system.version} build={system.build} mismatch={mismatch} status={optState} error={optError} checking={checkingOptimization} onRefresh={refreshOptimization} onOperationFinished={(response,mode)=>{operationCue(response);setRestartRequest(mode==='apply'?response.restart||null:null);setOptState(previous=>previous?{...previous,running:false,operation:null}:previous);setActivityRevision(value=>value+1)}}/><details hidden={page!=='tweaks'} className="manual-tools"><summary>Дополнительные инструменты Windows и очистка</summary><p>Эти действия выполняются отдельно от обратимого профиля. Очистка файлов необратима.</p><div className="tool-grid">{tweaks.filter(t=>['temp','apps','optimize','startup'].includes(t.id)).map(t=><article className="tool-card" data-action-id={t.id} key={t.id}><div className="tool-top"><span className="tile-icon"><t.icon size={22}/></span><span className="tag">{t.tag}</span></div><h3>{t.name}</h3><p>{t.desc}</p><button disabled={!!busy||mismatch} className="button secondary" onClick={()=>setConfirm(t.id)}>{busy===t.id?'Выполнение…':t.button}<ArrowUpRight size={14}/></button></article>)}</div></details></div>}
+ {<div hidden={page!=='tweaks'}><OptimizationPanel active={page==='tweaks'} native={native} version={version} actualVersion={system.version} build={system.build} mismatch={mismatch} status={optState} error={optError} checking={checkingOptimization} onRefresh={refreshOptimization} onProgressOpen={setTweakProgressOpen} onOperationFinished={response=>{operationCue(response);setOptState(previous=>previous?{...previous,running:false,operation:null}:previous);setActivityRevision(value=>value+1)}}/><details hidden={page!=='tweaks'} className="manual-tools"><summary>Дополнительные инструменты Windows и очистка</summary><p>Эти действия выполняются отдельно от обратимого профиля. Очистка файлов необратима.</p><div className="tool-grid">{tweaks.filter(t=>['temp','apps','optimize','startup'].includes(t.id)).map(t=><article className="tool-card" data-action-id={t.id} key={t.id}><div className="tool-top"><span className="tile-icon"><t.icon size={22}/></span><span className="tag">{t.tag}</span></div><h3>{t.name}</h3><p>{t.desc}</p><button disabled={!!busy||mismatch} className="button secondary" onClick={()=>setConfirm(t.id)}>{busy===t.id?'Выполнение…':t.button}<ArrowUpRight size={14}/></button></article>)}</div></details></div>}
  {page==='apps'&&<ApplicationCatalog installed={installed} error={installedError} query={query} setQuery={setQuery}
    category={category} setCategory={setCategory} busy={busy} progress={progress} open={open} download={download}/>}
  <div key="game-workspace" hidden={page!=='gaming'}><React.Suspense fallback={<p>Загрузка библиотеки игр…</p>}><GameLibrary activityRequest={activityRoute?.page==='gaming'?{game:activityRoute.game,request:activityRoute.request}:undefined} native={native} active={page==='gaming'} version={version} mismatch={mismatch} onCompleted={()=>setActivityRevision(value=>value+1)}/></React.Suspense></div>

@@ -42,15 +42,15 @@ if(!process.argv[2]){
  }
  assert.ok(!names.some(file=>/\/(?:jet|gtm)(?:-[^/]+)?\.png$/i.test(file)), 'Retired 3D images are excluded');
  assert.ok(!names.some(file=>/^\/(?:dist\/)?assets\/(?:apps\/)?(?:vscode|wind)[.-]/i.test(file)),'Retired catalog and sound assets are excluded');
- for(const file of ['shared/applications.json','electron/app-installer.cjs']){
+ for(const file of ['shared/applications.json','electron/app-installer.cjs','electron/optimizer-progress.cjs','electron/optimizer-ipc.cjs','electron/preload.cjs']){
    assert.ok(fs.readFileSync(file).equals(asar.extractFile(archive,path.normalize(file))),file+' matches the tested catalog');
  }
- for(const sound of ['startup','tap','confirm','notification','error','selection']){
+ for(const sound of ['startup','tap','confirm','notification','error','selection','mismatch']){
    const files=names.filter(name=>name.startsWith('/dist/assets/'+sound+'-')&&name.endsWith('.wav'));
    assert.equal(files.length,1,'Expected one packaged '+sound+' cue');
    // ASAR splits nested directory names on the host's path separator.
    const entry=path.normalize(files[0].slice(1));
    assert.ok(fs.readFileSync('src/sounds/'+sound+'.wav').equals(asar.extractFile(archive,entry)),sound+' matches its WAV source');
  }
- console.log('Verified GTM marks, all six local sounds and absence of retired components');
+ console.log('Verified GTM marks, all seven local sounds and absence of retired components');
 }

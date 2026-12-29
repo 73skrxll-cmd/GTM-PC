@@ -28,6 +28,11 @@ contextBridge.exposeInMainWorld('lagophone', {
   restoreGameOptimization: () => ipcRenderer.invoke('optimization:game-restore'),
   powerOptimizationStatus: () => ipcRenderer.invoke('optimization:power-status'),
   restorePowerOptimization: () => ipcRenderer.invoke('optimization:power-restore'),
+  onOptimizationProgress: callback => {
+    const listener = (_,progress) => callback(progress);
+    ipcRenderer.on('optimization:progress',listener);
+    return () => ipcRenderer.removeListener('optimization:progress',listener);
+  },
   optimizationStatus: () => ipcRenderer.invoke('optimization:status'),
   optimize: (input, version) => ipcRenderer.invoke('optimization:apply', input, version),
   restoreOptimization: () => ipcRenderer.invoke('optimization:restore'),
