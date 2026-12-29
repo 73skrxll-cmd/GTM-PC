@@ -181,11 +181,34 @@ test('standalone game profile sets real High priority now and at next launch wit
  }
 });
 
-test('standalone LAGOPHONE power plan applies while system journal needs recovery and leaves it unchanged',{skip:skip||process.env.LAGOPHONE_WINDOWS_INTEGRATION!=='1'},()=>{
+test('Adaptive is opt-in only, matches the allowlisted worker and records accurate success or failure',()=>{
+ const {catalog,buildPlan}=require('./optimization.cjs');
+ const {optimizationEvents}=require('./activity.cjs');
+ const plans=require('../shared/power-plans.json');
+ const adaptive=plans.find(p=>p.id==='adaptive');
+ const script=require('node:fs').readFileSync(worker,'utf8');
+ assert.equal(new Set(plans.map(p=>p.guid)).size,plans.length);
+ for(const {guid} of plans)if(guid)assert.ok(script.includes(guid),guid);
+ assert.ok(script.includes(adaptive.name));
+ const input={scope:'power',profile:'basic',power:'adaptive',selected:['power'],game:'none',sysmain:false,uses:Object.fromEntries(catalog.features.map(({id})=>[id,true]))};
+ const plan=buildPlan(input,'11','11',null,26100);
+ assert.deepEqual(plan.ids,['power']);assert.deepEqual(plan.ratingPlan.ids,[]);
+ assert.throws(()=>buildPlan(input,'10','11',null,26100));
+ assert.throws(()=>buildPlan({...input,scope:undefined},'10','10',null,19045));
+ assert.throws(()=>buildPlan({...input,selected:['power','game-mode']},'11','11'));
+ const ok=optimizationEvents('apply',plan,{ok:true,report:[{id:'power',status:'applied'}]});
+ assert.equal(ok[1].detail,'GTM PC Adaptive');
+ const failed=optimizationEvents('restore',plan,{ok:false,report:[{id:'power',status:'restored'},{id:'power',status:'error'}]});
+ assert.ok(failed.every(event=>event.status==='error'));
+});
+
+test('standalone Adaptive and Performance apply and roll back without touching a pending system journal',{skip:skip||process.env.LAGOPHONE_WINDOWS_INTEGRATION!=='1'},()=>{
  const sid=ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value');
  const version=ps("if([int](Get-ItemPropertyValue -LiteralPath 'Registry::HKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion' -Name CurrentBuildNumber) -ge 22000){'11'}else{'10'}");
  const run=(mode,payload={})=>JSON.parse(ps(`& ${quote(worker)} -Mode '${mode}' -PayloadBase64 '${Buffer.from(JSON.stringify({sid,...payload})).toString('base64')}'`));
- const guid='b9e86298-7324-4f93-9066-faf25aa1c0a3';
+ const plans=require('../shared/power-plans.json');
+ const guid=plans.find(p=>p.id==='lagophone').guid;
+ const adaptive=plans.find(p=>p.id==='adaptive').guid;
  const systemFile="(Join-Path $env:ProgramData 'LAGOPHONE\\optimization-state.json')";
  const systemHash=()=>ps(`(Get-FileHash -LiteralPath ${systemFile} -Algorithm SHA256).Hash`);
  const power=()=>run('inspect',{scope:'power'});
@@ -197,11 +220,17 @@ test('standalone LAGOPHONE power plan applies while system journal needs recover
   assert.equal(run('inspect').needsRecovery,true);
   const hash=systemHash();const result=apply('lagophone');assert.equal(result.ok,true,JSON.stringify(result));
   assert.equal(power().power,guid,'Own plan must actually become active');assert.equal(systemHash(),hash,'Do not touch the pending system journal');
-  const alternate=Object.entries(power().plans).find(([id,available])=>available&&id!=='lagophone')[0];
+  const adaptiveResult=apply('adaptive');assert.equal(adaptiveResult.ok,true,JSON.stringify(adaptiveResult));
+  const active=power();assert.equal(active.power,adaptive);assert.equal(active.active,true);assert.equal(active.needsRecovery,false);
+  const alternate=Object.entries(active.plans).find(([id,available])=>available&&!['adaptive','lagophone'].includes(id))[0];
   assert.equal(apply(alternate).ok,true);assert.notEqual(power().power,guid);
   assert.equal(apply('lagophone').ok,true,'Return to an already created owned scheme without restoring anything first');
   assert.equal(power().power,guid);assert.equal(systemHash(),hash);
+  assert.equal(apply('adaptive').ok,true,'Reuse the other clone without overwriting it');
+  assert.equal(power().power,adaptive);
   assert.equal(run('restore',{scope:'power'}).ok,true);assert.equal(power().power,before.power);
+  const list=ps('& powercfg.exe /list').toLowerCase();
+  assert.ok(!list.includes(adaptive)&&!list.includes(guid),'Both owned plans must be removed after rollback');
   assert.equal(systemHash(),hash,'Power recovery must leave system recovery history untouched');
  }finally{
   if(power().active)assert.equal(run('restore',{scope:'power'}).ok,true);

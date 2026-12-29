@@ -1,10 +1,11 @@
 import {playCue,operationCue} from './sounds';
 import {useEffect,useRef,useState} from 'react';
-import {CheckCircle2,Info,LoaderCircle,Zap} from 'lucide-react';
+import {CheckCircle2,Info,LoaderCircle,Undo2,Zap} from 'lucide-react';
 import type {OptimizationStatus} from './Optimization';
 import {withTimeout} from '../shared/optimization-view.mjs';
 import catalog from '../shared/optimization.json';
-const plans=[{id:'keep',name:'Оставить текущий',guid:''},{id:'balanced',name:'Сбалансированный',guid:'381b4222-f694-41f0-9685-ff5bb260df2e'},{id:'high',name:'Высокая производительность',guid:'8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'},{id:'ultimate',name:'Максимальная производительность',guid:'e9a42b02-d5df-448d-aa00-03f14749eb61'},{id:'lagophone',name:'GTM PC Performance',guid:'b9e86298-7324-4f93-9066-faf25aa1c0a3'}];
+import plans from '../shared/power-plans.json';
+import './power-plan.css';
 type Status=OptimizationStatus & {plans?:Record<string,boolean>};
 export function PowerPlan({native,version,mismatch,value,onChange,onCompleted}:{native:boolean;version:'10'|'11';mismatch:boolean;value:string;onChange:(value:string)=>void;onCompleted:()=>void}){
  const [status,setStatus]=useState<Status|null>(null),[checking,setChecking]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),[failure,setFailure]=useState(''),[message,setMessage]=useState('');
@@ -20,23 +21,58 @@ export function PowerPlan({native,version,mismatch,value,onChange,onCompleted}:{
  }
  useEffect(()=>{void refresh();const check=()=>{if(!document.hidden)void refresh()};window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);return()=>{window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)}},[native]);
  useEffect(()=>{if(error||(!busy&&!status?.running))return;const timer=setInterval(()=>void refresh(),2000);return()=>clearInterval(timer)},[busy,status?.running,error]);
- const selected=plans.find(plan=>plan.id===value)!;
+ const selected=plans.find(plan=>plan.id===value);
+ const current=plans.find(plan=>plan.guid&&plan.guid===status?.power?.toLowerCase()&&status.plans?.[plan.id]!==false);
  const alreadyActive=!!selected?.guid&&status?.power?.toLowerCase()===selected.guid;
  const running=busy||!!status?.running&&!error;
  const available=status?.plans?.[value]!==false;
- const disabled=!native||running||checking||!status?.ok||!!error||mismatch||value==='keep'||alreadyActive||!available||!!status?.needsRecovery;
+ const wrongVersion=mismatch||!!status?.windows&&status.windows.version!==version;
+ const blocked=!native||running||checking||!status?.ok||!!error||wrongVersion;
+ const disabled=blocked||!selected||value==='keep'||alreadyActive||!available||!!status?.needsRecovery;
+ const canRestore=!!(status?.active||status?.needsRecovery);
  async function execute(restore=false){
+  if(restore?blocked||!canRestore:disabled)return;
   setBusy(true);setError('');setFailure('');setMessage('');
   try{
    const result=restore?await window.lagophone!.restorePowerOptimization():await window.lagophone!.optimize({scope:'power',profile:'basic',power:value,game:'none',sysmain:false,uses:Object.fromEntries(catalog.features.map(feature=>[feature.id,true])),selected:['power']},version);
    operationCue(result);
-   setMessage(result.cancelled?'Действие отменено.':result.ok?(restore?'Прерванная настройка питания восстановлена.':result.report.find(row=>row.id==='power')?.message||'План питания применён.'):'');
-   if(!result.ok)setFailure(result.error||result.report.find(row=>row.status==='error')?.message||'Не удалось применить план питания.');
-   // Read only power state. A failed or interrupted system-tweak audit cannot hold this card locked.
-   await refresh();onCompleted();
-  }catch(e){playCue('error');setFailure((e as Error).message)}finally{setBusy(false);setStatus(previous=>previous?{...previous,running:false,operation:null}:previous)}
+   if(result.cancelled)setMessage('Действие отменено.');
+   else if(result.ok){
+    if(restore){setMessage('Исходный план питания восстановлен.');onChange('keep')}
+    else if(result.noChanges)setMessage(result.report.find(row=>row.id==='power')?.message||'План не изменён.');
+   }else setFailure(result.error||result.report.find(row=>row.status==='error')?.message||(restore?'Не удалось вернуть исходный план питания.':'Не удалось применить план питания.'));
+  }catch(e){playCue('error');setFailure((e as Error).message)}finally{
+   if(reading.current)await reading.current;
+   await refresh();setBusy(false);onCompleted();
+  }
  }
  const phase=status?.operation?.phase;
- const buttonLabel=running?(status?.operation?.mode&&status.operation.mode!=='power'?'Дождитесь текущей операции':phase==='confirmation'?'Подтвердите применение в окне Windows':phase==='windows'?'Windows применяет план…':'Подготовка плана питания…'):checking?'Проверка питания…':alreadyActive?'План уже активен':'Применить только питание';
- return <section className="power-first" aria-label="План питания"><div><span className="eyebrow">РЕЖИМ РАБОТЫ ПК</span><h2><Zap size={22}/>План питания</h2><p>Применяется отдельно. Ранее установленные твики сохраняются.</p></div><div><select aria-label="План питания" value={value} disabled={running} onChange={event=>{onChange(event.target.value);setMessage('')}}>{plans.map(plan=><option key={plan.id} value={plan.id} disabled={plan.id!=='keep'&&status?.plans?.[plan.id]===false}>{plan.name}{status?.plans?.[plan.id]===false?' — недоступен на этом ПК':''}</option>)}</select><button className="button primary" disabled={disabled} onClick={()=>void execute()}>{running||checking?<LoaderCircle className="spin" size={16}/>:alreadyActive?<CheckCircle2 size={16}/>:<Zap size={16}/>}<span>{buttonLabel}</span></button><small>{value==='lagophone'?'При работе от сети минимум и максимум производительности процессора установлены на 100 %. Энергосбережение PCIe отключено. Возможны больший нагрев и расход энергии.':'Производительный план может увеличить нагрев и расход энергии.'}</small>{mismatch&&<p role="alert">Выберите установленную версию Windows.</p>}{message&&<p className="power-message" role="status">{message}</p>}{(error||failure)&&<div className="power-error" role="alert"><p><Info size={14}/>{error||failure}</p><button className="button secondary" disabled={running||checking} onClick={()=>void refresh()}>Повторить проверку</button></div>}{status?.needsRecovery&&!running&&<div className="power-error"><p>Прервана отдельная операция питания. Системные твики восстанавливать не нужно.</p><button className="button secondary" onClick={()=>void execute(true)}>Завершить прерванную настройку питания</button></div>}</div></section>;
+ const buttonLabel=running?(status?.operation?.mode&&status.operation.mode!=='power'?'Дождитесь текущей операции':phase==='confirmation'?'Ожидание подтверждения…':phase==='windows'?'Windows применяет план…':'Подготовка плана питания…'):checking?'Проверка питания…':alreadyActive?'План уже активен':'Применить только питание';
+ return <section className="power-first" aria-label="План питания">
+  <div>
+   <span className="eyebrow">РЕЖИМ РАБОТЫ ПК</span>
+   <h2><Zap size={22}/>План питания</h2>
+   <p>Применяется отдельно. Ранее установленные твики сохраняются.</p>
+   {native&&status?.ok&&status.power&&!error&&<p className="power-current" role="status">Сейчас действует <strong>{current?.name||'Другой план Windows'}</strong></p>}
+  </div>
+  <div>
+   <select aria-label="План питания" aria-describedby="plan-description" value={value} disabled={running} onChange={event=>{onChange(event.target.value);setMessage('');setFailure('')}}>
+    {plans.map(plan=><option key={plan.id} value={plan.id} disabled={plan.id!=='keep'&&status?.plans?.[plan.id]===false}>{plan.name}{status?.plans?.[plan.id]===false?' — недоступен на этом ПК':''}</option>)}
+   </select>
+   <small id="plan-description">{selected?.detail}</small>
+   <button className="button primary" disabled={disabled} onClick={()=>void execute()}>
+    {running||checking?<LoaderCircle className="spin" size={16}/>:alreadyActive?<CheckCircle2 size={16}/>:<Zap size={16}/>}<span>{buttonLabel}</span>
+   </button>
+   {wrongVersion&&<p role="alert">Выберите установленную версию Windows.</p>}
+   {message&&<p className="power-message" role="status">{message}</p>}
+   {(error||failure)&&<div className="power-error" role="alert">
+    <p><Info size={14}/>{error||failure}</p>
+    <button className="button secondary" disabled={running||checking} onClick={()=>{setFailure('');void refresh()}}>Повторить проверку</button>
+   </div>}
+   {canRestore&&<div className="power-restore">
+    <p>{status?.needsRecovery?'Предыдущее изменение питания прервано. ':''}GTM PC вернёт план, действовавший до первого изменения, и удалит созданные копии.</p>
+    <button className="button secondary" disabled={blocked} onClick={()=>void execute(true)}><Undo2 size={15}/>Вернуть исходный план</button>
+   </div>}
+  </div>
+ </section>;
 }

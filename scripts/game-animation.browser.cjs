@@ -47,6 +47,8 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  };
  await send('Page.enable');await send('Runtime.enable');await send('Emulation.setFocusEmulationEnabled',{enabled:true});
  const hardware={demo:false,version:'11',build:'26100',cpu:'AMD Ryzen 5 5600X',gpu:['NVIDIA GeForce RTX 3060'],gpuDrivers:[{name:'NVIDIA GeForce RTX 3060',version:'580.0'}],board:'B550',vendor:'ASRock',network:[{name:'Realtek PCIe GbE'}],audio:[{name:'Realtek Audio'}],ram:32,disks:[]};
+ hardware.slots=2;
+ hardware.memory=Array.from({length:2},()=>({manufacturer:'Kingston',partNumber:'KF432C16',capacityGiB:16,configuredSpeed:2666,speed:3200}));
  const {buildDriverCatalog}=await import(pathToFileURL(path.join(root,'shared/drivers.mjs')).href);
  const categories=buildDriverCatalog(hardware,'11');
  const securityFixture={supported:true,checkedAt:'2026-11-06T10:30:00Z',firmware:'uefi',secureBoot:{enabled:true,source:'firmware',issue:null},tpm:{present:true,version:'2.0',enabled:true,ready:true,lockedOut:false,source:'tbs'}};
@@ -60,6 +62,14 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  if(!sessionStorage.getItem('theme-migration-checked')){localStorage.setItem('lagophone-theme','purple');sessionStorage.setItem('theme-migration-checked','1')}
  window.__testSettings=async()=>{document.querySelector('[aria-label="Общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testCloseSettings=async()=>{document.querySelector('[aria-label="Закрыть общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testTheme=async theme=>{await window.__testSettings();const select=document.querySelector('[aria-label="Цветовая тема"]');select.value=theme;select.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()};window.__testToggleEffects=async()=>{await window.__testSettings();document.querySelector('[aria-label="Анимации приложения"]').click();await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()}
  window.lagophone={fpsStatus:async()=>JSON.parse(JSON.stringify(window.__fps)),setFpsEnabled:async enabled=>{window.__fpsToggles.push(enabled);window.__fps.enabled=enabled;return JSON.parse(JSON.stringify(window.__fps))},addFpsGame:async()=>{window.__fpsAdded=true;return JSON.parse(JSON.stringify(window.__fps))},windowChrome:sessionStorage.getItem('test-window-chrome')==='true',setWindowTheme:async theme=>{window.__windowTheme=theme},onAppDialog:callback=>{window.__dialogListener=callback;return()=>{window.__dialogListener=null}},respondAppDialog:async(id,response)=>{if(window.__dialogReplyError){window.__dialogReplyError=false;throw Error('IPC unavailable')}window.__dialogReplies.push({id,response});window.__dialogListener({closed:id});return true},system:async()=>JSON.parse(JSON.stringify(window.__testHardware)),securityStatus:async()=>{window.__securityCalls++;if(window.__securityError)throw Error('Access denied');return JSON.parse(JSON.stringify(window.__security))},openRecoverySettings:async()=>{window.__recoveryOpened++},onProgress:()=>()=>{},activities:async()=>({items:window.__activityItems||[],warning:''}),restartStatus:async()=>({pending:false}),optimizationStatus:async()=>({ok:true,active:true,needsRecovery:true,remaining:1,checks:[],windows:{version:'11',build:26100}}),powerOptimizationStatus:async()=>({...${JSON.stringify(empty)},power:'381b4222-f694-41f0-9685-ff5bb260df2e',plans:{balanced:true,lagophone:true}}),gameOptimizationStatus:async()=>{window.__inspections=(window.__inspections||0)+1;return structuredClone(window.__game)},
+ gameDriver:async(action,id,version)=>{
+   (window.__driverActions??=[]).push([action,id,version]);
+   if(action==='apply'&&window.__cancelProfile)return {cancelled:true};
+   const row=window.__game.savedGames.find(item=>item.id===id);
+   if(action!=='inspect')row.driverManaged=action==='apply';
+   return {managed:!!row.driverManaged,state:row.driverManaged?'active':'available',message:row.driverManaged?'Максимальная производительность NVIDIA включена. Перезапустите игру.':'Удерживает высокие частоты видеокарты в игре. Могут вырасти нагрев и расход энергии.'};
+ },
+ gameTool:async(action,id,version)=>{window.__lastTool=[action,id,version]},
  chooseOtherGame:async()=>{
    const id=window.__choice;if(!id)return null;
    const gamePath=window.__paths[id]||'E:/My Games/FirstGame.exe';
@@ -188,8 +198,34 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fps-session-card dd')].map(x=>x.textContent)`),['100','65','42']);
   assert.ok(!/Макс/i.test(await evaluate(`document.querySelector('.fps-statistics').textContent`)),'No maximum FPS shown for old history');
   assert.ok(await evaluate(`document.querySelector('.fps-duration').textContent.includes('1 ч 5 мин')`));
-  if(!await evaluate(`document.querySelector('.fps-week')`))await evaluate(`document.querySelector('.fps-session-card>.button').click()`);
+  if(!await evaluate(`document.querySelector('.fps-week')`))await evaluate(`document.querySelector('.fps-session-summary .button').click()`);
   assert.equal(await evaluate(`document.querySelectorAll('.fps-week circle').length`),4);assert.equal(await evaluate(`document.querySelectorAll('.fps-week polyline').length`),2,'Missing days break the line');await choiceShot(prefix+'-weekly');
+  await evaluate(`document.querySelector('.fps-compare-toggle').click()`);
+  if(!await evaluate(`window.__fps.games[0].history?.length`)){
+   await waitFor(`!!document.querySelector('.fps-compare-empty')`,'Daily averages and a live session alone cannot form a comparison');
+   await evaluate(`(()=>{
+     const sample=(id,hoursAgo,average,low1,low01)=>({
+       id,gameId:'fortnite',startedAt:new Date(Date.now()-hoursAgo*3600000).toISOString(),
+       endedAt:new Date(Date.now()-hoursAgo*3600000+1800000).toISOString(),
+       alive:false,partialEnd:false,partial:id==='first',durationMs:1800000,
+       frames:low01===null?500:10000,average,low1,low01
+     });
+     window.__fps.games[0].history=[sample('last',1,100,54.4,34),sample('first',3,75,60,null),sample('middle',2,80,68,34)];
+     window.dispatchEvent(new Event('focus'));
+   })()`);
+  }
+  await waitFor(`document.querySelector('.fps-comparison select[name=before]')?.value==='middle'`,'Automatically compare latest two completed sessions');
+  const deltas=()=>evaluate(`[...document.querySelectorAll('.fps-comparison .fps-delta')].map(e=>e.textContent)`);
+  assert.deepEqual(await deltas(),['+25%','−20%','0%']);
+  await evaluate(`document.querySelector('.fps-comparison').scrollIntoView({block:'center'})`);
+  await choiceShot(prefix+'-comparison');
+  const chooseSession=async(name,id)=>evaluate(`(()=>{const el=document.querySelector('.fps-comparison select[name=${name}]');el.value='${id}';el.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+  await chooseSession('before','first');
+  await chooseSession('after','middle');
+  assert.deepEqual(await deltas(),['+6,7%','+13,3%','—'],'Missing 0.1% low must never be scored as zero FPS');
+  assert.deepEqual(await evaluate(`[...document.querySelector('.fps-comparison select[name=after]').options].map(option=>option.value)`),['middle','last']);
+  assert.ok(await evaluate(`document.querySelector('.fps-compare-choices').textContent.includes('неполная запись')`));
+  assert.ok(await evaluate(`[...document.querySelectorAll('.fps-session-card,.fps-comparison,.fps-compare-choices select')].every(node=>node.scrollWidth<=node.clientWidth)`),'FPS comparison fits');
   await evaluate(`window.__testSettings()`);await choiceShot(prefix+'-settings');
   await evaluate(`document.querySelector('[aria-label="Собирать статистику FPS"]').click()`);await waitFor(`!document.querySelector('.fps-statistics')`,'Disabling fully hides statistics');assert.equal(await evaluate(`window.__fps.enabled`),false);
   await evaluate(`document.querySelector('[aria-label="Собирать статистику FPS"]').click()`);await waitFor(`!!document.querySelector('.fps-statistics')`,'History restored after enabling');await evaluate(`window.__testCloseSettings()`);
@@ -243,6 +279,13 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
  };
  const checkSystemSecurity=async prefix=>{
+  await evaluate(`document.querySelector('[data-component=ram]').click()`);
+  await waitFor(`document.querySelectorAll('#hardware-details .memory-speeds tbody tr').length===2`,'Details for both memory modules');
+  assert.ok(await evaluate(`document.querySelector('[data-component=ram]').textContent.includes('2666 МТ/с')`),'Card uses configured memory speed');
+  assert.ok(await evaluate(`[...document.querySelectorAll('.memory-speeds tbody tr')].every(row=>row.cells[0].textContent.includes('KF432C16')&&row.cells[1].textContent.includes('2666 МТ/с')&&row.cells[2].textContent.includes('3200 МТ/с'))`),'Display rated and configured rates separately');
+  assert.ok(await evaluate(`!!document.querySelector('#hardware-details .memory-advice')`),'Check firmware when modules run below the reported speed');
+  assert.ok(await evaluate(`document.querySelector('#hardware-details').scrollWidth<=document.querySelector('#hardware-details').clientWidth`),'RAM module table fits');
+  await choiceShot(prefix+'-memory');
   const refresh=async value=>{await evaluate(`window.__security=${JSON.stringify(value)};document.querySelector('.system-security .section-heading button').click()`);await waitFor(`document.querySelector('.system-security').getAttribute('aria-busy')==='false'`,'Security read completes')};
   await waitFor(`document.querySelector('[data-security="tpm"]>strong')?.textContent==='TPM 2.0 готов'`,'Security status after mounting');
   assert.equal(await evaluate(`document.querySelector('[data-security="secure-boot"]>strong').textContent`),'Включён');
@@ -473,6 +516,23 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  assert.equal(await gameCount(),3);
  assert.equal(await evaluate(`document.querySelectorAll('.library-game [data-ready="true"]').length`),3);
  await shot('library-three');
+ const csDriver='[data-game-id=cs2] .game-driver';
+ await evaluate(`document.querySelector('${csDriver} .driver-toggle').click()`);
+ await waitFor(`!!document.querySelector('${csDriver} .driver-actions .button')`,'NVIDIA inspection');
+ assert.deepEqual(await evaluate('window.__driverActions'),[['inspect','cs2','11']]);
+ await shot('nvidia-opt-in');
+ await evaluate('window.__cancelProfile=true');
+ await click('Макс. производительность');
+ assert.equal(await evaluate(`!!document.querySelector('${csDriver} .driver-toggle [aria-label]')`),false);
+ await evaluate('window.__cancelProfile=false');
+ await click('Макс. производительность');
+ await waitFor(`!!document.querySelector('${csDriver} .driver-toggle [aria-label]')`,'Confirmed NVIDIA profile');
+ await click('Вернуть настройки NVIDIA');
+ assert.deepEqual(await evaluate('window.__driverActions.at(-1)'),['restore','cs2','11']);
+ await evaluate(`document.querySelector('${csDriver} .driver-toggle').click();document.querySelector('.game-settings summary').click()`);
+ await click('Графика');
+ assert.deepEqual(await evaluate('window.__lastTool'),['graphics',null,'11']);
+ await evaluate(`document.querySelector('.game-settings summary').click()`);
  await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});
  assert.ok(await evaluate(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`),'Library fits the minimum desktop window');
  await shot('library-minimum');
@@ -752,5 +812,35 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate(`document.querySelector('.brand-intro').click()`);
  await waitFor(`!document.querySelector('.brand-intro')&&!document.querySelector('.app-shell').inert`,'Click skips the repeated launch');
  assert.equal(await evaluate(`window.__cues.length`),1);
+ await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+   Object.assign(window.__testHardware,{version:'10',build:'19045',gpu:['AMD Radeon RX 6600'],gpuVendors:['VEN_1002']});
+   const windows={version:'10',build:19045};
+   window.__game.windows=windows;
+   window.lagophone.optimizationStatus=async()=>({ok:true,active:false,remaining:0,checks:[],windows});
+   window.lagophone.powerOptimizationStatus=async()=>({ok:true,active:false,remaining:0,checks:[],windows,plans:{adaptive:true}});
+   localStorage.setItem('lagophone-windows-version','10');
+ `});
+ const rerun=await evaluate('performance.timeOrigin');
+ await send('Page.reload');
+ await waitFor(`performance.timeOrigin!==${rerun}&&!!document.querySelector('.app-shell')&&!!document.querySelector('.brand-intro')`,'Windows 10 startup');
+ await evaluate(`document.querySelector('.brand-intro').click()`);
+ await waitFor(`!document.querySelector('.brand-intro')&&document.querySelector('[data-component=gpu]')?.textContent.includes('6600')`,'Radeon desktop');
+ await click('Оптимизация игр');
+ await waitFor(`!!document.querySelector('[data-game-id=cs2] .driver-toggle:not(:disabled)')`,'Windows 10 game profile');
+ await evaluate(`document.querySelector('[data-game-id=cs2] .driver-toggle').click();document.querySelector('.game-settings summary').click()`);
+ assert.equal(await evaluate(`document.querySelectorAll('.game-settings button').length`),1);
+ await click('Автозагрузка');
+ assert.deepEqual(await evaluate('window.__lastTool'),['startup',null,'10']);
+ await click('Скопировать путь');
+ assert.deepEqual(await evaluate('window.__lastTool'),['copy','cs2','10']);
+ await click('AMD Software');
+ assert.deepEqual(await evaluate('window.__lastTool'),['amd','cs2','10']);
+ await shot('windows-10-radeon');
+ await click('Твики');
+ await waitFor(`!!document.querySelector('.tw-select-profile:not(:disabled)')&&!!document.querySelector('[data-step="activity-sync"]')`,'Windows 10 tweak library');
+ assert.equal(await evaluate(`!!document.querySelector('[data-step="taskbar-left"]')`),false);
+ await chooseProfiles();
+ assert.match(await evaluate(`document.querySelector('[data-profile=balanced]').textContent`),/новости/);
+ await shot('windows-10-profiles');
  console.log('PASS: intro, artwork, quiet sounds, navigation, persistent game profiles, targeted repair and removal, FPS, driver recommendations, tweaks, activity, themes and OS selection');
 })().catch(e=>{console.error(e);if(process.env.GITHUB_ACTIONS)console.log('::error title=Browser assertion details::'+String(e.stack||e).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A'));process.exitCode=1}).finally(()=>{clearTimeout(deadline);ws?.close();browser.kill('SIGKILL');server.kill();console.log('Browser snapshots: '+output)});

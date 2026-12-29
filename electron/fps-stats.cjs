@@ -86,7 +86,32 @@ function createFpsStore(file){
  function ingest(rows){let changed=false;for(const raw of rows||[]){const value=cleanSession(raw);if(value){sessions.set(value.id,value);changed=true}}return changed}
  function finish(){for(const value of sessions.values())if(value.alive){value.alive=false;value.partialEnd=true;value.endedAt=value.lastAt}}
  async function save(){const latest=new Map();for(const value of sessions.values())if(!latest.has(value.gameId)||value.startedAt>latest.get(value.gameId).startedAt)latest.set(value.gameId,value);const cutoff=Date.now()-8*86400000;for(const [id,value] of sessions)if(Date.parse(value.lastAt)<cutoff&&latest.get(value.gameId)!==value)sessions.delete(id);const data=JSON.stringify({version:2,sessions:[...sessions.values()].slice(-500)});saveTask=saveTask.catch(()=>{}).then(async()=>{const target=file();await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target+'.tmp',data);await fs.rename(target+'.tmp',target)});await saveTask}
- function snapshot(){const all=[...sessions.values()],latest=new Map();for(const s of all)if(!latest.has(s.gameId)||s.startedAt>latest.get(s.gameId).startedAt)latest.set(s.gameId,s);return {games:[...latest.values()].sort((a,b)=>b.startedAt.localeCompare(a.startedAt)).map(s=>({...publicSession(s),week:weekFor(all,s.gameId)}))}}
+ // Reuse summaries between the renderer's two-second polls. Each new worker
+ // observation replaces its session object, so corrected captures invalidate it.
+ const completed=new WeakMap();
+ function summary(session){
+   if(session.alive)return publicSession(session);
+   if(!completed.has(session))completed.set(session,publicSession(session));
+   return completed.get(session);
+ }
+ function snapshot(){
+   const now=new Date(),cutoff=new Date(now);
+   cutoff.setHours(0,0,0,0);
+   cutoff.setDate(cutoff.getDate()-6);
+   const start=cutoff.toISOString(),byGame=new Map();
+   for(const session of sessions.values()){
+     if(!byGame.has(session.gameId))byGame.set(session.gameId,[]);
+     byGame.get(session.gameId).push(session);
+   }
+   const games=[];
+   for(const [gameId,rows] of byGame){
+     rows.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
+     const history=rows.filter(s=>s.startedAt>=start&&!s.alive&&!s.partialEnd&&s.endedAt&&s.endedAt>=s.startedAt)
+       .slice(0,30).map(summary);
+     games.push({...summary(rows[0]),week:weekFor(rows,gameId,now),history});
+   }
+   return {games:games.sort((a,b)=>b.startedAt.localeCompare(a.startedAt))};
+ }
  return {load,ingest,finish,save,snapshot};
 }
 module.exports={metrics,cleanSession,publicSession,weekFor,createFpsStore};

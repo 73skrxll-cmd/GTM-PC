@@ -22,6 +22,7 @@ import {SystemSecurity} from './SystemSecurity';
 import {FpsStatistics,FpsNotice,useFps} from './FpsStatistics';
 import {GeneralSettings} from './GeneralSettings';
 import {HardwareDetails} from './HardwareDetails';
+import {memoryReport,type MemoryModule} from '../shared/memory.mjs';
 import {TweakGuide} from './TweakGuide';
 import {ActivityMenu} from './Activity';
 import type {ActivityTarget} from '../shared/activity-target.mjs';
@@ -33,9 +34,9 @@ import './interface.css';
 
 const GameLibrary=React.lazy(()=>import('./GameLibrary').then(module=>({default:module.GameLibrary})));
 type Version = '10'|'11';
-export type System = { demo: boolean; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:{manufacturer?:string;partNumber?:string}[]; ramSpeed?:number; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
+export type System = { demo: boolean; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:MemoryModule[]; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
 type Progress = {id:string;percent:number|null;bytes:number};
-const sample:System={demo:true,architecture:'x64',version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,ramSpeed:3200,slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
+const sample:System={demo:true,architecture:'x64',version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,memory:[{capacityGiB:16,configuredSpeed:3200,speed:3200},{capacityGiB:16,configuredSpeed:3200,speed:3200}],slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
 const navigation=[
  {id:'system',title:'Система',icon:LayoutGrid},
  {id:'tweaks',title:'Твики',icon:Settings2},
@@ -247,7 +248,7 @@ function App(){
   <div className="hardware-grid">
    <Hardware component="cpu" onSelect={selectHardware} selected={hardwareSelection?.component==='cpu'} icon={Cpu} label="ПРОЦЕССОР" name={system.cpu||'Не определён'} detail={`${system.cores||'—'} ядер / ${system.threads||'—'} потоков`} brands={brandsFor('Процессор')}/>
    <Hardware component="gpu" onSelect={selectHardware} selected={hardwareSelection?.component==='gpu'} icon={Monitor} label="ВИДЕОКАРТА" name={gpu} detail="Графический адаптер" brands={brandsFor('Видеокарта')}/>
-   <Hardware component="ram" onSelect={selectHardware} selected={hardwareSelection?.component==='ram'} icon={MemoryStick} label="ОПЕРАТИВНАЯ ПАМЯТЬ" name={`${system.ram||'—'} ГБ RAM`} detail={`${system.ramSpeed||'—'} МГц · установлено модулей: ${system.slots||'—'}`} brands={brandsFor('Память')}/>
+   <Hardware component="ram" onSelect={selectHardware} selected={hardwareSelection?.component==='ram'} icon={MemoryStick} label="ОПЕРАТИВНАЯ ПАМЯТЬ" name={`${system.ram||'—'} ГБ RAM`} detail={memoryReport(system).detail} brands={brandsFor('Память')}/>
    <Hardware component="board" onSelect={selectHardware} selected={hardwareSelection?.component==='board'} icon={Layers3} label="МАТЕРИНСКАЯ ПЛАТА" name={system.board||'Не определена'} detail={system.vendor||'Производитель не определён'} brands={brandsFor('Материнская плата')}/>
    <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>`${d.size} ГБ · ${d.type}`).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
    <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'x64'}`} platform={system.version}/>
@@ -261,7 +262,7 @@ function App(){
  {<div hidden={page!=='tweaks'}><OptimizationPanel active={page==='tweaks'} native={native} version={version} actualVersion={system.version} build={system.build} mismatch={mismatch} status={optState} error={optError} checking={checkingOptimization} onRefresh={refreshOptimization} onProgressOpen={setTweakProgressOpen} onOperationFinished={response=>{operationCue(response);setOptState(previous=>previous?{...previous,running:false,operation:null}:previous);setActivityRevision(value=>value+1)}}/><details hidden={page!=='tweaks'} className="manual-tools"><summary>Дополнительные инструменты Windows и очистка</summary><p>Эти действия выполняются отдельно от обратимого профиля. Очистка файлов необратима.</p><div className="tool-grid">{tweaks.filter(t=>['temp','apps','optimize','startup'].includes(t.id)).map(t=><article className="tool-card" data-action-id={t.id} key={t.id}><div className="tool-top"><span className="tile-icon"><t.icon size={22}/></span><span className="tag">{t.tag}</span></div><h3>{t.name}</h3><p>{t.desc}</p><button disabled={!!busy||mismatch} className="button secondary" onClick={()=>setConfirm(t.id)}>{busy===t.id?'Выполнение…':t.button}<ArrowUpRight size={14}/></button></article>)}</div></details></div>}
  {page==='apps'&&<ApplicationCatalog installed={installed} error={installedError} query={query} setQuery={setQuery}
    category={category} setCategory={setCategory} busy={busy} progress={progress} open={open} download={download}/>}
- <div key="game-workspace" hidden={page!=='gaming'}><React.Suspense fallback={<p>Загрузка библиотеки игр…</p>}><GameLibrary activityRequest={activityRoute?.page==='gaming'?{game:activityRoute.game,request:activityRoute.request}:undefined} native={native} active={page==='gaming'} version={version} mismatch={mismatch} onCompleted={()=>setActivityRevision(value=>value+1)}/></React.Suspense></div>
+ <div key="game-workspace" hidden={page!=='gaming'}><React.Suspense fallback={<p>Загрузка библиотеки игр…</p>}><GameLibrary system={system} activityRequest={activityRoute?.page==='gaming'?{game:activityRoute.game,request:activityRoute.request}:undefined} native={native} active={page==='gaming'} version={version} mismatch={mismatch} onCompleted={()=>setActivityRevision(value=>value+1)}/></React.Suspense></div>
  <div key="driver-workspace" hidden={page!=='drivers'}><Drivers active={page==='drivers'} system={system} version={version} installed={installed} onCompleted={ok=>{setActivityRevision(value=>value+1);if(ok)void refresh()}}/></div>
  <div className="workspace-end" aria-hidden="true"/>
 

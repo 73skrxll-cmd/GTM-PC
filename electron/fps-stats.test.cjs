@@ -89,3 +89,31 @@ test('0.1% low requires 1000 intervals and uses the slowest subset without a pea
  assert.equal(Object.hasOwn(sample,'maximum'),false);
  assert.equal(metrics(row({count:999,sumMs:9990,histogram:{100:999}})).low01,null);
 });
+test('FPS checks the installed build before probing games or launching PresentMon',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'gtm-fps-compat-'));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const app={getPath:()=>dir};
+ const file=path.join(dir,'fps-settings.json'),saved=JSON.stringify({enabled:true,custom:[]});
+ await fs.writeFile(file,saved);
+ for(const windowsBuild of [10240,14393,15063,19045,22000,26100,NaN]){
+  let polls=0,workers=0;
+  const controller=createFpsController({app,platform:'win32',windowsBuild,runFile:(_exe,_args,_opts,cb)=>{
+   polls++;cb(null,'"chrome.exe","12"');
+  },spawnProcess:()=>{workers++;throw Error('No game should be running')}});
+  try{
+   await controller.start();
+   const state=await controller.status(),expected=windowsBuild>=15063;
+   assert.equal(state.supported,expected,String(windowsBuild));
+   assert.equal(state.enabled,expected);
+   assert.equal(state.phase,expected?'waiting-game':'unavailable');
+   if(!expected){
+    assert.match(state.message,/15063/);
+    assert.equal((await controller.setEnabled(true)).enabled,false);
+    assert.equal((await controller.addGame('Example.exe')).supported,false);
+    assert.equal(await fs.readFile(file,'utf8'),saved);
+   }
+   assert.equal(polls,expected?1:0);
+   assert.equal(workers,0);
+  }finally{await controller.stop()}
+ }
+});

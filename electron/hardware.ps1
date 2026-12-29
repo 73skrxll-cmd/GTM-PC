@@ -9,7 +9,7 @@ $pc=Get-CimInstance Win32_ComputerSystem
 $board=Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1
 $architecture=if(![Environment]::Is64BitOperatingSystem){'x86'}elseif($cpu.Architecture -eq 12){'arm64'}elseif($cpu.Architecture -eq 9){'x64'}else{'unknown'}
 $controllers=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
-$ram=@(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
+$ram=@(Get-CimInstance Win32_PhysicalMemory -Property Manufacturer,PartNumber,Capacity,ConfiguredClockSpeed,Speed -ErrorAction SilentlyContinue)
 $disk=@()
 try {
   $disk=@(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
@@ -46,7 +46,10 @@ $network=@(
   audio=@(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | ForEach-Object {@{name=$_.Name}})
   bluetooth=@($pnp | Where-Object {$_.PNPClass -eq 'Bluetooth' -and $_.PNPDeviceID -like 'USB*'} | ForEach-Object {@{name=$_.Name;hardwareId=(Vendor-Code $_.PNPDeviceID)}})
   manufacturer=$pc.Manufacturer;model=$pc.Model
-  ram=[math]::Round($pc.TotalPhysicalMemory/1GB);ramSpeed=($ram | Select-Object -First 1).Speed;slots=$ram.Count
-  memory=@($ram | ForEach-Object {@{manufacturer=$_.Manufacturer;partNumber=$_.PartNumber}})
+  ram=[math]::Round($pc.TotalPhysicalMemory/1GB);slots=$ram.Count
+  memory=@($ram | ForEach-Object {
+    @{manufacturer=$_.Manufacturer;partNumber=$_.PartNumber;capacityGiB=[math]::Round($_.Capacity/1GB,2)
+      configuredSpeed=$_.ConfiguredClockSpeed;speed=$_.Speed}
+  })
   disks=$disk;uptime=[math]::Floor(((Get-Date)-$os.LastBootUpTime).TotalHours)
 } | ConvertTo-Json -Depth 4 -Compress

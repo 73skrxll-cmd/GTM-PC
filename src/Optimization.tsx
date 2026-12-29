@@ -11,8 +11,8 @@ import {PowerPlan} from './PowerPlan';
 import {playCue} from './sounds';
 import './tweak-library.css';
 
-export type OptimizationResult={restart?:RestartRequest|null;ok:boolean;error?:string;cancelled?:boolean;restored?:boolean;noChanges?:boolean;report:{id:string;status:string;message:string}[]};
-export type OptimizationStatus={savedGames?:{id:string;gamePath:string;available?:boolean}[];removingGame?:string;pendingGame?:boolean;appliedTargets?:{id:string;gamePath?:string;power?:string;enabled:boolean}[];windows?:{version:'10'|'11';build:number};audit?:OptimizationAudit;profileAudit?:ProfileAudit;ok:boolean;error?:string;active:boolean;needsRecovery?:boolean;profile?:string;remaining:number;availability?:Record<string,{available:boolean;reason?:string}>;created?:string;power?:string;checks:{id:string;enabled:boolean}[];last?:OptimizationResult & {date:string;mode:string};running?:boolean;operation?:{mode:string;phase:string;startedAt:number}|null};
+export type OptimizationResult={driverRestored?:boolean;restart?:RestartRequest|null;ok:boolean;error?:string;cancelled?:boolean;restored?:boolean;noChanges?:boolean;report:{id:string;status:string;message:string}[]};
+export type OptimizationStatus={savedGames?:{id:string;gamePath:string;available?:boolean;driverManaged?:boolean}[];removingGame?:string;pendingGame?:boolean;appliedTargets?:{id:string;gamePath?:string;power?:string;enabled:boolean}[];windows?:{version:'10'|'11';build:number};audit?:OptimizationAudit;profileAudit?:ProfileAudit;ok:boolean;error?:string;active:boolean;needsRecovery?:boolean;profile?:string;remaining:number;availability?:Record<string,{available:boolean;reason?:string}>;created?:string;power?:string;checks:{id:string;enabled:boolean}[];last?:OptimizationResult & {date:string;mode:string};running?:boolean;operation?:{mode:string;phase:string;startedAt:number}|null};
 export type OptimizationInput={scope?:'game'|'power';profile:string;uses:Record<string,boolean>;power:string;game:string;sysmain:boolean;selected:string[]};
 type Step=typeof catalog.steps[number];
 type Profile=typeof catalog.profiles[number];
@@ -25,7 +25,7 @@ type Review={profile?:Profile;options:string[];checked:Set<string>};
 const order=['Игры','Интерфейс','Мышь и клавиатура','Службы','Автозагрузка','Фоновые процессы','Проводник','Панель задач','Поиск','Конфиденциальность','Рекомендации','Microsoft Edge','Устройства','Экспериментальные'];
 const preview=[
  ['Для повседневной работы','Включает игровой режим','Убирает советы и подборки Windows','Сохраняет службы и устройства'],
- ['Для работы и игр','Все твики базового профиля','Убирает анимацию окон и виджеты','Отключает предзагрузку Edge'],
+ ['Для работы и игр','Все твики базового профиля','Убирает анимацию окон','Отключает предзагрузку Edge'],
  ['Для игрового ПК','Все твики среднего профиля','Отключает запись игр и облачный поиск','Останавливает фоновые расширения Edge']
 ];
 function toggle(set:Set<string>,id:string){
@@ -233,7 +233,10 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
     {!review?<><div className="tw-presets">
      {presets.map(({profile,items})=>{
       const count=items.filter(step=>!applied.has(step.id)).length;
-      const copy=preview[profile.level];
+      const copy=[...preview[profile.level]];
+      if(profile.level===1&&items.some(step=>step.id==='widgets')){
+       copy[2]+=version==='10'?' и новости':' и виджеты';
+      }
       return <button key={profile.id} className="tw-preset" data-profile={profile.id} aria-label={profile.name+' профиль'} onClick={()=>begin(items,profile)}>
        <span className="tw-preset-top"><span className="tw-level" aria-hidden="true">{[0,1,2].map(n=><i key={n} data-lit={n<=profile.level}/>)}</span><ChevronRight size={20}/></span>
        <strong>{profile.name}</strong><span className="tw-purpose">{copy[0]}</span>

@@ -48,6 +48,7 @@ $registry=if($payload.scope -in @('power','game')){@{}}else{Load-RegistryCatalog
 $services=@{spooler='Spooler';bluetooth='bthserv';fax='Fax';search='WSearch';maps='MapsBroker';media='WMPNetworkSvc';'remote-registry'='RemoteRegistry';sysmain='SysMain'}
 $plans=@{balanced='381b4222-f694-41f0-9685-ff5bb260df2e';high='8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c';ultimate='e9a42b02-d5df-448d-aa00-03f14749eb61'}
 $managedPlan='b9e86298-7324-4f93-9066-faf25aa1c0a3'
+$adaptivePlan='1d8dd762-b401-4812-97d3-1884236debc2'
 function Resolve-RegistryPath($spec) {
   if($spec.hive -eq 'machine'){return "Registry::HKEY_LOCAL_MACHINE\$($spec.path)"}
   return "Registry::HKEY_USERS\$sid\$($spec.path)"
@@ -180,8 +181,12 @@ function Read-State($file=$statePath) {
     } elseif($entry.kind -eq 'service'){
       if(!$services.ContainsKey([string]$entry.id) -or $services[[string]$entry.id] -ne $entry.name -or $entry.before.start -notin @(2,3,4)){throw 'Invalid service backup entry'}
     } elseif($entry.kind -eq 'power'){
-      if($entry.id -ne 'power' -or $entry.before -notmatch '^[0-9a-fA-F-]{36}$' -or ($entry.after -notin $plans.Values -and !(($entry.managed -eq $true -or $entry.reused -eq $true -or $entry.existing -eq $true) -and $entry.after -eq $managedPlan))){throw 'Invalid power backup entry'}
-      if($entry.reused -eq $true -and !@($state.entries | Where-Object {$_.kind -eq 'power' -and $_.managed -eq $true -and $_.after -eq $managedPlan}).Count){throw 'Missing original owned plan backup'}
+      if($entry.id -ne 'power' -or $entry.before -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or $entry.before -eq $entry.after){throw 'Invalid power backup entry'}
+      $flags=@($entry.managed,$entry.reused,$entry.existing) | Where-Object {$_ -eq $true}
+      if($entry.after -in @($managedPlan,$adaptivePlan)){
+        if(@($flags).Count -ne 1 -or ($entry.after -eq $adaptivePlan -and ($payload.scope -ne 'power' -or $entry.existing))){throw 'Invalid owned power backup'}
+        if($entry.reused -eq $true -and !(Owns-Plan $state $entry.after)){throw 'Missing original owned plan backup'}
+      }elseif($entry.after -notin $plans.Values -or $flags){throw 'Invalid power backup target'}
     } else {throw 'Invalid backup kind'}
   }
   return $state
@@ -215,11 +220,11 @@ function Restore-Entry($entry) {
   } elseif($entry.kind -eq 'power') {
     $current=Active-Plan
     if($current -ne $entry.before){
-      if($current -ne $entry.after){throw 'Power plan changed outside GTM PC'}
+      if($current -ne $entry.after){throw 'План изменён за пределами GTM PC. Верните последний выбранный в программе план и повторите восстановление.'}
       Invoke-PowerCfg /setactive $entry.before | Out-Null
       if($LASTEXITCODE -ne 0 -or (Active-Plan) -ne $entry.before){throw 'Power plan restore failed'}
     }
-    if($entry.managed -eq $true -and $entry.after -eq $managedPlan -and (Power-Exists $entry.after)){
+    if($entry.managed -eq $true -and !$entry.creating -and $entry.after -in @($managedPlan,$adaptivePlan) -and (Power-Exists $entry.after)){
       Invoke-PowerCfg /delete $entry.after | Out-Null
       if($LASTEXITCODE -ne 0 -or (Power-Exists $entry.after)){throw 'Cannot remove the plan created by GTM PC'}
     }
@@ -444,6 +449,39 @@ function Game-Inspect {
   }}
   return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();appliedTargets=@($targets);savedGames=@(if($state){$state.games});removingGame=$state.removingGame;pendingGame=[bool]$state.pendingGame;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
 }
+function Owns-Plan($state,$guid) {
+  return ($state -and @($state.entries | Where-Object {$_.kind -eq 'power' -and $_.managed -eq $true -and !$_.creating -and $_.after -eq $guid}).Count -gt 0)
+}
+function New-PowerEntry($payload,$previousState) {
+  $id=[string]$payload.power
+  $before=Active-Plan
+  if($payload.scope -eq 'power' -and $previousState -and @($previousState.entries).Count -and $before -ne $previousState.entries[-1].after){
+    throw 'План изменён за пределами GTM PC. Верните предыдущий план в Windows перед новым изменением.'
+  }
+  if($id -in @('lagophone','adaptive')){
+    if($id -eq 'adaptive' -and $payload.scope -ne 'power'){throw 'Invalid adaptive plan scope'}
+    $target=if($id -eq 'adaptive'){$adaptivePlan}else{$managedPlan}
+    $owned=Owns-Plan $previousState $target
+    if(Power-Exists $target){
+      if($id -eq 'adaptive' -and !$owned){throw 'Этот идентификатор плана занят. Существующий план не изменён.'}
+      if($before -ne $target){
+        if($owned){return @{id='power';kind='power';before=$before;after=$target;reused=$true}}
+        # The older Performance scheme can also be owned by the system journal.
+        if($payload.scope -eq 'power'){return @{id='power';kind='power';before=$before;after=$target;existing=$true}}
+      }
+      Note 'power' 'skipped' 'План GTM PC уже активен или существует. Изменений нет.'
+      return
+    }
+    if($owned){throw 'Сохранённый план удалён за пределами GTM PC. Сначала верните исходный план.'}
+    # A failed /duplicatescheme must never cause us to delete a foreign scheme.
+    return @{id='power';kind='power';before=$before;after=$target;managed=$true;creating=$true}
+  }
+  if(!$plans.ContainsKey($id)){throw 'Invalid power plan'}
+  $target=$plans[$id]
+  if(!(Power-Exists $target)){throw 'Выбранный план недоступен на этом ПК.'}
+  if($before -eq $target){Note 'power' 'skipped' 'Этот план уже активен.';return}
+  return @{id='power';kind='power';before=$before;after=$target}
+}
 function Power-Inspect {
   $state=Read-State
   $build=[int](Get-ItemPropertyValue -LiteralPath 'Registry::HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -Name CurrentBuildNumber)
@@ -453,6 +491,7 @@ function Power-Inspect {
   $available=@{}
   foreach($id in $plans.Keys){$available[$id]=[bool]($list -match [regex]::Escape($plans[$id]))}
   $available.lagophone=$true
+  $available.adaptive=($list -notmatch [regex]::Escape($adaptivePlan) -or (Owns-Plan $state $adaptivePlan))
   return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();power=$active;plans=$available;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
 }
 function Inspect {
@@ -645,25 +684,8 @@ try {
           if($before.start -eq 4 -and !$before.running){Note $id 'skipped' 'Служба уже отключена.';continue}
           [void]$entries.Add(@{id=$id;kind='service';name=$name;before=$before})
         } elseif($id -eq 'power') {
-          if($payload.power -ne 'lagophone' -and !$plans.ContainsKey([string]$payload.power)){throw 'Invalid power plan'}
-          $available=(Invoke-PowerCfg /list) -join ''
-          if($LASTEXITCODE -ne 0){throw 'Cannot enumerate power plans'}
-          if($payload.power -eq 'lagophone'){
-            if($available -match [regex]::Escape($managedPlan)){
-              $owned=$previousState -and @($previousState.entries | Where-Object {$_.kind -eq 'power' -and $_.managed -eq $true -and $_.after -eq $managedPlan}).Count -gt 0
-              if($owned -and (Active-Plan) -ne $managedPlan){[void]$entries.Add(@{id=$id;kind='power';before=(Active-Plan);after=$managedPlan;reused=$true})}
-              elseif($payload.scope -eq 'power' -and (Active-Plan) -ne $managedPlan){[void]$entries.Add(@{id=$id;kind='power';before=(Active-Plan);after=$managedPlan;existing=$true})}
-              else{Note $id 'skipped' 'План GTM PC уже активен или существует; не перезаписывался.'}
-              continue
-            }
-            [void]$entries.Add(@{id=$id;kind='power';before=(Active-Plan);after=$managedPlan;managed=$true})
-            continue
-          }
-          $target=$plans[[string]$payload.power]
-          if($available -notmatch [regex]::Escape($target)){Note $id 'skipped' 'Выбранный план недоступен на этом ПК. План не создавался.';continue}
-          $before=Active-Plan
-          if($before -eq $target){Note $id 'skipped' 'Этот план уже активен.';continue}
-          [void]$entries.Add(@{id=$id;kind='power';before=$before;after=$target})
+          $transition=New-PowerEntry $payload $previousState
+          if($transition){[void]$entries.Add($transition)}
         }
       }
       # Only the game library saves a new card when the requested settings
@@ -705,21 +727,27 @@ try {
               if($verified.start -ne 4 -or $verified.running){throw 'Service verification failed'}
             } else {
               if($entry.managed -eq $true){
+                $adaptive=$entry.after -eq $adaptivePlan
+                $planName=if($adaptive){'GTM PC Adaptive'}else{'GTM PC Performance'}
                 Invoke-PowerCfg /duplicatescheme $entry.before $entry.after | Out-Null
-                if($LASTEXITCODE -ne 0){throw 'This PC cannot create the GTM PC plan. Select an existing plan instead.'}
-                Invoke-PowerCfg /changename $entry.after 'GTM PC Performance' | Out-Null
-                if($LASTEXITCODE -ne 0){throw 'Cannot name the GTM PC plan'}
+                if($LASTEXITCODE -ne 0){throw 'Не удалось создать план. Выберите один из доступных планов Windows.'}
+                $entry.creating=$false
+                Save-State $state
+                Invoke-PowerCfg /changename $entry.after $planName | Out-Null
+                if($LASTEXITCODE -ne 0){throw 'Не удалось присвоить имя плану GTM PC.'}
+                # Only modify AC settings of a new clone. Adaptive inherits PCIe and all DC values.
+                $cpuGroup='54533251-82be-4824-96c1-47b60b740d00'
                 $settings=@(
-                  @{sub='54533251-82be-4824-96c1-47b60b740d00';setting='893dee8e-2bef-41e0-89c6-b55d0929964c';value=100},
-                  @{sub='54533251-82be-4824-96c1-47b60b740d00';setting='bc5038f7-23e0-4960-96da-33abaf5935ec';value=100},
-                  @{sub='54533251-82be-4824-96c1-47b60b740d00';setting='be337238-0d82-4146-a960-4f3749d470c7';value=2},
-                  @{sub='501a4d13-42af-4429-9fd1-a8218c268e20';setting='ee12f906-d277-404b-b6da-e5fa1a576df5';value=0}
+                  @{sub=$cpuGroup;setting='893dee8e-2bef-41e0-89c6-b55d0929964c';value=$(if($adaptive){5}else{100})},
+                  @{sub=$cpuGroup;setting='bc5038f7-23e0-4960-96da-33abaf5935ec';value=100},
+                  @{sub=$cpuGroup;setting='be337238-0d82-4146-a960-4f3749d470c7';value=$(if($adaptive){1}else{2})}
                 )
+                if(!$adaptive){$settings+=@{sub='501a4d13-42af-4429-9fd1-a8218c268e20';setting='ee12f906-d277-404b-b6da-e5fa1a576df5';value=0}}
                 foreach($setting in $settings){
                   Invoke-PowerCfg /setacvalueindex $entry.after $setting.sub $setting.setting $setting.value | Out-Null
-                  if($LASTEXITCODE -ne 0){throw 'A requested AC power setting is unavailable on this PC'}
+                  if($LASTEXITCODE -ne 0){throw 'Устройство не поддерживает один из параметров питания от сети.'}
                   $key="Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes\$($entry.after)\$($setting.sub)\$($setting.setting)"
-                  if([int](Get-ItemPropertyValue -LiteralPath $key -Name ACSettingIndex) -ne $setting.value){throw 'Power setting verification failed'}
+                  if([int](Get-ItemPropertyValue -LiteralPath $key -Name ACSettingIndex) -ne $setting.value){throw 'Windows не подтвердила значение параметра питания.'}
                 }
               }
               Invoke-PowerCfg /setactive $entry.after | Out-Null

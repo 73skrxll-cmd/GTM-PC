@@ -5,7 +5,7 @@ if($errors.Count){throw ($errors | Out-String)}
 # Import actual production definitions, but never execute the Windows mutation entrypoint.
 foreach($node in $ast.FindAll({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst]},$false)){Invoke-Expression $node.Extent.Text}
 $script:FixtureRoot=$PSScriptRoot
-foreach($node in $ast.FindAll({param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -in @('$registry','$services','$plans','$managedPlan','$gameExecutables')},$false)){Invoke-Expression ($node.Extent.Text.Replace('$PSScriptRoot','$script:FixtureRoot'))}
+foreach($node in $ast.FindAll({param($n) $n -is [Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -in @('$registry','$services','$plans','$managedPlan','$adaptivePlan','$gameExecutables')},$false)){Invoke-Expression ($node.Extent.Text.Replace('$PSScriptRoot','$script:FixtureRoot'))}
 $sid='S-1-5-21-1-2-3-1000'
 $root=Join-Path ([IO.Path]::GetTempPath()) ('lagophone-test-'+[guid]::NewGuid().ToString())
 New-Item -ItemType Directory -Path $root | Out-Null
@@ -39,14 +39,15 @@ function Invoke-PowerCfg {
  switch($op){
   '/setactive' {$script:active=$guid}
   '/list' {$script:existingPlans.Keys | ForEach-Object {Write-Output $_}}
-  '/duplicatescheme' {$script:existingPlans[$arg2]=$true}
-  '/changename' {}
+  '/duplicatescheme' {if($script:existingPlans[$arg2]){$global:LASTEXITCODE=1}else{$script:existingPlans[$arg2]=$true}}
+  '/changename' {$script:schemeName=$arg2}
   '/setacvalueindex' {if($script:failPowerSetting){$global:LASTEXITCODE=1}else{$script:acValues[($guid+'|'+$arg2+'|'+$arg3)]=[int]$arg4}}
   '/delete' {$script:existingPlans.Remove($guid)}
   default {throw 'Unexpected power operation: '+$op}
  }
 }
 function Get-ItemPropertyValue($LiteralPath,$Name){
+ if($Name -eq 'CurrentBuildNumber'){return '26100'}
  if($Name -ne 'ACSettingIndex'){throw 'Unexpected registry query'}
  $parts=$LiteralPath -split '\\'
  return $script:acValues[($parts[-3]+'|'+$parts[-2]+'|'+$parts[-1])]
@@ -204,6 +205,10 @@ try {
  Assert $result.ok 'Dedicated power scheme should be created and applied'
  Assert ($script:active -eq $managedPlan) 'Created scheme should be active'
  Assert ($script:acValues.Count -eq 4) 'All four documented AC settings must be applied'
+ Assert ($script:schemeName -eq 'GTM PC Performance') 'Performance plan keeps its name'
+ $cpuKey=$managedPlan+'|54533251-82be-4824-96c1-47b60b740d00|'
+ Assert ($script:acValues[($cpuKey+'893dee8e-2bef-41e0-89c6-b55d0929964c')] -eq 100) 'Performance minimum CPU'
+ Assert ($script:acValues[($cpuKey+'be337238-0d82-4146-a960-4f3749d470c7')] -eq 2) 'Performance boost'
  Assert (@($script:acValues.Keys | Where-Object {$_ -notlike ($managedPlan+'|*')}).Count -eq 0) 'Existing power plans must not be edited'
  Assert (Restore-State (Read-State)) 'Dedicated power scheme rollback should succeed'
  Assert ($script:active -eq $powerEntry.before) 'Original power plan must be reactivated'
@@ -255,6 +260,63 @@ try {
  $payload=@{profile='deep'};$statePath=$legacyPath
  Assert (Restore-State (Read-State)) 'The original owner can still restore and remove its own scheme'
  $previousState=$null
+ # Adaptive has a distinct lifecycle, exactly three AC settings and no PCIe change.
+ $statePath=Join-Path $root 'power-optimization-state.json'
+ $payload=@{scope='power';profile='basic';power='adaptive';ids=@('power')}
+ $script:active=$plans.balanced
+ $script:acValues=@{}
+ Assert (Power-Inspect).plans.adaptive 'Adaptive is offered if the clone can be created'
+ $entries=@(New-PowerEntry $payload $null)
+ Assert ($entries.Count -eq 1 -and $entries[0].managed -and $entries[0].after -eq $adaptivePlan) 'Prepare independent clone'
+ $state=New-ApplyState $null $payload $entries;Save-State $state;Invoke-Expression $batch.Extent.Text
+ Assert ($result.ok -and $script:schemeName -eq 'GTM PC Adaptive') 'Create named Adaptive plan'
+ Assert ($script:active -eq $adaptivePlan -and $script:acValues.Count -eq 3) 'Three Adaptive settings'
+ $cpuKey=$adaptivePlan+'|54533251-82be-4824-96c1-47b60b740d00|'
+ Assert ($script:acValues[($cpuKey+'893dee8e-2bef-41e0-89c6-b55d0929964c')] -eq 5) 'Adaptive minimum CPU'
+ Assert ($script:acValues[($cpuKey+'bc5038f7-23e0-4960-96da-33abaf5935ec')] -eq 100) 'Adaptive maximum CPU'
+ Assert ($script:acValues[($cpuKey+'be337238-0d82-4146-a960-4f3749d470c7')] -eq 1) 'Adaptive boost enabled'
+ Assert (@(New-PowerEntry $payload (Read-State)).Count -eq 0) 'Reapplying the active plan is a no-op'
+ Assert (Power-Inspect).active 'Restore must remain available after success'
+ foreach($planId in @('lagophone','adaptive')){
+   $payload.power=$planId
+   $previousState=Read-State
+   $entries=@(New-PowerEntry $payload $previousState)
+   $state=New-ApplyState $previousState $payload $entries;Save-State $state;Invoke-Expression $batch.Extent.Text
+   Assert $result.ok 'Switch both ways without modifying an existing clone'
+ }
+ Assert ($script:active -eq $adaptivePlan -and (Read-State).entries[-1].reused) 'Adaptive is reused'
+ $script:active=$plans.high
+ $rejected=$false;try{New-PowerEntry $payload (Read-State) | Out-Null}catch{$rejected=$true}
+ Assert $rejected 'Do not append an unrelated external switch to our rollback history'
+ Assert (!(Restore-State (Read-State))) 'Preserve a plan switched outside GTM PC'
+ Assert ($script:active -eq $plans.high -and (Power-Inspect).needsRecovery) 'Retain the rollback journal on conflict'
+ $script:active=$adaptivePlan
+ Assert (Restore-State (Read-State)) 'Rollback both clones after conflict resolution'
+ Assert ($script:active -eq $plans.balanced -and !(Power-Exists $adaptivePlan) -and !(Power-Exists $managedPlan)) 'Only managed clones are removed'
+ $previousState=$null
+ $entries=@(New-PowerEntry $payload $null)
+ $state=New-ApplyState $null $payload $entries;Save-State $state
+ $script:failPowerSetting=$true
+ Invoke-Expression $batch.Extent.Text
+ $script:failPowerSetting=$false
+ Assert (!$result.ok -and $result.restored -and !(Power-Exists $adaptivePlan)) 'Unsupported boost rolls back a partially written clone'
+ $entries=@(New-PowerEntry $payload $null)
+ $state=New-ApplyState $null $payload $entries;Save-State $state
+ $script:existingPlans[$adaptivePlan]=$true
+ Invoke-Expression $batch.Extent.Text
+ Assert (!$result.ok -and $result.restored -and (Power-Exists $adaptivePlan)) 'A duplicate GUID race cannot remove an unowned plan'
+ Assert (!(Power-Inspect).plans.adaptive) 'Foreign Adaptive GUID is unavailable'
+ $rejected=$false;try{New-PowerEntry $payload $null | Out-Null}catch{$rejected=$true}
+ Assert $rejected 'Do not claim an existing Adaptive GUID'
+ $script:existingPlans.Remove($adaptivePlan)
+ $rejected=$false;try{New-PowerEntry @{power='adaptive'} $null | Out-Null}catch{$rejected=$true}
+ Assert $rejected 'Adaptive needs the dedicated power journal'
+ Save-State @{schema=1;phase='applied';sid=$sid;entries=@($powerEntry,@{id='power';kind='power';before=$managedPlan;after=$adaptivePlan;reused=$true})}
+ $rejected=$false;try{Read-State | Out-Null}catch{$rejected=$true}
+ Assert $rejected 'Ownership of Performance never implies ownership of Adaptive'
+ Remove-Item $statePath
+ $statePath=$legacyPath
+ Write-Output 'PASS: Adaptive and Performance AC settings, switching, exact ownership, rollback and conflicts'
  # Per-game preparation keeps unrelated compatibility flags and GPU preferences.
  $exe=Join-Path $root 'cs2.exe';[IO.File]::WriteAllText($exe,'fixture')
  $payload=@{gamePath=$exe}

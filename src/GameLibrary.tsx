@@ -9,10 +9,12 @@ import cs2 from '../assets/games/cs2.svg';
 import pubg from '../assets/games/pubg.svg';
 import valorant from '../assets/games/valorant.svg';
 import './game-library.css';
+import type {System} from './main';
+import {GameDriver,GameTools} from './GameTools';
 
 type Game=NonNullable<OptimizationStatus['savedGames']>[number];
 type Props={
-  native:boolean;active:boolean;version:'10'|'11';mismatch:boolean;
+  system:System;native:boolean;active:boolean;version:'10'|'11';mismatch:boolean;
   onCompleted:()=>void;activityRequest?:{game?:string;request:number};
 };
 const marks:Record<string,string>={dota2:dota,cs2,pubg,valorant};
@@ -30,10 +32,11 @@ function profileState(game:Game,status:OptimizationStatus|null){
   return {cpu,gpu,gpuSupported,fullscreen,fullscreenSupported,ready:game.available!==false&&cpu&&(!gpuSupported||gpu)&&(!fullscreenSupported||fullscreen)};
 }
 
-export function GameLibrary({native,active,version,mismatch,onCompleted,activityRequest}:Props){
+export function GameLibrary({system,native,active,version,mismatch,onCompleted,activityRequest}:Props){
   const [status,setStatus]=useState<OptimizationStatus|null>(null);
   const [error,setError]=useState(''),[note,setNote]=useState('');
   const [checking,setChecking]=useState(false),[busy,setBusy]=useState('');
+  const [driverCard,setDriverCard]=useState(''),[driverBusy,setDriverBusy]=useState(false);
   const [query,setQuery]=useState(''),[highlight,setHighlight]=useState('');
   const lock=useRef(false),revision=useRef(0),lastVisit=useRef(0);
   const grid=useRef<HTMLDivElement>(null);
@@ -70,10 +73,10 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
     return ()=>clearTimeout(timer);
   },[active,status?.running,busy,checking,error,refresh]);
   useEffect(()=>{
-    if(!active||!activityRequest?.game||(!status&&!error&&native)||busy||lastVisit.current===activityRequest.request)return;
+    if(driverBusy||!active||!activityRequest?.game||(!status&&!error&&native)||busy||lastVisit.current===activityRequest.request)return;
     lastVisit.current=activityRequest.request;
     setQuery('');setHighlight(activityRequest.game);
-  },[active,activityRequest,status,busy,error,native]);
+  },[active,activityRequest,status,busy,error,native,driverBusy]);
   useEffect(()=>{
     if(!active||!highlight||checking||busy)return;
     const frame=requestAnimationFrame(()=>{
@@ -89,7 +92,7 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
 
   const games=status?.savedGames||[];
   const filtered=games.filter(game=>(title(game)+' '+game.gamePath).toLowerCase().includes(query.trim().toLowerCase()));
-  const unavailable=!native||mismatch||!!busy||checking||!!status?.running||!!error||!status?.ok;
+  const unavailable=driverBusy||!native||mismatch||!!busy||checking||!!status?.running||!!error||!status?.ok;
   const locked=unavailable||!!status?.needsRecovery;
   const build=status?.windows?.build||17134;
   const profileIds=catalog.steps.filter(step=>step.special==='game'&&step.minBuild<=build).map(step=>step.id);
@@ -119,13 +122,14 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
         scope:'game',profile:'basic',power:'keep',game:game!.id,sysmain:false,
         uses:Object.fromEntries(catalog.features.map(feature=>[feature.id,true])),selected:profileIds
       },version);
-      if(result.cancelled){setNote('Действие отменено.');return}
+      if(result.cancelled){if(result.driverRestored)await refresh();if(result.driverRestored)setDriverCard('');setNote(result.driverRestored?'Игра осталась в библиотеке. Настройка NVIDIA отменена.':'Действие отменено.');return}
       if(!result.ok){
         await refresh();
         setNote(result.error||'Не удалось изменить профиль. Проверьте его состояние.');
         playCue('error');return;
       }
       if(action==='remove'){
+        if(driverCard===game!.id)setDriverCard('');
         // Windows already verified the rollback. Do not start a second worker
         // just to enumerate every other game. Recheck on the next visit.
         const removed=game!;
@@ -165,7 +169,7 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
     <div className="library-toolbar">
       <p>Выберите EXE игры. GTM PC задаст высокий приоритет процесса{build>=17134?', выберет производительную видеокарту':''}{build>=15063?' и отключит оптимизацию во весь экран для этой игры':''}.</p>
       <div>
-        <button className="button secondary" aria-label="Проверить игровые профили" title="Проверить игровые профили" disabled={!native||!!busy||checking} onClick={()=>{setNote('');void refresh()}}>
+        <button className="button secondary" aria-label="Проверить игровые профили" title="Проверить игровые профили" disabled={!native||!!busy||checking||driverBusy} onClick={()=>{setNote('');void refresh()}}>
           <RefreshCw className={checking?'spin':''} size={16}/>
         </button>
         <button className="button primary" disabled={locked} onClick={()=>void act('add')}><Plus size={17}/>Добавить игру</button>
@@ -188,7 +192,7 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
     {games.length>0&&<>
       <div className="library-heading">
         <h2>Мои игры <span>{games.length}</span></h2>
-        {(games.length>4||query)&&<div className="search"><Search size={16}/><input aria-label="Поиск игр" placeholder="Название или путь" value={query} onChange={e=>{setQuery(e.target.value);setHighlight('')}}/>{query&&<button aria-label="Очистить поиск игр" onClick={()=>setQuery('')}><X size={14}/></button>}</div>}
+        {(games.length>4||query)&&<div className="search"><Search size={16}/><input disabled={driverBusy} aria-label="Поиск игр" placeholder="Название или путь" value={query} onChange={e=>{setQuery(e.target.value);setHighlight('')}}/>{query&&<button disabled={driverBusy} aria-label="Очистить поиск игр" onClick={()=>setQuery('')}><X size={14}/></button>}</div>}
       </div>
       <div ref={grid} className="library-grid">
         {filtered.map(game=>{
@@ -209,11 +213,20 @@ export function GameLibrary({native,active,version,mismatch,onCompleted,activity
               {fullscreenSupported&&<span title="Оптимизация во весь экран отключена для выбранного EXE"><Expand size={15}/>Полный экран{verified&&fullscreen&&<Check size={14} aria-label="Действует"/>}</span>}
             </div>
             {missing?<p className="library-missing">Если игру перенесли, уберите карточку и добавьте EXE из новой папки.</p>:!ready&&verified&&<button className="button secondary library-repair" disabled={locked} onClick={()=>void act('repair',game)}><RefreshCw size={14}/>Восстановить профиль</button>}
+            <GameDriver system={system} game={game} name={title(game)} version={version}
+              locked={locked&&!(status?.needsRecovery&&!unavailable&&game.driverManaged)}
+              opened={driverCard===game.id} onToggle={()=>setDriverCard(driverCard===game.id?'':game.id)}
+              onBusy={value=>{lock.current=value;setDriverBusy(value)}}
+              onChange={managed=>{
+                setStatus(old=>old&&({...old,savedGames:old.savedGames?.map(row=>row.id===game.id?{...row,driverManaged:managed}:row)}));
+                onCompleted();
+              }}/>
           </article>;
         })}
       </div>
       {!filtered.length&&<p className="library-feedback">По этому запросу игр нет.</p>}
     </>}
+    {native&&<GameTools system={system} version={version} locked={mismatch||!!busy||driverBusy}/>}
     <div className="library-footnote"><FolderOpen size={16}/><p>Профили работают и при закрытом GTM PC. Приоритет общий для файлов с одинаковым именем. Удаление карточки возвращает прежние настройки и оставляет файлы игры на диске.</p></div>
   </section>;
 }

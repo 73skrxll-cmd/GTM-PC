@@ -1,0 +1,14 @@
+.power-first > div, .power-first select { min-width:0 }
+.power-first .power-current { margin-top:14px }
+.power-first .power-current strong {
+  display:block;
+  color:var(--neutral);
+  font-size:13px;
+  font-weight:600;
+}
+.power-first .power-restore {
+  display:grid;
+  gap:10px;
+  border-top:1px solid var(--line);
+  padding-top:12px;
+}

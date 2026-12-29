@@ -1,7 +1,7 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {randomUUID}=require('node:crypto');
-const powerNames={balanced:'Сбалансированный',high:'Высокая производительность',ultimate:'Максимальная производительность',lagophone:'GTM PC Performance',keep:'Текущий'};
+const powerNames=Object.fromEntries(require('../shared/power-plans.json').map(({id,name})=>[id,name]));
 function optimizationEvents(mode,payload,result){
  const target=payload?.scope==='game'?{page:'gaming',game:payload.game}:payload?.scope==='power'?{page:'tweaks',section:'power'}:{page:'tweaks'};
  const report=Array.isArray(result.report)?result.report:[];
@@ -9,10 +9,10 @@ function optimizationEvents(mode,payload,result){
  if(result.cancelled)return [{target,kind:'cancel',status:'cancelled',title:mode==='apply'?'Применение отменено':'Восстановление отменено',detail:'Настройки этой операцией не изменялись.'}];
  const success=result.ok===true;
  const title=mode==='restore'?(success?'Исходные настройки восстановлены':'Восстановление завершилось не полностью'):(success?(result.noChanges?'Новых изменений нет':'Выбранные твики применены'):(result.restored?'Применение не завершено — изменения отменены':'Применение завершилось с ошибкой'));
- const visibleTitle=payload?.scope==='game'?(mode==='restore'?(success?payload.game?'Игра убрана из библиотеки':'Игровые настройки восстановлены':'Не удалось восстановить игровые настройки'):success?(result.noChanges?'Игровые настройки уже действуют':'Игровые настройки применены'):'Игровая настройка завершилась не полностью'):payload?.scope==='power'?(mode==='restore'?'Настройка питания восстановлена':success?(result.noChanges?'План питания уже активен':'План питания применён'):'Не удалось применить план питания'):title;
+ const visibleTitle=payload?.scope==='game'?(mode==='restore'?(success?payload.game?'Игра убрана из библиотеки':'Игровые настройки восстановлены':'Не удалось восстановить игровые настройки'):success?(result.noChanges?'Игровые настройки уже действуют':'Игровые настройки применены'):'Игровая настройка завершилась не полностью'):payload?.scope==='power'?(mode==='restore'?(success?'Исходный план питания восстановлен':'Не удалось вернуть исходный план питания'):success?(result.noChanges?'План питания уже активен':'План питания применён'):'Не удалось применить план питания'):title;
  const events=[{target,kind:mode,status:success?'success':'error',title:visibleTitle,detail:result.error||`Применено: ${count('applied')}. Восстановлено: ${count('restored')}. Пропущено: ${count('skipped')}.`}];
  if(mode==='apply'&&success&&report.some(r=>r.id==='power'&&r.status==='applied'))events.push({target:{page:'tweaks',section:'power'},kind:'power',status:'success',title:'Изменён план питания',detail:powerNames[payload?.power]||'Выбранный план'});
- if(mode==='restore'&&report.some(r=>r.id==='power'&&r.status==='restored'))events.push({target:{page:'tweaks',section:'power'},kind:'power',status:'success',title:'Восстановлен прежний план питания',detail:'Возвращён план, сохранённый перед оптимизацией.'});
+ if(mode==='restore'&&success&&report.some(r=>r.id==='power'&&r.status==='restored'))events.push({target:{page:'tweaks',section:'power'},kind:'power',status:'success',title:'Восстановлен прежний план питания',detail:'Возвращён план, сохранённый перед оптимизацией.'});
  return events;
 }
 function createActivityStore(fileOrResolver,{limit=80}={}){

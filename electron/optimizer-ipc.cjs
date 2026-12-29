@@ -1,6 +1,8 @@
 const {acceptsGame,selectGame}=require('./game-selection.cjs');
 const { windowsPowerShellEnvironment, windowsPowerShellExecutable,workerArgs,elevatedWorker} = require('./windows-powershell.cjs');
-const {app,ipcMain,dialog}=require('electron');
+const {app,ipcMain,dialog,shell,clipboard}=require('electron');
+const {createGameTools}=require('./game-tools.cjs');
+const powerPlans=require('../shared/power-plans.json');
 const {execFile}=require('node:child_process');
 const fs=require('node:fs/promises');
 const path=require('node:path');
@@ -12,7 +14,7 @@ function readOnlyPowerShell(script,timeout,signal){
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),[...workerArgs,'-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "+script,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout,signal,maxBuffer:4*1024*1024},(e,out)=>e?reject(new Error(e.killed||e.code==='ETIMEDOUT'?`Windows не ответила за ${Math.round(timeout/1000)} секунд. Повторите проверку состояния.`:'Windows не выполнила запрос. Если появлялся запрос прав администратора, он мог быть отменён. Повторите проверку состояния.')):resolve(out.trim())));
 }
-function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
+function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trusted,system}){
   const ps=(script,timeout=600000)=>readOnlyPowerShell(script,timeout,readSignal);
   const {optimizationEvents}=require('./activity.cjs');
   const session=require('./optimizer-session.cjs').createOptimizerSession();
@@ -65,7 +67,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
   });
   ipcMain.handle('optimization:power-restore',()=>{assertWindows();return session.exclusive('power',async setPhase=>{
     setPhase('confirmation');
-    const choice=await dialogs.showMessageBox(getWindow(),{type:'question',message:'Завершить прерванную настройку питания?',detail:'Восстановятся только параметры отдельной операции питания. Системные твики не изменятся.',buttons:['Отмена','Восстановить питание'],defaultId:0,cancelId:0});
+    const choice=await dialogs.showMessageBox(getWindow(),{type:'question',message:'Вернуть исходный план питания?',detail:'Включится план, который действовал до первого изменения. Созданные GTM PC копии планов будут удалены. Системные твики сохранятся.',buttons:['Отмена','Восстановить питание'],defaultId:0,cancelId:0});
     if(choice.response!==1)return {ok:true,cancelled:true,report:[]};
     setPhase('windows');const result=await run('restore',{scope:'power'},true);await activities.add(optimizationEvents('restore',{scope:'power'},result));return result;
   })});
@@ -75,11 +77,26 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
     if(!state.ok)throw Error(state.error||'Не удалось проверить библиотеку.');
     return state;
   }
+  const nvidia=require('./nvidia-profile.cjs').createNvidia(app.getPath('userData'));
+  const tools=createGameTools({
+    session,gameState,system,activities,readSignal,driver:nvidia,clipboard,shell,
+    confirm:options=>dialogs.showMessageBox(getWindow(),options),
+    exists:location=>fs.stat(location).then(file=>file.isFile(),()=>false),
+    programFiles:process.env.ProgramFiles||'C:\\Program Files'
+  });
+  for(const name of ['profile','open']){
+    ipcMain.handle('game-tools:'+name,(event,action,id,version)=>{
+      assertWindows();
+      if(!trusted(event))throw Error('Недоступное окно.');
+      return tools[name](action,id,version);
+    });
+  }
   ipcMain.handle('optimization:game-status',async()=>{
     assertWindows();
     if(session.isRunning())return {...(cachedGameStatus||{ok:true,active:false,remaining:0,checks:[]}),running:true,operation:session.current()};
     const state=await gameState();
     await Promise.all((state.savedGames||[]).map(async saved=>{
+      saved.driverManaged=await nvidia.managed(saved).catch(()=>true);
       saved.available=acceptsGame(saved.id,saved.gamePath)&&await fs.stat(saved.gamePath).then(file=>file.isFile(),()=>false);
     }));
     cachedGameStatus=state;
@@ -100,6 +117,9 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
         throw Error('Игра не найдена. Обновите библиотеку.');
       }
       const payload=selected?{scope:'game',game:id,gamePath:selected.gamePath}:{scope:'game'};
+      const affected=selected?[selected]:state.pendingGame?[]:(state.savedGames||[]);
+      const drivers=[];
+      for(const row of affected)if(await nvidia.managed(row))drivers.push(row);
       const detail=selected
         ?selected.gamePath+'\nВернутся только настройки этой игры. Файлы игры останутся на диске. Общий приоритет для других копий сохранится.'
         :state.pendingGame?'Будут отменены изменения последней незавершённой операции. Остальные профили сохранятся.'
@@ -107,11 +127,17 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
       setPhase('confirmation');
       const answer=await dialogs.showMessageBox(getWindow(),{
         type:'question',message:recover?'Завершить восстановление библиотеки?':'Убрать игру из библиотеки?',
-        detail,buttons:['Отмена',recover?'Восстановить':'Убрать игру'],defaultId:0,cancelId:0
+        detail:detail+(drivers.length?'\nСначала восстановится режим питания NVIDIA. Если затем отменить запрос Windows, игра останется в библиотеке с исходным режимом NVIDIA.':''),buttons:['Отмена',recover?'Восстановить':'Убрать игру'],defaultId:0,cancelId:0
       });
       if(answer.response!==1)return {ok:true,cancelled:true,report:[]};
       setPhase('windows');
+      for(const row of drivers){
+        const outcome=await nvidia.restore(row);
+        cachedGameStatus=null;
+        await activities.add([{target:{page:'gaming'},kind:'restore',status:outcome.state==='external'?'warning':'success',title:'Профиль NVIDIA',detail:outcome.message}]);
+      }
       const result=await run('restore',payload,true);
+      if(drivers.length&&result.cancelled)result.driverRestored=true;
       if(result.ok&&!result.cancelled&&selected&&!recover){
         const savedGames=state.savedGames.filter(game=>game.id!==selected.id);
         cachedGameStatus={...state,savedGames,active:savedGames.length>0,
@@ -165,8 +191,9 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal){
     plan.ratingPlan.ids=plan.ratingPlan.ids.filter(id=>status.availability?.[id]?.available!==false);
     if(plan.scope){
     setPhase('confirmation');
-    const choice=await dialogs.showMessageBox(getWindow(),{type:'warning',title:'Применить профиль?',
-      message:gamePath?'Применить игровой профиль?':'Изменений: '+plan.ids.length,items:plan.ids.map(id=>{const step=catalog.steps.find(s=>s.id===id);const description={...step,...step.variants?.[actual.version]};return {title:description.name,detail:description.attention?.consequence||''}}),
+    const power=plan.scope==='power'?powerPlans.find(p=>p.id===plan.power):null;
+    const choice=await dialogs.showMessageBox(getWindow(),{type:'warning',title:power?'Изменить план питания?':'Применить профиль?',
+      message:power?'':gamePath?'Применить игровой профиль?':'Изменений: '+plan.ids.length,items:power?[{title:power.name,detail:power.detail}]:plan.ids.map(id=>{const step=catalog.steps.find(s=>s.id===id);const description={...step,...step.variants?.[actual.version]};return {title:description.name,detail:description.attention?.consequence||''}}),
       detail:gamePath?gamePath+'\nПриоритет Windows действует на все процессы с именем '+path.win32.basename(gamePath)+'. '+(plan.ids.includes('game-gpu')?'Видеокарта выбирается только для указанного пути. ':'')+'Для сохранения профиля потребуется подтверждение Windows.':'Исходные значения будут сохранены до изменений. Windows запросит права администратора. При ошибке программа попытается выполнить откат; результат будет показан в отчёте.',buttons:['Отмена','Применить'],defaultId:0,cancelId:0});
     if(choice.response!==1){const result={ok:true,cancelled:true,report:[]};await activities.add(optimizationEvents('apply',input,result));return result;}
     }

@@ -32,7 +32,7 @@ ipcMain.handle('window:shown',event=>{
 ipcMain.handle('window:theme',(event,theme)=>{if(process.platform!=='win32'||!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return;applyWindowTheme(win,theme)});
 const activities=require('./activity.cjs').createActivityStore(()=>path.join(app.getPath('userData'),'activity.json'));
 const restart=require('./restart-ipc.cjs').createWindowsRestart({inspect:()=>optimizer.status(),dialogs:appDialogs});
-const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs,readSignal);
+const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs,readSignal,{trusted,system});
 restart.register(()=>win,optimizer);
 require('./driver-updates.cjs').registerDriverUpdates({
   app,ipcMain,shell,trusted,optimizer,activities,readSignal,confirm:options=>appDialogs.showMessageBox(win,options)

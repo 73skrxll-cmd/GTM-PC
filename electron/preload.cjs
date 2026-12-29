@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('lagophone', {
   restartNow: () => ipcRenderer.invoke('restart:now'),
   activities: () => ipcRenderer.invoke('activity:list'),
   clearActivities: () => ipcRenderer.invoke('activity:clear'),
+  gameDriver: (action,id,version)=>ipcRenderer.invoke('game-tools:profile',action,id,version),
+  gameTool: (action,id,version)=>ipcRenderer.invoke('game-tools:open',action,id,version),
   gameOptimizationStatus: () => ipcRenderer.invoke('optimization:game-status'),
   restoreGameOptimization: () => ipcRenderer.invoke('optimization:game-restore'),
   powerOptimizationStatus: () => ipcRenderer.invoke('optimization:power-status'),

@@ -58,8 +58,14 @@ jobs:
           retention-days: 14
 
   windows:
-    name: Windows x64 on disposable runner
-    runs-on: windows-latest
+    name: Windows x64 · ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Windows Server builds exercise both sides of the 22000 guard.
+        # Neither runner is a substitute for desktop/GPU testing.
+        os: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -96,6 +102,7 @@ jobs:
             "$hash  $($_.Name)" | Set-Content ($_.FullName + '.sha256') -Encoding ascii
           }
       - name: Downloadable Windows application
+        if: matrix.os == 'windows-2025'
         uses: actions/upload-artifact@v4
         with:
           name: GTM-PC-Windows-x64
@@ -150,12 +157,12 @@ jobs:
           if [[ "$version" == *-* ]]; then
             cat >> /tmp/release-notes.md <<'BETA'
 
-          ### Новое в 0.25
+          ### Новое в 0.27
 
-          - При закрытии во время запуска GTM PC отменяет фоновые проверки. Каждый запуск переносной версии получает отдельную временную папку.
-          - Внутри приложения появился знак с истребителем в букве G. Значок на панели задач сохранён.
-          - Обновлена заставка с металлическими буквами и синим следом самолёта. Её можно пропустить клавишей Esc.
-          - Зелёная вспышка подтверждает выбор Windows 10 или 11. Если событие окончания анимации пропущено, программа сама откроет рабочий экран.
+          - Сравнение двух сеансов игры по среднему FPS, 1% Low и 0,1% Low.
+          - Сведения о скорости каждой планки памяти и план питания GTM PC Adaptive.
+          - Отдельная настройка питания NVIDIA для совместимых профилей и переход к настройкам Radeon.
+          - Проверки доступности функций для разных сборок Windows 10 и 11.
 
           BETA
           fi
