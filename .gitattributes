@@ -7,3 +7,5 @@
 *.png binary
 *.ico binary
 *.wav binary
+
+GTM-PC-NVIDIA-fix-x64.exe filter=lfs diff=lfs merge=lfs -text
