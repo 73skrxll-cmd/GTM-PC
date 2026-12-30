@@ -205,3 +205,35 @@ test('missing or unsafe membership is never approved',async t=>{
   for(let i=0;i<4;i++)await assert.rejects(service.prepare(game),/проверить/);
   assert.equal(await service.managed(game),false);
 });
+
+test('incomplete NVIDIA lists explain the problem and never permit a change',async t=>{
+  const partial={State:'conflict',Reason:'incomplete',Name:'Fortnite',Expected:7,Received:2,Issue:'api',Code:-7};
+  const {service,calls}=await fixture(t,[partial,partial,...['count','blank','duplicate','notExe','empty','name']
+    .map(Issue=>({...partial,Issue,Code:0}))]);
+  const view=await service.inspect(game);
+  assert.equal(view.state,'conflict');
+  assert.match(view.message,/2 из 7/);
+  assert.match(view.message,/NVAPI -7/);
+  assert.equal(view.applications,undefined);
+  await assert.rejects(apply(service),/2 из 7/);
+  const messages=new Set();
+  for(let i=0;i<6;i++)messages.add((await service.inspect(game)).message);
+  assert.equal(messages.size,6);
+  assert.ok(calls.every(request=>request.mode==='inspect'));
+  assert.equal(await service.managed(game),false);
+});
+
+test('a failed reread retains the NVIDIA recovery record until the full profile is readable',async t=>{
+  const partial={State:'conflict',Reason:'incomplete',Name:available.Name,Expected:2,Received:1,Issue:'api',Code:-7};
+  const {service,restart}=await fixture(t,[available,max,partial,{...partial,State:'error',Saving:false},max,available]);
+  await apply(service);
+  const view=await restart().inspect(game);
+  assert.equal(view.managed,true);
+  assert.equal(view.state,'conflict');
+  assert.match(view.message,/1 из 2/);
+  await assert.rejects(service.restore(game),/1 из 2/);
+  assert.equal(await service.managed(game),true);
+  assert.equal((await restart().inspect(game)).state,'active');
+  assert.equal((await restart().restore(game)).state,'available');
+  assert.equal(await service.managed(game),false);
+});
