@@ -11,13 +11,13 @@ export type WindowsChoice={
  stage:'travel'|'title'|'hold'|'reveal'|'dismiss';
  origin:{x:number;y:number;width:number;height:number;color:string};
 };
-export const windowsChoiceTiming=()=>({travel:1450,title:450,hold:burstDuration-450+50,reveal:900,dismiss:700});
+export const windowsChoiceTiming=(mismatch=false)=>({travel:1450,title:450,hold:burstDuration(mismatch)-450+260,reveal:900,dismiss:700});
 
 export function WindowsSelection({choice,onArrived,onTitleShown,onDismissed}:{
  choice:WindowsChoice;onArrived:()=>void;onTitleShown:()=>void;onDismissed:()=>void;
 }){
- const time=windowsChoiceTiming();
  const mismatch=!!choice.installed&&choice.installed!==choice.version;
+ const time=windowsChoiceTiming(mismatch);
  const style={
   '--source-x':choice.origin.x+'px','--source-y':choice.origin.y+'px',
   '--source-scale-x':choice.origin.width/120,'--source-scale-y':choice.origin.height/112.5,

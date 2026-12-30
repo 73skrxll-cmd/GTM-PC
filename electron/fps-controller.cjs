@@ -13,28 +13,37 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
  const unavailable=platform!=='win32'?'Сбор FPS доступен в Windows-версии GTM PC.':
    'Для сбора FPS нужна Windows 10 версии 1703 (сборка 15063) или новее, либо Windows 11.';
  const configFile=()=>path.join(app.getPath('userData'),'fps-settings.json');
- const benchmark=require('./fps-benchmark.cjs').createBenchmark(()=>path.join(app.getPath('userData'),'fps-benchmark.json'));
+ const iconRequests=new Set();
+ function rememberIcon(gameId,location){
+   if(!app.getFileIcon||!location||store.hasIcon(gameId)||iconRequests.has(gameId)||
+      !/^[a-z]:\\/i.test(location)||!games.some(g=>g.id===gameId&&g.exe===path.win32.basename(location).toLowerCase()))return;
+   iconRequests.add(gameId);
+   void app.getFileIcon(location,{size:'large'}).then(icon=>{
+     if(!icon.isEmpty())store.setIcon(gameId,icon.resize({width:40,height:40}).toDataURL());
+   }).catch(()=>{});
+ }
  let captureSessions=[];
- const store=require('./fps-stats.cjs').createFpsStore(()=>path.join(app.getPath('userData'),'fps-sessions.json'));
+ const store=require('./fps-stats.cjs').createFpsStore(()=>path.join(app.getPath('userData'),'fps-foreground.json'));
  let enabled=true,phase='idle',message='',games=[...defaultGames],directory=null,child=null,timer=null,heartbeat=null,launching=null,stopping=null,lastSave=0,initialization=null,generation=0,elevated=false,lastState='',polling=false,detector=null,detecting=false,runningGames=[],captureStopping=false,shutdown=false,captureStartedAt=0;
  const lifetime=new AbortController();
  let shutdownTask=null;
  const startedAt=new Date(Date.now()-process.uptime()*1000).toISOString();
  function scriptPath(){return app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','fps-worker.ps1'):path.join(__dirname,'fps-worker.ps1')}
  function binaryPath(){return app.isPackaged?path.join(process.resourcesPath,'presentmon','PresentMon.exe'):path.join(__dirname,'../assets/presentmon/PresentMon.exe')}
- function init(){if(initialization)return initialization;initialization=(async()=>{await Promise.all([store.load(),benchmark.load()]);try{const saved=JSON.parse(await fs.readFile(configFile(),'utf8'));enabled=saved.enabled!==false;for(const g of saved.custom||[])if(g&&/^custom-[a-f0-9]{32}$/.test(g.id)&&typeof g.exe==='string'&&/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/i.test(g.exe)&&!games.some(x=>x.exe.toLowerCase()===g.exe.toLowerCase()))games.push({id:g.id,name:String(g.name).slice(0,100),exe:g.exe.toLowerCase()})}catch{}})();return initialization}
+ function init(){if(initialization)return initialization;initialization=(async()=>{await store.load();try{const saved=JSON.parse(await fs.readFile(configFile(),'utf8'));enabled=saved.enabled!==false;for(const g of saved.custom||[])if(g&&/^custom-[a-f0-9]{32}$/.test(g.id)&&typeof g.exe==='string'&&/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/i.test(g.exe)&&!games.some(x=>x.exe.toLowerCase()===g.exe.toLowerCase()))games.push({id:g.id,name:String(g.name).slice(0,100),exe:g.exe.toLowerCase()})}catch{}})();return initialization}
  async function config(){await fs.mkdir(path.dirname(configFile()),{recursive:true});await fs.writeFile(configFile()+'.tmp',JSON.stringify({enabled,custom:games.filter(g=>g.id.startsWith('custom-'))}));await fs.rename(configFile()+'.tmp',configFile())}
  function status(){
   return {enabled:supported&&enabled,phase:supported?phase:'unavailable',message:supported?message:unavailable,
-   supported,version:spec.version,runningGames,...(supported&&enabled?{...store.snapshot(),benchmark:benchmark.snapshot()}:{games:[]})};
+   supported,version:spec.version,runningGames,...(supported&&enabled?{games:store.snapshot().games}:{games:[]})};
  }
  function ingest(data){
    captureSessions=Array.isArray(data.sessions)?data.sessions:[];
-   store.ingest(captureSessions);
+   for(const row of captureSessions)rememberIcon(row.gameId,row.location);
+   store.ingest(captureSessions.filter(s=>s.foregroundOnly));
    if(data.phase==='watching'&&data.memory&&runningGames.length){
      try{onMemory(data.memory,runningGames)}catch{}
    }
-   benchmark.observe(data);
+
  }
  async function poll(){
    if(polling||!directory)return;
@@ -47,7 +56,7 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
      if(data.phase==='watching'&&Date.now()-Date.parse(data.updatedAt)>12000){
        phase='error';message='Сборщик FPS перестал отвечать. Выключите и снова включите статистику.';
        clearInterval(heartbeat);heartbeat=null;
-       await benchmark.interrupt();
+
        return;
      }
      if(text===lastState)return;
@@ -70,14 +79,26 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
        phase='error';message='Компонент сбора FPS не ответил. Повторите включение статистики.';
        clearInterval(heartbeat);heartbeat=null;
      }
-     const active=benchmark.snapshot().active;
-     if(active&&Date.now()>Date.parse(active.startedAt)+active.seconds*1000+12000)await benchmark.interrupt();
    }finally{polling=false}
  }
- async function measure(input){
+ async function markChange(paths){
+   if(shutdown||!supported)return;
    await init();
-   if(shutdown||!enabled||!supported)throw Error('Для замера включите статистику FPS.');
-   return benchmark.request(input,{directory,sessions:captureSessions,runningGames,watching:phase==='watching'&&!captureStopping});
+   const targets=paths?new Set(paths.filter(Boolean).map(p=>path.win32.basename(p).toLowerCase())):null;
+   const ids=targets?[...new Set(games.filter(g=>targets.has(g.exe)).map(g=>g.id))]:['*'];
+   if(!ids.length)return;
+   store.mark(ids);
+   if(directory&&!captureStopping){
+     const file=path.join(directory,'split.json');
+     try{
+       await fs.writeFile(file+'.tmp',JSON.stringify({id:crypto.randomUUID().replaceAll('-',''),games:ids}));
+       await fs.rename(file+'.tmp',file);
+     }catch{
+       // A session must not straddle two sets of settings.
+       await stopCapture();
+     }
+   }
+   await store.save();
  }
  async function launchWorker(asAdmin){
   if(!directory||captureStopping||shutdown||!enabled)return;
@@ -129,14 +150,14 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
   if(directory){const old=directory;let confirmed=false;
    await fs.writeFile(path.join(old,'stop'),'1');
    for(let i=0;i<45;i++){try{const data=JSON.parse(await fs.readFile(path.join(old,'state.json'),'utf8'));if(['stopped','error','needs-permission'].includes(data.phase)){ingest(data);confirmed=true;break}}catch{}await new Promise(r=>setTimeout(r,200))}
-   await benchmark.interrupt();captureSessions=[];
+   captureSessions=[];
    if(!confirmed){phase='error';message='Остановка сбора пока не подтверждена. Компонент завершится после потери связи с GTM PC.';await store.save();return;}
    directory=null;child=null;lastState='';setTimeout(()=>void fs.rm(old,{recursive:true,force:true}).catch(()=>{}),3000).unref?.();
   }
   store.finish();await store.save();phase='idle';message='';
  })().finally(()=>{stopping=null});return stopping}
  async function setEnabled(value){if(shutdown||!supported)return status();if(typeof value!=='boolean')throw Error('Недопустимое значение настройки.');await init();enabled=value;await config();if(value){if(phase==='error')await stopCapture();await arm()}else{clearInterval(detector);detector=null;runningGames=[];await stopCapture()}return status()}
- async function addGame(location){if(shutdown||!supported)return status();const basename=path.win32.basename(location).toLowerCase();if(!/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/.test(basename))throw Error('Нужен EXE игры.');if(!games.some(g=>g.exe===basename)){games.push({id:'custom-'+crypto.randomUUID().replaceAll('-',''),name:path.win32.basename(location).replace(/\.exe$/i,''),exe:basename});await config();if(enabled){await stopCapture();await detect()}}return status()}
+ async function addGame(location){if(shutdown||!supported)return status();const basename=path.win32.basename(location).toLowerCase();if(!/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/.test(basename))throw Error('Нужен EXE игры.');if(!games.some(g=>g.exe===basename)){games.push({id:'custom-'+crypto.randomUUID().replaceAll('-',''),name:path.win32.basename(location).replace(/\.exe$/i,''),exe:basename});await config();if(enabled){await stopCapture();await detect()}}rememberIcon(games.find(g=>g.exe===basename).id,location);return status()}
  async function detect(){
   if(detecting||!enabled||shutdown||!supported)return;detecting=true;
   try{const output=await new Promise((resolve,reject)=>runFile(path.win32.join(process.env.SystemRoot||'C:\\Windows','System32','tasklist.exe'),['/fo','CSV','/nh'],{windowsHide:true,signal:lifetime.signal,timeout:10000,maxBuffer:4*1024*1024,encoding:'utf8'},(error,text)=>error?reject(error):resolve(text)));
@@ -161,6 +182,6 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
   shutdownTask=serial(stopAll);
   return shutdownTask;
  }
- return {init,benchmark:input=>serial(()=>measure(input)),start:()=>serial(arm),stop,isCapturing:()=>!!(directory||launching||stopping),setEnabled:value=>serial(()=>setEnabled(value)),addGame:location=>serial(()=>addGame(location)),status:async()=>{await init();return status()}};
+ return {init,markChange:paths=>serial(()=>markChange(paths)),gameNames:async()=>{await init();return games.map(g=>g.exe)},start:()=>serial(arm),stop,isCapturing:()=>!!(directory||launching||stopping),setEnabled:value=>serial(()=>setEnabled(value)),addGame:location=>serial(()=>addGame(location)),status:async()=>{await init();return status()}};
 }
 module.exports={createFpsController,detectGames};

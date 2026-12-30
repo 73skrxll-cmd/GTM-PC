@@ -15,8 +15,8 @@ type Display={width:number;height:number;label:string;primary:boolean;hz:number|
 export type Overview={at:number;displays:Display[];memory:Memory;peak:Peak|null;link:Link|null;restart:boolean|null;power:string|null};
 type Latency={address:string;received:number;median?:number;jitter?:number;loss?:number};
 type NetworkTest={link:Link|null;remote:Latency|null;router:Latency|null};
-type ProcessUse={name:string;cpu:number;io:number};
-export type Load={cpu:ProcessUse[];io:ProcessUse[];indexer:number;seconds:number;at:number;obs:boolean};
+export type ProcessUse={name:string;pid:number;cpu:number;ram:number;instances:number;sustained:boolean;startup:boolean};
+export type Load={cpu:ProcessUse[];ram:ProcessUse[];indexer:number;seconds:number;at:number;idle:boolean};
 export type Extras={downloads:number|null;restart:boolean|null;rgb:string[];lastLoad:Load|null};
 type Results={overview:Overview;peak:Peak|null;network:NetworkTest;extras:Extras;lastLoad:Load|null;background:Load};
 export type ReadDiagnostics=<K extends keyof Results>(mode:K,option?:string)=>Promise<Results[K]>;

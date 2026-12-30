@@ -3,7 +3,9 @@ import {playCue} from './sounds';
 
 // Short, single-shot effect. Motion is derived from elapsed time so a slow
 // frame or a change in display frequency cannot stretch out the transition.
-export const burstDuration=3250;
+// Both uploaded effects peak 150 ms into the flash. Red has a 660 ms build-up.
+const lead=(wrong:boolean)=>wrong?660:0;
+export const burstDuration=(wrong:boolean)=>(wrong?2221.5:1529.5)-lead(wrong);
 function sparks(){
  let seed=4271;
  const next=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
@@ -78,7 +80,8 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
  if(!c)return;
  const w=canvas.width,h=canvas.height;
  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);
- if(elapsed>=burstDuration)return;
+ const length=burstDuration(mismatch);
+ if(elapsed>=length)return;
  const scale=Math.min(w/1440,h/900);
  if(!scale)return;
  // The burst scales with the viewport. The mark and label stay in CSS pixels.
@@ -86,14 +89,14 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
  c.setTransform(scale,0,0,scale,w/2,h/2);
  c.save();
  const palette=mismatch?(bright?redDay:red):(bright?light:dark);
- const t=clamp(elapsed/burstDuration);
+ const t=clamp(elapsed/length);
  // Fast initial spray, then let the remaining sparks drift as the glow fades.
- const motion=elapsed*.24+467*(1-Math.exp(-elapsed/614));
+ const motion=elapsed*.43+505*(1-Math.exp(-elapsed/520));
  const gatherLight=smooth((elapsed+1160)/1130);
  const core=smooth((elapsed+670)/760);
  const flash=smooth((elapsed+195)/355);
- const settle=smooth((elapsed-160)/160);
- const bloom=(.13*gatherLight+.14*core+.73*flash-.28*settle)*(1-t*t)**1.45;
+ const settle=smooth((elapsed-155)/195);
+ const bloom=(.13*gatherLight+.14*core+.73*flash-.28*settle)*(1-t*t)**1.65;
  const halo=(radius:number,yscale:number,alpha:number)=>{
   c.save();
   c.scale(1,yscale);
@@ -123,7 +126,7 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
   const textSpace=clamp(marginX/32)+clamp(marginY/25);
   const visibility=clamp(textSpace)*clamp(((Math.hypot(x,y)-length)*toCSS-81)/30);
   if(!visibility)continue;
-  const fade=clamp(1.34*(1-u*u)*clamp((1-u)*2.4)*p.shine*visibility);
+  const fade=(1-smooth((t-.72)/.28))*clamp(1.34*(1-u*u)*clamp((1-u)*2.4)*p.shine*visibility);
   c.globalAlpha=fade;
   c.strokeStyle=palette[p.tint];
   c.lineWidth=p.width*(1-.45*u);
@@ -143,6 +146,7 @@ export function drawSelectionBurst(canvas:HTMLCanvasElement,elapsed:number,brigh
 export function SelectionBurst({arrived,mismatch,travel}:{arrived:boolean;mismatch:boolean;travel:number}){
  const ref=useRef<HTMLCanvasElement>(null);
  const played=useRef(false);
+ const clip=useRef<HTMLAudioElement|undefined>(undefined);
  useLayoutEffect(()=>{
   const canvas=ref.current!;
   const bright=document.documentElement.dataset.theme==='white';
@@ -154,15 +158,29 @@ export function SelectionBurst({arrived,mismatch,travel}:{arrived:boolean;mismat
   fit();
   const start=performance.now();
   let frame=0;
+  const offset=lead(mismatch),duration=burstDuration(mismatch);
+  const startCue=()=>{
+    if(played.current)return;
+    played.current=true;
+    clip.current=playCue(mismatch?'mismatch':'selection');
+  };
+  if(arrived)startCue();
   const draw=(now:number)=>{
    const elapsed=Math.max(0,now-start);
    // If the CSS flight stalls, hold the gathering light until the logo arrives.
-   const phase=arrived?elapsed:Math.min(-.01,elapsed-travel);
+   if(!arrived&&offset&&elapsed>=travel-offset)startCue();
+   let phase=arrived?elapsed:Math.min(-.01,elapsed-travel);
+   // Follow the decoded sound through scheduling jitter. Muted, suspended
+   // and rejected playback still use the monotonic visual clock.
+   const audio=clip.current;
+   if(arrived&&audio&&!audio.paused&&audio.currentTime>0){
+     const beat=audio.currentTime*1000-offset;
+     if(Math.abs(beat-elapsed)<220)phase=Math.max(0,beat);
+   }
    drawSelectionBurst(canvas,phase,bright,mismatch);
-   if(!arrived||elapsed<burstDuration)frame=requestAnimationFrame(draw);
+   if(!arrived||phase<duration&&elapsed<duration+225)frame=requestAnimationFrame(draw);
   };
   draw(start);
-  if(arrived&&!played.current){played.current=true;playCue(mismatch?'mismatch':'selection')}
   window.addEventListener('resize',fit);
   return ()=>{cancelAnimationFrame(frame);window.removeEventListener('resize',fit)};
  },[arrived,mismatch,travel]);

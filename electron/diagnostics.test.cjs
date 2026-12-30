@@ -29,12 +29,16 @@ test('network median includes zero, jitter follows time order and no replies mea
  assert.deepEqual(latency({address:'gateway',times:[0,8,null,2,4]}),{address:'gateway',received:4,median:3,jitter:16/3,loss:20});
  assert.equal(latency({times:[0]}).jitter,null);
 });
-test('background rankings are separate, bounded and include all indexer processes',()=>{
- const result=rank({obs:true,seconds:30,apps:[{name:'bad',cpu:Infinity,io:1000},
-   ...['SearchIndexer','a','b','c','SearchProtocolHost'].map((name,i)=>({name,cpu:i,io:5-i}))]});
- assert.deepEqual(result.cpu.map(p=>p.name),['SearchProtocolHost','c','b']);
- assert.deepEqual(result.io.map(p=>p.name),['SearchIndexer','a','b']);assert.equal(result.indexer,6);
- assert.equal(result.obs,true);
+test('RAM and sustained CPU exclude games, GTM and brief activity, including custom executables',()=>{
+ const apps=['dota2','FortniteClient-Win64-Shipping','ROB RUN','GTM PC','discord','SearchIndexer','MsMpEng','chrome']
+   .map((name,i)=>({name,cpu:15-i,ram:100*i,high:i===4?6:1,seen:10,pid:100+i,started:'639000000000000000',instances:1}));
+ const data={seconds:30,idle:8,samples:10,apps};
+ const result=rank(data,['Rob Run.exe']);
+ assert.deepEqual(result.cpu.map(p=>p.name),['discord','SearchIndexer','MsMpEng','chrome']);
+ assert.equal(result.ram[0].name,'chrome');assert.equal(result.indexer,10);
+ assert.deepEqual(result.cpu.filter(r=>r.sustained).map(r=>r.name),['discord']);
+ assert.ok(!result.cpu.find(r=>r.name==='MsMpEng').startup);
+ assert.ok(!rank({...data,idle:2},['Rob Run.exe']).cpu.some(r=>r.sustained));
 });
 test('only known settings pages on eligible builds',()=>{
  for(const key of ['constructor','__proto__','https://invalid','rgb'])assert.equal(settingsUri(key,19045),null);
@@ -99,4 +103,27 @@ test('Windows read-only diagnostics run without network probes or system changes
  const result=run('overview');assert.ok(Array.isArray(result.displays));assert.ok(Array.isArray(result.memory.volumes));
  assert.equal(result.link?.gateway,undefined);assert.ok(Array.isArray(run('extras').rgb));
  const load=run('background');assert.ok(load.seconds>=30);assert.ok(Array.isArray(load.apps));
+});
+
+test('process details require a recent visible row and an exact executable, signature and shell actions are separate',async()=>{
+ const handlers={},opened=[],requests=[];
+ const proc={name:'discord',pid:42,started:'639000000000000000',instances:1,seen:9,high:8,cpu:8,ram:550};
+ let file='C:\\Apps\\discord.exe';
+ createDiagnostics({platform:'win32',app:{},ipcMain:{handle:(name,fn)=>handlers[name]=fn},
+   shell:{showItemInFolder:value=>opened.push(value),openExternal:value=>opened.push(value)},
+   system:async()=>({build:19045}),readSignal:new AbortController().signal,trusted:event=>event===1,
+   fps:{gameNames:async()=>[]},execute:(program,args,opts,done)=>{
+     const mode=args[args.indexOf('-Mode')+1];
+     requests.push(mode);
+     if(mode!=='background')assert.deepEqual(args.slice(-4),['-ProcessId','42','-StartTicks',proc.started]);
+     done(null,JSON.stringify(mode==='background'?{apps:[proc],seconds:30,idle:8,samples:10}:{file,status:'Valid',publisher:'Test'}));
+   }});
+ const act=handlers['diagnostics:process'],data=await handlers['diagnostics:read'](1,'background');
+ assert.throws(()=>act(0,'signature',42,data.at));
+ for(const args of [['location',43,data.at],['run',42,data.at],['signature',42,1]])await assert.rejects(act(1,...args));
+ assert.equal((await act(1,'signature',42,data.at)).status,'Valid');assert.deepEqual(opened,[]);
+ await act(1,'location',42,data.at);await act(1,'startup',42,data.at);
+ assert.deepEqual(opened,[file,'ms-settings:startupapps']);
+ file='C:\\Apps\\different.exe';
+ await assert.rejects(act(1,'location',42,data.at));assert.equal(opened.length,2);
 });

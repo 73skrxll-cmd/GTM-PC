@@ -16,6 +16,7 @@ function readOnlyPowerShell(script,timeout,signal){
 }
 function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trusted,system,fps,beforeChange}){
   const ps=(script,timeout=600000)=>readOnlyPowerShell(script,timeout,readSignal);
+  const record=paths=>fps?.markChange?.(paths).catch(()=>{});
   const {optimizationEvents}=require('./activity.cjs');
   const session=require('./optimizer-session.cjs').createOptimizerSession();
   let cachedStatus=null,cachedGameStatus=null,cachedPowerStatus=null,cachedLast=null,sidRequest=null;
@@ -43,6 +44,14 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
       if(code===27)return {ok:true,cancelled:true,report:[]};
       if(code!==0)throw new Error('Операция Windows не завершилась. Обновите состояние и проверьте журнал.');
       const result=JSON.parse(await fs.readFile(output,'utf8'));
+      if(mode!=='checkpoint'&&result.ok&&!result.cancelled){
+        const paths=payload.scope==='game'&&payload.gamePath?[payload.gamePath]:undefined;
+        if(paths&&mode==='apply'&&fps){
+          try{await fps.init();await fps.addGame(payload.gamePath)}
+          catch{result.watchWarning='Игра сохранена. Не удалось добавить EXE в статистику FPS.'}
+        }
+        if(require('./fps-stats.cjs').changedSettings(result))await record(paths);
+      }
       if(mode!=='checkpoint')await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2));
       return result;
     }finally{await fs.rm(directory,{recursive:true,force:true});}
@@ -133,7 +142,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
   });
   const nvidia=require('./nvidia-profile.cjs').createNvidia(app.getPath('userData'));
   const tools=createGameTools({
-    session,gameState,system,activities,readSignal,driver:nvidia,clipboard,shell,
+    session,gameState,system,activities,readSignal,driver:nvidia,clipboard,shell,onProfileChanged:record,
     confirm:options=>dialogs.showMessageBox(getWindow(),options),
     exists:location=>fs.stat(location).then(file=>file.isFile(),()=>false),
     programFiles:process.env.ProgramFiles||'C:\\Program Files'
@@ -190,6 +199,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
       setPhase('windows');
       for(const row of drivers){
         const outcome=await nvidia.restore(row);
+        if(outcome.state==='available')await record([row.gamePath,...(outcome.applications||[])]);
         cachedGameStatus=null;
         await activities.add([{target:{page:'gaming'},kind:'restore',status:outcome.state==='external'?'warning':'success',title:'Профиль NVIDIA',detail:outcome.message}]);
       }
@@ -265,10 +275,6 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     const result=await run('apply',plan,true);
     if(plan.scope==='game'){
       cachedGameStatus=null;
-      if(result.ok&&!result.cancelled&&!plan.ids.length&&fps){
-        try{await fps.init();await fps.addGame(gamePath)}
-        catch{result.watchWarning='Игра сохранена. Не удалось добавить EXE в статистику FPS.'}
-      }
     }
     if(restart&&!plan.scope&&!result.cancelled)result.restart=await restart.afterApply({...plan,profile:result.profile||plan.profile},result,actual.version);
     await activities.add(optimizationEvents('apply',plan,result));return result;

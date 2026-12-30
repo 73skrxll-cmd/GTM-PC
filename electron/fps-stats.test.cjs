@@ -168,3 +168,60 @@ test('missing frames or interrupted capture cannot count as a full minute',()=>{
  assert.equal(sceneMetrics({...scene,histogram:{}},60),null);
  assert.equal(sceneMetrics({...scene,count:1e6},60),null);
 });
+
+test('first minute of active play, no mixed frames at change, scoped comparison and persistence',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'gtm-auto-'));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const file=()=>path.join(dir,'fps-foreground.json');
+ const store=createFpsStore(file),now=Date.now();
+ const make=(id,age,ms=60000,rate=100,gameId='cs2')=>row({id,gameId,foregroundOnly:true,alive:true,focused:true,startedAt:new Date(now-age).toISOString(),
+   lastAt:new Date(now-age+ms).toISOString(),endedAt:null,sumMs:ms,count:ms*rate/1000,histogram:{[Math.ceil(10000/rate)]:ms*rate/1000}});
+ store.ingest([make('old',350000,30000),make('old',350000,30000)]);
+ const check=(id='cs2',s=store)=>s.snapshot().games.find(g=>g.gameId===id).comparison;
+ assert.equal(check().before,null);
+ store.ingest([make('old',350000),make('dota',340000,70000,30,'dota2')]);
+ assert.equal(check().before.average,100);
+ assert.equal(check('dota2').before.average,30);
+ store.mark(['cs2'],now-220000);
+ store.ingest([make('old',350000,170000,50),make('next',210000,30000,125)]);
+ assert.equal(check().elapsed,30000);
+ assert.equal(check().after,null);
+ assert.equal(check('dota2').changedAt,null);
+ store.ingest([make('next',210000,60000,125)]);
+ assert.equal(check().after.average,125);
+ store.ingest([make('next',210000,90000,80)]);
+ assert.equal(check().after.average,125);
+ await store.save();
+ const reloaded=createFpsStore(file);await reloaded.load();
+ assert.equal(check('cs2',reloaded).before.average,100);
+ assert.equal(check('cs2',reloaded).after.average,125);
+ reloaded.mark(['*'],now-100000);
+ assert.equal(check('cs2',reloaded).after,null);
+ assert.equal(check('dota2',reloaded).before.average,30);
+ reloaded.ingest([make('newgame',80000,60000,70,'pubg')]);
+ assert.equal(check('pubg',reloaded).before,null);
+ assert.equal(check('pubg',reloaded).after.average,70);
+});
+test('failed, cancelled, unchanged, skipped or rolled back operations cannot trigger an FPS comparison',()=>{
+ const {changedSettings}=require('./fps-stats.cjs');
+ const ok={ok:true,report:[{status:'applied'}]};
+ for(const value of [null,{...ok,ok:false},{...ok,noChanges:true},{...ok,cancelled:true},{ok:true,report:[{status:'skipped'}]},{ok:false,restored:true,report:[{status:'restored'}]}])assert.equal(changedSettings(value),false);
+ assert.equal(changedSettings(ok),true);assert.equal(changedSettings({ok:true,report:[{status:'restored'}]}),true);
+});
+
+test('game icon survives restart without storing the executable path or arbitrary URLs',async t=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'gtm-icon-'));
+ t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+ const file=()=>path.join(dir,'fps-foreground.json'),store=createFpsStore(file);
+ const icon='data:image/png;base64,iVBORw0KGgoAAA==';
+ store.ingest([row({location:'C:\\Games\\Fortnite.exe',foregroundOnly:true})]);
+ for(const value of ['file:///private.png','https://invalid.example/img','data:image/svg+xml;base64,aA==',icon.repeat(700)]){
+   store.setIcon('fortnite',value);assert.equal(store.hasIcon('fortnite'),false);
+ }
+ store.setIcon('fortnite',icon);
+ await store.save();
+ assert.doesNotMatch(await fs.readFile(file(),'utf8'),/Fortnite\.exe/);
+ const restored=createFpsStore(file);
+ await restored.load();
+ assert.equal(restored.snapshot().games[0].icon,icon);
+});

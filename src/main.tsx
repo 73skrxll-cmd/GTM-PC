@@ -35,9 +35,9 @@ import './interface.css';
 
 const GameLibrary=React.lazy(()=>import('./GameLibrary').then(module=>({default:module.GameLibrary})));
 type Version = '10'|'11';
-export type System = { demo: boolean; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:MemoryModule[]; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
+export type System = { demo: boolean; deviceType?:'desktop'|'laptop'|'unknown'; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:MemoryModule[]; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
 type Progress = {id:string;percent:number|null;bytes:number};
-const sample:System={demo:true,architecture:'x64',version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,memory:[{capacityGiB:16,configuredSpeed:3200,speed:3200},{capacityGiB:16,configuredSpeed:3200,speed:3200}],slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
+const sample:System={demo:true,deviceType:'desktop',architecture:'x64',version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,memory:[{capacityGiB:16,configuredSpeed:3200,speed:3200},{capacityGiB:16,configuredSpeed:3200,speed:3200}],slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
 const navigation=[
  {id:'system',title:'Система',icon:LayoutGrid},
  {id:'tweaks',title:'Твики',icon:Settings2},
@@ -124,7 +124,7 @@ function App(){
  }
  function titleShown(){
   if(!osSelection||!advanceChoice('title','hold'))return;
-  const next=osSelection.version,time=windowsChoiceTiming();
+  const next=osSelection.version,time=windowsChoiceTiming(!!osSelection.installed&&osSelection.installed!==next);
   screenTimers.current.push(setTimeout(()=>{
    if(!advanceChoice('hold','reveal'))return;
    setPage('system');setQuery('');setOsEntrance(time.reveal);setVersion(next);persistVersion(next);window.scrollTo(0,0);
@@ -260,7 +260,7 @@ function App(){
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
   <SystemSecurity refreshKey={securityRefresh}/>
   <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>
-  <div className="bottom-cards"><div className="quick-card"><span className="quick-icon"><Settings2 size={21}/></span><div><h3>Инструменты Windows</h3><p>Очистка, автозагрузка и настройки Windows.</p></div><button className="round-button" aria-label="Открыть твики" onClick={()=>{setPage('tweaks');window.scrollTo(0,0)}}><ArrowUpRight size={20}/></button></div><div className="uptime-card"><Clock3 size={21}/><div><span>ВРЕМЯ РАБОТЫ</span><b>{system.uptime??'—'} ч <small>с последнего запуска</small></b></div><Activity size={38} className="uptime-graph"/></div></div>
+  <div className="bottom-cards"><button className="quick-card quick-tweaks" onClick={()=>{setPage('tweaks');window.scrollTo(0,0)}}><span className="quick-icon"><Settings2 size={21}/></span>Перейти в раздел «Твики»<ArrowUpRight size={20}/></button><div className="uptime-card"><Clock3 size={21}/><div><span>ВРЕМЯ РАБОТЫ</span><b>{system.uptime??'—'} ч <small>с последнего запуска</small></b></div><Activity size={38} className="uptime-graph"/></div></div>
  </>}
  {<div hidden={page!=='tweaks'}><OptimizationPanel active={page==='tweaks'} native={native} version={version} actualVersion={system.version} build={system.build} mismatch={mismatch} status={optState} error={optError} checking={checkingOptimization} onRefresh={refreshOptimization} onProgressOpen={setTweakProgressOpen} onOperationFinished={response=>{operationCue(response);setOptState(previous=>previous?{...previous,running:false,operation:null}:previous);setActivityRevision(value=>value+1)}}/><details hidden={page!=='tweaks'} className="manual-tools"><summary>Дополнительные инструменты Windows и очистка</summary><p>Эти действия выполняются отдельно от обратимого профиля. Очистка файлов необратима.</p><div className="tool-grid">{tweaks.filter(t=>['temp','apps','optimize','startup'].includes(t.id)).map(t=><article className="tool-card" data-action-id={t.id} key={t.id}><div className="tool-top"><span className="tile-icon"><t.icon size={22}/></span><span className="tag">{t.tag}</span></div><h3>{t.name}</h3><p>{t.desc}</p><button disabled={!!busy||mismatch} className="button secondary" onClick={()=>setConfirm(t.id)}>{busy===t.id?'Выполнение…':t.button}<ArrowUpRight size={14}/></button></article>)}</div></details></div>}
  {page==='apps'&&<ApplicationCatalog installed={installed} error={installedError} query={query} setQuery={setQuery}

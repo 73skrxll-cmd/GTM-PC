@@ -288,13 +288,25 @@ public static class GtmNvidia
                 Application member = members[i];
                 if (member.Flags != 0 || !String.IsNullOrEmpty(member.CommandLine)) return Conflict("special");
                 if (String.IsNullOrWhiteSpace(member.Name)) return Incomplete("blank", i);
-                if (!member.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return Incomplete("notExe", i);
+                // DRS appName is an identifier. A predefined companion may be an
+                // alias or a binary without the .exe suffix. It is never executed.
+                // Keep its full, unmodified binding in the consent fingerprint.
                 string file = member.Name.Replace('/', '\\');
                 names[i] = file.Substring(file.LastIndexOf('\\') + 1);
+                string label = names[i];
+                if (String.IsNullOrWhiteSpace(label) || label != label.Trim() || label.EndsWith(".") ||
+                    label.IndexOfAny(new char[]{':','*','?','"','<','>','|'}) >= 0 ||
+                    file.Contains(@"..\") || file.StartsWith(@"\\", StringComparison.Ordinal))
+                    return Incomplete("identifier", i);
+                foreach (char ch in file)
+                    if (Char.IsControl(ch) || Char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format ||
+                        ch == '\uFFFD') return Incomplete("identifier", i);
+                if (!label.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && member.Predefined != 1)
+                    return Incomplete("identifier", i);
                 string identity = Identity(member);
                 if (Array.IndexOf(bindings, identity, 0, (int)i) >= 0) return Incomplete("duplicate", i);
                 bindings[i] = identity;
-                if (Matches(path, member.Name)) matched = true;
+                if (Matches(path, member.Name) && identity == Identity(match)) matched = true;
             }
             if (!matched) return Conflict("path");
             return new Result { State = "available", Name = info.Name, Applications = names, Scope = Fingerprint(bindings) };

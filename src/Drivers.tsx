@@ -1,12 +1,12 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {CheckCircle2,ChevronDown,Cpu,Download,ExternalLink,HardDrive,Info,Layers3,Monitor,Radio,RefreshCw,ShieldCheck,Volume2,Wifi} from 'lucide-react';
+import {CheckCircle2,ChevronDown,Download,ExternalLink,Info,Layers3,RefreshCw,ShieldCheck} from 'lucide-react';
 import {buildDriverCatalog,buildDriverRecommendations,type DriverLink,type DriverRecommendation} from '../shared/drivers.mjs';
 import type {DriverInstall,DriverOffer,DriverSearch} from './bridge';
 import type {System} from './main';
 import {operationCue,playCue} from './sounds';
+import {DriverDiagram} from './DriverDiagram';
 import './drivers.css';
 
-const icons={gpu:Monitor,chipset:Cpu,network:Wifi,audio:Volume2,bluetooth:Radio,storage:HardDrive};
 type Props={
  active:boolean;system:System;version:'10'|'11';onCompleted:(ok:boolean)=>void;
  installed?:Record<string,{name:string;version:string;source:string}>;
@@ -88,7 +88,9 @@ export function Drivers({active,system,version,installed={},onCompleted}:Props){
   return <ol className={extras?'driver-download-list driver-libraries':'driver-download-list'}>{rows.map(({link,categories:covered,optional},index)=>{
    const app=installedFor(link),download=link.kind==='installer';
    return <li key={link.url} data-url={link.url}>
-    <span className="driver-step" aria-hidden="true">{extras?<Layers3 size={16}/>:index+1}</span>
+    {extras?<span className="driver-step" aria-hidden="true"><Layers3 size={16}/></span>:<div className="driver-illustration">
+     <DriverDiagram kind={link.id}/><span className="driver-step" aria-hidden="true">{index+1}</span>
+    </div>}
     <div className="driver-download-body">
      {!extras&&<span className="driver-scope">{covered.join(' · ')}{optional?' · По необходимости':''}</span>}
      <h3>{link.title}</h3>
@@ -111,9 +113,10 @@ export function Drivers({active,system,version,installed={},onCompleted}:Props){
   <details className="driver-devices">
    <summary><ShieldCheck size={23}/><b>{system.demo?'Пример подбора драйверов':'Драйверы подобраны конкретно для вашего ПК'}</b><span>Устройства</span><ChevronDown size={16}/></summary>
    <div className="driver-hardware" aria-label="Обнаруженное оборудование">
+    {system.cpu&&<div><DriverDiagram kind="cpu"/><div><h3>Процессор</h3><p>{system.cpu}</p></div></div>}
+    {system.board&&<div><DriverDiagram kind="board"/><div><h3>Материнская плата</h3><p>{system.board}</p></div></div>}
     {categories.filter(c=>c.id!=='components').map(c=>{
-     const Icon=icons[c.id as keyof typeof icons]||Cpu;
-     return <div key={c.id}><Icon size={18}/><div><h3>{c.name}</h3><p>{c.device}</p>
+     return <div key={c.id}><DriverDiagram kind={c.id}/><div><h3>{c.name}</h3><p>{c.device}</p>
       {c.installedDrivers?.map((driver,index)=><small key={index}>Установлен драйвер {driver.version}</small>)}
      </div></div>;
     })}
@@ -130,6 +133,7 @@ export function Drivers({active,system,version,installed={},onCompleted}:Props){
    </div>
    {result&&<div role="status" className="driver-result" data-ok={result.ok}>{result.ok?<CheckCircle2 size={17}/>:<Info size={17}/>}{result.message}</div>}
    {search?.updates.map(row=><div className="driver-offer" key={row.id+'.'+row.revision}>
+    {row.class&&<DriverDiagram kind={row.class}/>}
     <div><h3>{row.device||row.provider||'Устройство'}</h3><p>{row.title}</p>
      {row.missing?<small>Драйвер отсутствует</small>:row.current&&<small>Текущая версия {row.current}</small>}
      {row.blocked&&<p>{row.blocked==='license'?'Ознакомьтесь с условиями лицензии в Windows.':'Для установки потребуется ваше участие.'}</p>}

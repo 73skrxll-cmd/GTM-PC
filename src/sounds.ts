@@ -17,7 +17,10 @@ let lastCue=-Infinity;
 export const soundsEnabled=()=>enabled;
 // Load the local selection cue during the flight, but keep it silent.
 export function prepareBurst(wrongVersion:boolean){
-  if(enabled)preparedBurst=new Audio(wrongVersion?files.mismatch:files.selection);
+  if(!enabled)return;
+  preparedBurst=new Audio(wrongVersion?files.mismatch:files.selection);
+  preparedBurst.preload='auto';
+  preparedBurst.load();
 }
 export function stopCue(){
   current?.pause();
@@ -32,7 +35,9 @@ export function playCue(name:keyof typeof files){
   // Short, locally bundled effects with fixed levels, never stacked.
   const clip=current=(name==='selection'||name==='mismatch')&&preparedBurst?preparedBurst:new Audio(files[name]);
   if(name==='selection'||name==='mismatch')preparedBurst=undefined;
+  if(name==='selection'||name==='mismatch')clip.volume=.28;
   void clip.play().catch(()=>{ /* The browser may require a user gesture. */ });
+  return clip;
 }
 export function setSounds(enabledNow:boolean) {
   enabled=enabledNow;

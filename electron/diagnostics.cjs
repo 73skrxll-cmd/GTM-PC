@@ -43,12 +43,22 @@ function latency(test){
   const jitter=values.length>1?values.slice(1).reduce((sum,v,i)=>sum+Math.abs(v-values[i]),0)/(values.length-1):null;
   return {address:test.address,received:values.length,median,jitter,loss:100*(test.times.length-values.length)/test.times.length};
 }
-function rank(data){
-  const valid=(data.apps||[]).filter(x=>x&&finite(x.cpu)&&finite(x.io)&&typeof x.name==='string');
-  const top=key=>valid.filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,3);
-  return {cpu:top('cpu'),io:top('io'),obs:!!data.obs,seconds:data.seconds,
-    indexer:valid.filter(x=>/^Search(Indexer|ProtocolHost|FilterHost)$/i.test(x.name)).reduce((n,x)=>n+x.io,0),
-    at:Date.now()};
+const builtInGames=require('./fps-games.cjs').map(g=>g.exe);
+const processName=name=>name.toLowerCase().replace(/\.exe$/,'');
+const startupApps=new Set(['discord','spotify','steam','epicgameslauncher','msedge','chrome','firefox','telegram','slack','teams','ms-teams','zoom']);
+function rank(data,custom=[]){
+  const excluded=new Set([...builtInGames,...custom,'GTM PC','PresentMon','electron','Idle','System','Registry','Memory Compression','_Total'].map(processName));
+  const idle=Number.isInteger(data.idle)&&data.idle>=5&&data.idle<=data.samples;
+  const valid=(data.apps||[]).filter(x=>x&&finite(x.cpu)&&x.cpu<=100&&finite(x.ram)&&typeof x.name==='string'&&
+    x.name.length>0&&x.name.length<=260&&!excluded.has(processName(x.name))&&Number.isInteger(x.pid)&&x.pid>4&&
+    /^\d{16,19}$/.test(x.started)&&x.seen>=2);
+  const rows=valid.map(x=>({name:x.name,pid:x.pid,instances:x.instances,cpu:x.cpu,ram:x.ram,
+    sustained:idle&&x.high>=Math.ceil(data.idle*.6)&&x.high<=data.idle,
+    startup:startupApps.has(processName(x.name))}));
+  const top=key=>rows.filter(x=>x[key]>0).sort((a,b)=>b[key]-a[key]).slice(0,5);
+  const cpu=top('cpu'),ram=top('ram');
+  return {cpu,ram,idle,seconds:data.seconds,at:Date.now(),
+    indexer:Math.round(10*rows.filter(x=>/^Search(Indexer|ProtocolHost|FilterHost)$/i.test(x.name)).reduce((n,x)=>n+x.cpu,0))/10};
 }
 function settingsUri(key,build){
   if(!Number.isInteger(build)||build<10240)return null;
@@ -122,6 +132,7 @@ function report({previous,now,hardware,opt,fps,manual,history,peak,version}){
 }
 function createDiagnostics({app,ipcMain,dialog,shell,system,trusted,readSignal,optimizer,fps,activities,peaks,getWindow,platform=process.platform,execute=execFile}){
   const pending=new Map();
+  let processRows=new Map();
   let lastLoad=null,cached=null,preview=null,saving=null;
   const stateFile=()=>path.join(app.getPath('userData'),'diagnostic-before.json');
   function handle(channel,callback){
@@ -130,13 +141,13 @@ function createDiagnostics({app,ipcMain,dialog,shell,system,trusted,readSignal,o
       return callback(...args);
     });
   }
-  function run(mode,target='cloudflare'){
-    if(!['overview','network','background','extras','baseline'].includes(mode)||!['cloudflare','google'].includes(target))throw Error('Неизвестный режим.');
-    const key=mode==='network'?mode+':'+target:mode;
+  function run(mode,target='cloudflare',row){
+    if(!['overview','network','background','extras','baseline','signature','location'].includes(mode)||!['cloudflare','google'].includes(target))throw Error('Неизвестный режим.');
+    const key=row?mode+':'+row.pid+':'+row.started:mode==='network'?mode+':'+target:mode;
     if(pending.has(key))return pending.get(key);
     const script=app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','diagnostics.ps1'):path.join(__dirname,'diagnostics.ps1');
     const task=new Promise((resolve,reject)=>execute(windowsPowerShellExecutable(),
-      [...workerArgs,'-ExecutionPolicy','Bypass','-File',script,'-Mode',mode,'-Target',target],
+      [...workerArgs,'-ExecutionPolicy','Bypass','-File',script,'-Mode',mode,'-Target',target,...(row?['-ProcessId',String(row.pid),'-StartTicks',row.started]:[])],
       {env:windowsPowerShellEnvironment(),windowsHide:true,signal:readSignal,timeout:mode==='background'?55000:mode==='baseline'?6000:35000,maxBuffer:2**20},
       (err,out)=>{
         if(err)return reject(Error('Windows не завершила проверку. Повторите попытку.'));
@@ -178,9 +189,32 @@ function createDiagnostics({app,ipcMain,dialog,shell,system,trusted,readSignal,o
       const data=await run(mode,option);
       return {router:latency(data.router),remote:latency(data.remote),link:data.link};
     }
-    if(mode==='background')return lastLoad=rank(await run(mode));
+    if(mode==='background'){
+      const [data,names]=await Promise.all([run(mode),fps.gameNames?.()||[]]);
+      lastLoad=rank(data,names);
+      const shown=new Set([...lastLoad.cpu,...lastLoad.ram].map(x=>x.pid));
+      processRows=new Map(data.apps.filter(x=>shown.has(x.pid)).map(x=>[x.pid,x]));
+      return lastLoad;
+    }
     if(mode==='extras')return {...await run(mode),lastLoad};
     throw Error('Неизвестная проверка.');
+  });
+  handle('diagnostics:process',async(action,pid,at)=>{
+    const row=processRows.get(pid);
+    if(!row||!lastLoad||at!==lastLoad.at||Date.now()-at>600000||!['location','signature','startup'].includes(action))
+      throw Error('Повторите проверку фоновых приложений.');
+    const details=await run(action==='signature'?'signature':'location','cloudflare',row);
+    const file=details.file;
+    if(typeof file!=='string'||!/^[a-z]:\\/i.test(file)||/[\x00-\x1f"<>|*?:]/.test(file.slice(2))||
+      path.win32.basename(file).toLowerCase()!==row.name.toLowerCase()+'.exe'||
+      path.win32.normalize(file)!==file)throw Error('Программа уже закрыта или недоступна.');
+    if(action==='location'){shell.showItemInFolder(file);return {}}
+    if(action==='startup'){
+      const uri=settingsUri('startup',Number((await system()).build));
+      if(!uri||!startupApps.has(processName(row.name)))throw Error('Раздел автозагрузки недоступен.');
+      await shell.openExternal(uri);return {};
+    }
+    return {status:String(details.status||'Unknown'),publisher:String(details.publisher||'').slice(0,150)};
   });
   handle('diagnostics:settings',async(key,version)=>{
     const hardware=await system(),build=Number(hardware.build);

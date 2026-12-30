@@ -43,7 +43,7 @@ $games = @{
     dota = @('/игра/game/bin/win64/dota2.exe', 'Dota 2', 'dota2launcher.exe')
 }
 $fortnite = @('/игра/FortniteGame/Binaries/Win64/FortniteClient-Win64-Shipping.exe', 'Fortnite', 'fortnitelauncher.exe')
-foreach ($key in 'fortnite', 'paged', 'legacyEnum', 'stalled') { $games[$key] = $fortnite }
+foreach ($key in 'fortnite', 'win10', 'paged', 'legacyEnum', 'stalled') { $games[$key] = $fortnite }
 $blocked = @{
     ambiguous = 'ambiguous'
     global = 'global'
@@ -53,6 +53,7 @@ $blocked = @{
     incomplete = 'incomplete'
     blank = 'incomplete'
     notExe = 'incomplete'
+    wild = 'incomplete'
     duplicate = 'incomplete'
     stalled = 'incomplete'
     overrun = 'incomplete'
@@ -71,7 +72,7 @@ foreach ($version in 4, 3) {
     $null = Test-Step restore missing 2 4
     if (![DrsTest]::Restored()) { throw 'Orphan profile after restore' }
 
-    foreach ($case in 'single', 'cs2', 'pubg', 'dota', 'preset', 'fortnite', 'paged', 'legacyEnum', 'oneAtATime', 'transient') {
+    foreach ($case in 'single', 'cs2', 'pubg', 'dota', 'preset', 'fortnite', 'win10', 'paged', 'legacyEnum', 'oneAtATime', 'transient') {
         [DrsTest]::Setup($case, $version)
         $fixture = if ($games.ContainsKey($case)) { $games[$case] } else { $games.cs2 }
         $game, $name, $other = $fixture
@@ -82,7 +83,8 @@ foreach ($version in 4, 3) {
             throw "$case failed to identify the selected game"
         }
         if ($case -ne 'single') {
-            $expected = if ($name -eq 'Fortnite') { 7 } else { 2 }
+            if ($case -eq 'win10' -and $before.Applications[1] -ne 'FortniteClient-Win64-Shipping_EAC') { throw 'Lost alias' }
+            $expected = if ($case -eq 'win10') { 8 } elseif ($name -eq 'Fortnite') { 7 } else { 2 }
             if ($before.Applications.Count -ne $expected -or $before.Applications -notcontains $other) {
                 throw "$case missing shared EXE"
             }

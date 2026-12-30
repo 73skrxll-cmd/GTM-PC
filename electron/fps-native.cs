@@ -42,6 +42,68 @@ public sealed class GTMFpsCollector : IDisposable {
   }catch{return null;}
  }
 
+ // The Windows foreground sample must cover the entire Present interval.
+ // ETW can deliver older frames after Alt+Tab. Keep transition times in QPC
+ // ticks, and leave the uncertainty between samples outside both windows.
+ [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+ sealed class Span { public long Start,End; public int Pid; }
+ readonly List<Span> spans=new List<Span>();
+ System.Threading.Timer sampler;
+ bool filtering;
+ long lastSample;
+ int currentPid;
+ readonly Dictionary<string,long> changed=new Dictionary<string,long>();
+ long globalChange;
+ public void ObserveWindow(long stamp,int pid,bool visible,bool minimized){
+  lock(gate){
+   if(stamp<=lastSample)return;
+   filtering=true;
+   if(!visible||minimized)pid=0;
+   if(pid!=currentPid||stamp-lastSample>Stopwatch.Frequency/4){
+    currentPid=pid;
+    if(pid>0)spans.Add(new Span{Pid=pid,Start=stamp,End=stamp});
+   }else if(pid>0)spans[spans.Count-1].End=stamp;
+   lastSample=stamp;
+   while(spans.Count>256||spans.Count>0&&spans[0].End<stamp-30*Stopwatch.Frequency)spans.RemoveAt(0);
+  }
+ }
+ void Sample(object ignored){
+  long at=Stopwatch.GetTimestamp();
+  try{
+   IntPtr window=GetForegroundWindow();uint pid=0;
+   bool visible=window!=IntPtr.Zero&&IsWindowVisible(window)&&!IsIconic(window)&&
+     GetWindowThreadProcessId(window,out pid)!=0&&window==GetForegroundWindow();
+   ObserveWindow(at,(int)pid,visible,false);
+  }catch{ObserveWindow(at,0,false,true);}
+ }
+ bool Accept(int pid,string id,double ms,string[] row){
+  if(!filtering)return true; // Offline CSV parser. Start() always arms the sampler.
+  int column;long stamp,cut;
+  if(!columns.TryGetValue("QPCTime",out column)||column>=row.Length||
+     !long.TryParse(row[column],out stamp)||stamp<=0)return false;
+  changed.TryGetValue(id,out cut);
+  double start=stamp-ms*Stopwatch.Frequency/1000.0;
+  if(start<Math.Max(cut,globalChange))return false;
+  if(stamp>lastSample&&sampler!=null)Sample(null);
+  for(int i=spans.Count-1;i>=0;i--){
+   Span span=spans[i];
+   if(span.Start>stamp)continue;
+   return span.Pid==pid&&start>=span.Start&&stamp<=span.End;
+  }
+  return false;
+ }
+ public void Split(string id){
+  lock(gate){
+   long now=Stopwatch.GetTimestamp();
+   if(id=="*")globalChange=now;else changed[id]=now;
+   foreach(Session item in active.Values.Where(s=>s.Alive&&(id=="*"||s.GameId==id))){
+    item.Alive=false;item.EndedAt=item.LastAt;
+   }
+  }
+ }
  // PresentMon --v1_metrics --qpc_time reports the timestamp of Present, not
  // stdout reception. This keeps menu frames outside the scene despite ETW lag.
  sealed class Scene {
@@ -81,7 +143,7 @@ public sealed class GTMFpsCollector : IDisposable {
   if(milliseconds<MinFrameMs)track.Rejected++;
   else track.Add(milliseconds);
  }
- public sealed class Session { public string Id,GameId,Name,StartedAt,GameStartedAt,CaptureStartedAt,LastAt,EndedAt; public int Pid; public bool Alive=true; public Process Game; public Dictionary<string,Chain> Chains=new Dictionary<string,Chain>(); }
+ public sealed class Session { public string Id,GameId,Name,Location,StartedAt,GameStartedAt,CaptureStartedAt,LastAt,EndedAt; public int Pid; public bool Alive=true; public Process Game; public Dictionary<string,Chain> Chains=new Dictionary<string,Chain>(); }
  readonly object gate=new object(); readonly Dictionary<string,string[]> games=new Dictionary<string,string[]>(StringComparer.OrdinalIgnoreCase); readonly List<Session> sessions=new List<Session>(); readonly Dictionary<int,Session> active=new Dictionary<int,Session>();
  readonly string captureStartedAt=DateTime.UtcNow.ToString("o");
  Dictionary<string,int> columns; Process child; string errors=""; public bool HeaderSeen {get;private set;} public int InvalidRows {get;private set;}
@@ -93,9 +155,11 @@ public sealed class GTMFpsCollector : IDisposable {
   if(!HeaderSeen)return;
   string exe=Path.GetFileName(row[columns["Application"]]);string[] game;if(!games.TryGetValue(exe,out game))return;
   int pid;double milliseconds;if(!Int32.TryParse(row[columns["ProcessID"]],out pid)||pid<=0||!Double.TryParse(row[columns["msBetweenPresents"]],NumberStyles.Float,CultureInfo.InvariantCulture,out milliseconds)||Double.IsNaN(milliseconds)||Double.IsInfinity(milliseconds)||milliseconds<=0||milliseconds>86400000){InvalidRows++;return;}
+  if(!Accept(pid,game[0],milliseconds,row))return;
   Session session;if(!active.TryGetValue(pid,out session)||!session.Alive||session.GameId!=game[0]){
    session=new Session{Id=Guid.NewGuid().ToString("N"),GameId=game[0],Name=game[1],Pid=pid,CaptureStartedAt=captureStartedAt,StartedAt=DateTime.UtcNow.ToString("o")};
    try{session.Game=Process.GetProcessById(pid);session.GameStartedAt=session.Game.StartTime.ToUniversalTime().ToString("o");}catch{}
+   try{session.Location=session.Game.MainModule.FileName;}catch{}
    active[pid]=session;sessions.Add(session);
   }
   session.LastAt=DateTime.UtcNow.ToString("o");string address=row[columns["SwapChainAddress"]];Chain chain;if(!session.Chains.TryGetValue(address,out chain)){if(session.Chains.Count>=16){InvalidRows++;return;}chain=new Chain();session.Chains[address]=chain;}
@@ -104,16 +168,20 @@ public sealed class GTMFpsCollector : IDisposable {
   if(milliseconds<MinFrameMs){InvalidRows++;chain.Rejected++;return;}
   chain.Add(milliseconds);
  }catch{InvalidRows++;}}}
- public void Start(string binary,string arguments){child=new Process();child.StartInfo=new ProcessStartInfo{FileName=binary,Arguments=arguments,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};child.OutputDataReceived+=(s,e)=>{if(e.Data!=null)Feed(e.Data);};child.ErrorDataReceived+=(s,e)=>{if(e.Data!=null){lock(gate){if(errors.Length<4000)errors+=e.Data+"\n";}}};child.Start();try{child.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}child.BeginOutputReadLine();child.BeginErrorReadLine();}
+ public void Start(string binary,string arguments){
+  filtering=true;
+  Sample(null);
+  sampler=new System.Threading.Timer(Sample,null,40,40);
+  child=new Process();child.StartInfo=new ProcessStartInfo{FileName=binary,Arguments=arguments,UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true};child.OutputDataReceived+=(s,e)=>{if(e.Data!=null)Feed(e.Data);};child.ErrorDataReceived+=(s,e)=>{if(e.Data!=null){lock(gate){if(errors.Length<4000)errors+=e.Data+"\n";}}};child.Start();try{child.PriorityClass=ProcessPriorityClass.BelowNormal;}catch{}child.BeginOutputReadLine();child.BeginErrorReadLine();}
  public bool Exited {get{return child==null||child.HasExited;}} public string Error {get{lock(gate)return errors;}} public int ExitCode {get{return Exited&&child!=null?child.ExitCode:0;}}
  public object[] Snapshot(bool ending){lock(gate){var result=new List<object>();foreach(var session in sessions){if(session.Alive&&session.Game!=null){try{if(session.Game.HasExited){session.Alive=false;session.EndedAt=session.Game.ExitTime.ToUniversalTime().ToString("o");}}catch{}}
   Chain chain=session.Chains.Values.OrderByDescending(c=>c.Count).FirstOrDefault();if(chain==null||chain.Count==0)continue;
-  result.Add(new{ id=session.Id,pid=session.Pid,gameId=session.GameId,name=session.Name,startedAt=session.StartedAt,gameStartedAt=session.GameStartedAt,captureStartedAt=session.CaptureStartedAt,lastAt=session.LastAt,endedAt=session.EndedAt,alive=session.Alive&&!ending,partialEnd=ending&&session.Alive,count=chain.Count,sumMs=chain.Sum,rejected=chain.Rejected,histogram=chain.Histogram.ToDictionary(p=>p.Key.ToString(CultureInfo.InvariantCulture),p=>p.Value) });
+  result.Add(new{ id=session.Id,pid=session.Pid,location=session.Location,foregroundOnly=filtering,focused=session.Alive&&!ending&&currentPid==session.Pid,gameId=session.GameId,name=session.Name,startedAt=session.StartedAt,gameStartedAt=session.GameStartedAt,captureStartedAt=session.CaptureStartedAt,lastAt=session.LastAt,endedAt=session.EndedAt,alive=session.Alive&&!ending,partialEnd=ending&&session.Alive,count=chain.Count,sumMs=chain.Sum,rejected=chain.Rejected,histogram=chain.Histogram.ToDictionary(p=>p.Key.ToString(CultureInfo.InvariantCulture),p=>p.Value) });
  }return result.ToArray();}}
  public void Stop(string binary,string sessionName){
   if(child==null)return;
   try{using(var stop=new Process()){stop.StartInfo=new ProcessStartInfo{FileName=binary,Arguments="--session_name "+sessionName+" --terminate_existing_session --no_console_stats",UseShellExecute=false,CreateNoWindow=true};stop.Start();if(!stop.WaitForExit(2500))stop.Kill();}}catch{}
   try{if(!child.WaitForExit(1500))child.Kill();child.WaitForExit(1000);}catch{}
  }
- public void Dispose(){try{if(child!=null)child.Dispose();}catch{}foreach(var s in sessions){try{if(s.Game!=null)s.Game.Dispose();}catch{}}}
+ public void Dispose(){if(sampler!=null)sampler.Dispose();try{if(child!=null)child.Dispose();}catch{}foreach(var s in sessions){try{if(s.Game!=null)s.Game.Dispose();}catch{}}}
 }

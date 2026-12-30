@@ -62,3 +62,36 @@ test('production hardware query returns per-module data without serial numbers',
   {manufacturer:'B',partNumber:'B1',configuredSpeed:2666,speed:2666,capacityGiB:8}
  ]);
 });
+
+test('Windows enclosure classification ignores power, docking stations and serials, with fallback on missing WMI', {skip:!pwsh},()=>{
+ const script=`
+ $ErrorActionPreference='Stop'
+ function Get-PhysicalDisk {}
+ function Get-CimInstance($ClassName,$Property) {
+  switch($ClassName){
+   'Win32_OperatingSystem' {@{BuildNumber=22631;LastBootUpTime=(Get-Date).AddHours(-1)}}
+   'Win32_Processor' {@{Architecture=9}}
+   'Win32_ComputerSystem' {@{TotalPhysicalMemory=8GB;PCSystemType=$fixture.pc;Model=$fixture.model}}
+   'Win32_SystemEnclosure' {
+      if($fixture.fail){throw 'Provider unavailable'}
+      @{ChassisTypes=$fixture.types;SerialNumber='private-serial'}
+   }
+   'Win32_Battery' {@{BatteryStatus=2}}
+  }
+ }
+ foreach($fixture in @(
+   @{types=@(3);pc=2},@{types=@(12,10);pc=1},@{types=@(31)},@{types=@(32)},
+   @{types=@(13)},@{types=@(35)},@{types=@(2);pc=2},@{pc=1;fail=1},@{pc=0},
+   @{types=@(30);pc=2},@{types=@(9,7)},@{types=@(3);model='Virtual Machine'}
+ )){
+  & '${path.join(__dirname,'hardware.ps1').replaceAll("'","''")}'
+ }
+ `;
+ const raw=execFileSync(pwsh,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{
+  env:process.platform==='win32'?windowsPowerShellEnvironment():process.env,timeout:30000,encoding:'utf8'
+ });
+ assert.doesNotMatch(raw,/private-serial/);
+ assert.deepEqual(raw.trim().split(/\r?\n/).map(line=>JSON.parse(line).deviceType),[
+  'desktop','laptop','laptop','laptop','desktop','desktop','laptop','desktop','unknown','unknown','unknown','unknown'
+ ]);
+});

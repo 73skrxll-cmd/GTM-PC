@@ -47,49 +47,31 @@ export function GameProfileEditor({game,name,supported,add,onSave,onClose}:{
   </dialog>;
 }
 
-const markKey=(game:Game)=>'gtm.game.notes.'+game.id;
-export function forgetNotes(game:Game){try{localStorage.removeItem(markKey(game))}catch{/* optional */}}
-function getNotes(game:Game){
-  try{
-    const list=JSON.parse(localStorage.getItem(markKey(game))||'[]');
-    return Array.isArray(list)?list.filter(value=>typeof value==='string'):[];
-  }catch{return []}
-}
-export function GameHints({game}:{game:Game}){
-  const exe=game.gamePath.split(/[\\/]/).at(-1)?.toLowerCase()||'';
-  const id=catalog.games.find(row=>row.executables.includes(exe))?.id||'';
-  const [marks,setMarks]=useState<string[]>(()=>getNotes(game));
-  const [message,setMessage]=useState('');
-  const valve=['cs2','dota2'].includes(id);
-  const hints=[['limit','Лимит FPS','Если есть встроенный ограничитель, попробуйте частоту, которую игра стабильно держит. Сравните время кадра.']];
-  if(['cs2','dota2','valorant','fortnite','apex','overwatch2','cyberpunk2077','tarkov','rust','rdr2'].includes(id)){
-    hints.push(['reflex','NVIDIA Reflex','На совместимой GeForce проверьте режим «Вкл.» в графике игры. Сравните задержку без Boost.']);
-  }
-  if(valve)hints.push(['lag','Radeon Anti-Lag 2','На совместимой Radeon обновите драйвер и проверьте Anti-Lag 2 в графике игры, если доступно.']);
-  function mark(key:string){
-    const next=marks.includes(key)?marks.filter(value=>value!==key):[...marks,key];
-    setMarks(next);
-    try{localStorage.setItem(markKey(game),JSON.stringify(next));setMessage('')}
-    catch{setMessage('Не удалось сохранить отметку на диске.')}
-  }
-  const option=valve?'+fps_max 144':id==='apex'?'+fps_max 144':'';
-  return <details className="game-profile-details">
-    <summary>Настройки в игре{marks.length>0?' · '+marks.length:''}</summary>
-    <p>Отметьте, что включили сами. Эти заметки не проверяются драйвером.</p>
-    {hints.map(([key,label,description])=><label key={key}>
-      <input type="checkbox" checked={marks.includes(key)} onChange={()=>mark(key)}/>
-      <span>{label}<small>{description}</small></span>
-    </label>)}
-    {option&&<>
-      <strong>Параметры запуска</strong>
-      <p>Пример лимита 144 FPS для Steam. Откройте свойства игры → Общие → Параметры запуска. Замените число на свой лимит. Для отмены удалите строку.</p>
-      <button className="button secondary" onClick={async()=>{
-        try{await navigator.clipboard.writeText(option);setMessage('Скопировано. Вставьте в Steam вручную.')}
-        catch{setMessage('Не удалось скопировать. Выделите текст команды и нажмите Ctrl+C.')}
-      }}><Copy size={14}/><code>{option}</code></button>
-    </>}
-    {message&&<p role="status">{message}</p>}
-  </details>;
+const presets:Record<string,{line:string;detail:string}>={
+ cs2:{line:'+fps_max_ui 60',detail:'Ограничивает меню до 60 FPS, чтобы снизить нагрузку на видеокарту между матчами.'},
+ dota2:{line:'-novid +fps_max_ui 60',detail:'Пропускает вступительное видео и задаёт лимит 60 FPS для меню, если текущая версия игры его учитывает.'},
+ deadlock:{line:'+fps_max_ui 60',detail:'Ограничивает частоту кадров в меню до 60 FPS. Проверьте результат после обновления игры.'},
+ apex:{line:'+fps_max 144',detail:'Для стабильного лимита 144 FPS. Замените 144 на частоту, которую ваша система удерживает в игре.'},
+};
+export function SteamLaunch({game}:{game:Game}){
+ const exe=game.gamePath.split(/[\\/]/).at(-1)?.toLowerCase()||'';
+ const id=catalog.games.find(row=>row.executables.includes(exe))?.id||'';
+ const [message,setMessage]=useState('');
+ const preset=presets[id];
+ if(!preset||!['cs2','dota2','deadlock'].includes(id)&&!/[\\/]steamapps[\\/]common[\\/]/i.test(game.gamePath))return null;
+ return <details className="game-profile-details steam-launch">
+  <summary>Параметры запуска Steam</summary>
+  <strong>Рекомендуем эти параметры запуска</strong>
+  <div className="steam-line"><code>{preset.line}</code>
+   <button className="button secondary" onClick={async()=>{
+    try{await navigator.clipboard.writeText(preset.line);setMessage('Скопировано')}
+    catch{setMessage('Выделите строку и нажмите Ctrl+C.')}
+   }}><Copy size={14}/>Скопировать</button>
+  </div>
+  {message&&<p role="status">{message}</p>}
+  <p>{preset.detail}</p>
+  <p>Steam → Библиотека → Свойства игры → Общие → Параметры запуска. Сохраните прежнюю строку перед заменой.</p>
+ </details>;
 }
 
 export function GamePower({id,version,locked}:{id:string|null;version:Version;locked:boolean}){

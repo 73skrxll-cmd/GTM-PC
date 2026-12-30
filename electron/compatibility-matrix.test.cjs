@@ -37,7 +37,7 @@ for(const os of versions){
   const applies=row=>!row.legacy&&(!row.minBuild||row.minBuild<=build)&&(!row.maxBuild||row.maxBuild>=build);
   const supported=Object.keys(registry).filter(id=>registry[id].some(applies));
   assert.deepEqual(byId(steps.filter(s=>!s.service)).sort(),supported.sort());
-  assert.equal(steps.find(s=>s.id==='widgets').label,version==='10'?'Новости и интересы':'Панель виджетов');
+  assert.equal(steps.find(s=>s.id==='widgets').label,version==='10'?'Отключить «Новости и интересы»':'Отключить панель виджетов');
   assert.deepEqual(registry.widgets.filter(applies).map(r=>r.name),[version==='10'?'ShellFeedsTaskbarViewMode':'AllowNewsAndInterests']);
   assert.equal(ids.includes('activity-sync'),version==='10');
   assert.equal(ids.includes('no-snap-bar'),os.windowed);

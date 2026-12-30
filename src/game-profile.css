@@ -25,3 +25,6 @@
 .game-profile-details select { margin:12px 0 0; width:100%; min-width:0; color:var(--neutral); border:1px solid var(--line); border-radius:8px; padding:9px; background:var(--surface) }
 .game-profile-details code { user-select:text }
 .library-game .game-edit-profile { margin-top:15px; width:100%; min-height:34px }
+.steam-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
+.steam-line code{padding:9px 10px;background:var(--accent-panel);border-radius:6px;color:var(--neutral);font-size:12px}
+.steam-line .button{margin-top:0;font-size:11px;min-height:32px;padding:8px 10px}

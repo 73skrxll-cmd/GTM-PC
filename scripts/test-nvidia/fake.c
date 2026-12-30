@@ -21,7 +21,7 @@ typedef struct {
     utf16 name[2048];
     u32 id, type, location, predefined, valid, preset[1025], value[1025];
 } Setting;
-typedef struct { Profile info; Application apps[7]; u32 override; } State;
+typedef struct { Profile info; Application apps[8]; u32 override; } State;
 _Static_assert(sizeof(Profile) == 4116 && sizeof(Application) == 20492 &&
                offsetof(Application, commands) == 16396 && sizeof(Setting) == 12320 &&
                offsetof(Setting, value) == 8220, "Unexpected NVAPI layout");
@@ -72,15 +72,16 @@ void Setup(const char *name, int v) {
         copy(saved.apps[0].name, u"BIN\\WIN64\\DOTA2.EXE");
         copy(saved.apps[1].name, u"dota2launcher.exe");
     }
-    if (is("fortnite") || is("paged") || is("legacyEnum") || is("stalled")) {
+    if (is("fortnite") || is("win10") || is("paged") || is("legacyEnum") || is("stalled")) {
         const utf16 *names[] = {
             u"fortnitelauncher.exe", u"fortniteclient-win64-shipping_be.exe",
             u"fortniteclient-win64-shipping_eac_eos.exe", u"fortniteclient.exe",
             u"fortniteclient-win64-shipping.exe", u"fortniteclient-win64-test.exe",
-            u"fortniteclient-win64-shipping_eac.exe"
+            u"fortniteclient-win64-shipping_eac.exe", u"fortniteclient-win64-shipping_legacy.bin"
         };
         copy(saved.info.name, u"Fortnite");
-        saved.info.apps = 7;
+        saved.info.apps = is("win10") ? 8 : 7;
+        if (is("win10")) names[1] = u"FortniteClient-Win64-Shipping_EAC";
         for (u32 i = 0; i < saved.info.apps; i++) {
             saved.apps[i].version = version;
             saved.apps[i].builtin = 1;
@@ -88,7 +89,8 @@ void Setup(const char *name, int v) {
         }
     }
     if (is("blank")) saved.apps[1].name[0] = 0;
-    if (is("notExe")) copy(saved.apps[1].name, u"other.bin");
+    if (is("notExe")) { saved.apps[1].builtin = 0; copy(saved.apps[1].name, u"other.bin"); }
+    if (is("wild")) copy(saved.apps[1].name, u"*.exe");
     if (is("command") && version == V4) copy(saved.apps[1].commands, u"extra");
     if (is("special")) saved.apps[1].flags = 2;
     if (is("manual")) saved.override = 3;
@@ -123,7 +125,7 @@ static int find(Handle s, utf16 *path, Handle *profile, Application *app) {
     if (is("ambiguous")) return -182;
     if (!session.info.apps) return -166;
     *profile = is("global") ? GLOBAL : is("base") ? BASE : LOCAL;
-    memcpy(app, &session.apps[session.info.apps == 7 ? 4 : 0], version & 0xffffu);
+    memcpy(app, &session.apps[session.info.apps >= 7 ? 4 : 0], version & 0xffffu);
     return 0;
 }
 static int details(Handle s, Handle profile, Profile *info) {
@@ -154,7 +156,7 @@ static int enum_apps(Handle s, Handle profile, u32 index, u32 *count, Applicatio
         if (changed("reordered")) row = session.info.apps - 1 - row;
         if (is("duplicate")) row = 0;
         Application *dest = (Application *)((unsigned char *)app + n * stride);
-        REQUIRE(dest->version == abi && row < 7);
+        REQUIRE(dest->version == abi && row < 8);
         memcpy(dest, &session.apps[row], stride);
         dest->version = abi;
         if (row == 1 && changed("replaced")) copy(dest->name, u"unrelated.exe");

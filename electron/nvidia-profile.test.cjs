@@ -208,7 +208,7 @@ test('missing or unsafe membership is never approved',async t=>{
 
 test('incomplete NVIDIA lists explain the problem and never permit a change',async t=>{
   const partial={State:'conflict',Reason:'incomplete',Name:'Fortnite',Expected:7,Received:2,Issue:'api',Code:-7};
-  const {service,calls}=await fixture(t,[partial,partial,...['count','blank','duplicate','notExe','empty','name']
+  const {service,calls}=await fixture(t,[partial,partial,...['count','blank','duplicate','identifier','empty','name']
     .map(Issue=>({...partial,Issue,Code:0}))]);
   const view=await service.inspect(game);
   assert.equal(view.state,'conflict');

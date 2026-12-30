@@ -23,7 +23,6 @@ const peaks=createPeakTracker();
 const fps=require('./fps-controller.cjs').createFpsController({app,onMemory:peaks.ingest});
 const trusted=event=>!!win&&!win.isDestroyed()&&event.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame;
 
-ipcMain.handle('fps:benchmark',(event,input)=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.benchmark(input)});
 ipcMain.handle('fps:status',event=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.status()});
 ipcMain.handle('fps:enabled',(event,enabled)=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.setEnabled(enabled)});
 ipcMain.handle('fps:add-game',async event=>{if(!trusted(event))throw Error('Недоступное окно.');const choice=await dialog.showOpenDialog(win,{title:'Выберите EXE игры для статистики FPS',properties:['openFile'],filters:[{name:'Игра',extensions:['exe']}]});if(choice.canceled)return fps.status();const location=choice.filePaths[0];if(!(await fs.promises.stat(location)).isFile())throw Error('Файл недоступен.');return fps.addGame(location)});
@@ -39,7 +38,7 @@ const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,act
 restart.register(()=>win,optimizer);
 const diagnostics=createDiagnostics({app,ipcMain,dialog,shell,system,trusted,readSignal,optimizer,fps,activities,peaks,getWindow:()=>win});
 require('./driver-updates.cjs').registerDriverUpdates({
-  app,ipcMain,shell,trusted,optimizer,activities,readSignal,confirm:options=>appDialogs.showMessageBox(win,options)
+  app,ipcMain,shell,trusted,optimizer,activities,readSignal,fps,confirm:options=>appDialogs.showMessageBox(win,options)
 });
 ipcMain.handle('activity:list',()=>activities.list());
 ipcMain.handle('activity:clear',()=>activities.clear());

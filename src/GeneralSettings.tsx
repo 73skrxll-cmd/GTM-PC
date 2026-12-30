@@ -58,7 +58,7 @@ export function GeneralSettings({open,onClose,theme,onTheme,effects,onEffects,fp
     <input type="checkbox" aria-label="Звуковые эффекты" checked={audio} onChange={e=>{setSounds(e.target.checked);setAudio(e.target.checked)}}/>
    </label>
    <label className="settings-row">
-    <div><Activity size={20}/><span><b>Статистика FPS</b><small>Сбор начинается при запуске игры. Выключение останавливает сбор и скрывает статистику.</small></span></div>
+    <div><Activity size={20}/><span><b>Статистика FPS</b><small>FPS записывается только в активном окне игры. При сворачивании замер приостанавливается.</small></span></div>
     <input type="checkbox" aria-label="Собирать статистику FPS" checked={fps?.enabled||false} disabled={busy||!fps?.supported} onChange={e=>onFps(e.target.checked)}/>
    </label>
    {busy&&<p role="status">Windows выполняет запрос. Если появился запрос прав, подтвердите или отмените его.</p>}

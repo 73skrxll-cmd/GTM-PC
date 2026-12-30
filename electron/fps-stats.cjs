@@ -65,27 +65,118 @@ function cleanSession(raw,now=new Date()){
  if(!Number.isFinite(start)||!Number.isFinite(last)||last<start||last>now.getTime()+60000)return null;
  const captureStart=Date.parse(raw.captureStartedAt);
  const partialStart=raw.partialStart===true||!Number.isFinite(gameStart)||Number.isFinite(captureStart)&&captureStart-gameStart>10000;
- return {id:raw.id,gameId:raw.gameId,name:String(raw.name||raw.gameId).slice(0,100),startedAt:new Date(start).toISOString(),captureStartedAt:Number.isFinite(captureStart)?new Date(captureStart).toISOString():null,gameStartedAt:Number.isFinite(gameStart)?new Date(gameStart).toISOString():null,lastAt:new Date(last).toISOString(),endedAt:Number.isFinite(ended)?new Date(ended).toISOString():null,alive:raw.alive===true,partialEnd:raw.partialEnd===true,partialStart,...data};
+ return {foregroundOnly:raw.foregroundOnly===true,focused:raw.focused===true,id:raw.id,gameId:raw.gameId,name:String(raw.name||raw.gameId).slice(0,100),startedAt:new Date(start).toISOString(),captureStartedAt:Number.isFinite(captureStart)?new Date(captureStart).toISOString():null,gameStartedAt:Number.isFinite(gameStart)?new Date(gameStart).toISOString():null,lastAt:new Date(last).toISOString(),endedAt:Number.isFinite(ended)?new Date(ended).toISOString():null,alive:raw.alive===true,partialEnd:raw.partialEnd===true,partialStart,...data};
 }
 function publicSession(value,now=Date.now()){
  const end=value.alive?now:Date.parse(value.endedAt||value.lastAt),partial=value.partialStart||value.partialEnd;
  const start=Date.parse(value.gameStartedAt||value.startedAt);
- return {...summarize(value),rejected:value.rejected,id:value.id,gameId:value.gameId,name:value.name,startedAt:value.startedAt,lastAt:value.lastAt,endedAt:value.endedAt,alive:value.alive,partial,partialEnd:value.partialEnd,durationMs:Math.max(0,end-start),recordedMs:Math.max(0,Date.parse(value.lastAt)-Date.parse(value.startedAt))};
+ return {...summarize(value),focused:value.alive&&value.focused,foregroundOnly:value.foregroundOnly,rejected:value.rejected,id:value.id,gameId:value.gameId,name:value.name,startedAt:value.startedAt,lastAt:value.lastAt,endedAt:value.endedAt,alive:value.alive,partial,partialEnd:value.partialEnd,durationMs:value.foregroundOnly?value.sumMs:Math.max(0,end-start),recordedMs:value.sumMs};
 }
 function weekFor(sessions,gameId,now=new Date()){
  const days=Array.from({length:7},(_,i)=>{const day=new Date(now);day.setHours(0,0,0,0);day.setDate(day.getDate()-6+i);return {date:day.getFullYear()+'-'+String(day.getMonth()+1).padStart(2,'0')+'-'+String(day.getDate()).padStart(2,'0'),start:day.getTime(),count:0,sumMs:0,durationMs:0,sessions:0}});
  for(const session of sessions.filter(s=>s.gameId===gameId)){
   const stamp=Date.parse(session.startedAt),day=days.find((d,i)=>stamp>=d.start&&(i===6||stamp<days[i+1].start));if(!day)continue;
-  day.count+=session.count;day.sumMs+=session.sumMs;day.sessions++;day.durationMs+=Math.max(0,(session.alive?now.getTime():Date.parse(session.endedAt||session.lastAt))-Date.parse(session.gameStartedAt||session.startedAt));
+  day.count+=session.count;day.sumMs+=session.sumMs;day.sessions++;day.durationMs+=session.foregroundOnly?session.sumMs:Math.max(0,(session.alive?now.getTime():Date.parse(session.endedAt||session.lastAt))-Date.parse(session.gameStartedAt||session.startedAt));
  }
  return days.map(d=>({date:d.date,average:d.count?1000*d.count/d.sumMs:null,durationMs:d.durationMs,sessions:d.sessions}));
 }
+const requiredMs=60000;
+const idPattern=/^[-a-z0-9]{1,70}$/i;
+function automaticSample(rows){
+ const total={sumMs:0,count:0,histogram:{}};
+ let startedAt;
+ for(const row of rows){
+   if(!row.foregroundOnly)continue;
+   if(!startedAt)startedAt=row.startedAt;
+   total.sumMs+=row.sumMs;
+   total.count+=row.count;
+   for(const [bin,count] of Object.entries(row.histogram))total.histogram[bin]=(total.histogram[bin]||0)+count;
+   if(total.sumMs>=requiredMs)break;
+ }
+ return startedAt?{...summarize(total),startedAt,ms:total.sumMs}:null;
+}
 function createFpsStore(file){
- let sessions=new Map(),loaded=false,saveTask=Promise.resolve();
- async function load(){if(loaded)return;loaded=true;try{const data=JSON.parse(await fs.readFile(file(),'utf8'));for(const raw of data.sessions||[]){const value=cleanSession(raw);if(value){value.alive=false;value.partialEnd=value.partialEnd||!value.endedAt;sessions.set(value.id,value)}}}catch{}}
- function ingest(rows){let changed=false;for(const raw of rows||[]){const value=cleanSession(raw);if(value){sessions.set(value.id,value);changed=true}}return changed}
- function finish(){for(const value of sessions.values())if(value.alive){value.alive=false;value.partialEnd=true;value.endedAt=value.lastAt}}
- async function save(){const latest=new Map();for(const value of sessions.values())if(!latest.has(value.gameId)||value.startedAt>latest.get(value.gameId).startedAt)latest.set(value.gameId,value);const cutoff=Date.now()-8*86400000;for(const [id,value] of sessions)if(Date.parse(value.lastAt)<cutoff&&latest.get(value.gameId)!==value)sessions.delete(id);const data=JSON.stringify({version:2,sessions:[...sessions.values()].slice(-500)});saveTask=saveTask.catch(()=>{}).then(async()=>{const target=file();await fs.mkdir(path.dirname(target),{recursive:true});await fs.writeFile(target+'.tmp',data);await fs.rename(target+'.tmp',target)});await saveTask}
+ const sessions=new Map(),baselines=new Map(),afterSamples=new Map(),changes=new Map(),sealed=new Set();
+ // Keep only small local PNGs with the history. Never persist an EXE path.
+ const icons=new Map();
+ function setIcon(id,image){
+   if(idPattern.test(id)&&typeof image==='string'&&image.length<16384&&
+      /^data:image\/png;base64,iVBORw0KGgo[a-zA-Z0-9+/]*={0,2}$/.test(image))icons.set(id,image);
+ }
+ let loaded=false,saveTask=Promise.resolve();
+ function boundary(id){return Math.max(changes.get('*')||0,changes.get(id)||0)}
+ async function load(){
+   if(loaded)return;
+   loaded=true;
+   try{
+     const data=JSON.parse(await fs.readFile(file(),'utf8'));
+     // Old histograms cannot distinguish a real 30 FPS from a minimized window.
+     // The controller uses a separate file so legacy data stays untouched.
+     if(data.version!==3)return;
+     for(const [id,time] of Object.entries(data.changes||{})){
+       if((id==='*'||idPattern.test(id))&&Number.isSafeInteger(time)&&time>0)changes.set(id,time);
+     }
+     for(const [table,source] of [[baselines,data.baselines],[afterSamples,data.after]])for(const [id,base] of Object.entries(source||{})){
+       if(idPattern.test(id)&&validRate(base?.average)&&base.ms>=requiredMs&&
+          Number.isFinite(base.ms)&&validCount(base.frames)&&Number.isFinite(Date.parse(base.startedAt))&&
+          [base.low1,base.low01].every(n=>n===null||validRate(n)))table.set(id,base);
+     }
+     for(const raw of data.sessions||[]){
+       const value=cleanSession(raw);
+       if(value){
+         value.alive=false;value.partialEnd=value.partialEnd||!value.endedAt;
+         sessions.set(value.id,value);
+         setIcon(value.gameId,data.icons?.[value.gameId]);
+       }
+     }
+   }catch{}
+ }
+ function ingest(rows){
+   let changed=false;
+   for(const raw of rows||[]){
+     if(sealed.has(raw.id))continue;
+     const value=cleanSession(raw);
+     if(!value)continue;
+     sessions.set(value.id,value);changed=true;
+     const cut=boundary(value.gameId);
+     const table=cut?afterSamples:baselines;
+     if(!value.foregroundOnly||table.has(value.gameId))continue;
+     const sample=automaticSample([...sessions.values()].filter(s=>s.gameId===value.gameId&&Date.parse(s.startedAt)>=cut));
+     if(sample?.ms>=requiredMs)table.set(value.gameId,sample);
+   }
+   return changed;
+ }
+ function mark(ids=['*'],at=Date.now()){
+   for(const id of ids){
+     if(id!=='*'&&!idPattern.test(id))continue;
+     for(const [gameId,sample] of afterSamples){
+       if(id!=='*'&&id!==gameId)continue;
+       if(!baselines.has(gameId))baselines.set(gameId,sample);
+       afterSamples.delete(gameId);
+     }
+     changes.set(id,at);
+     for(const row of sessions.values()){
+       if(!row.alive||id!=='*'&&row.gameId!==id)continue;
+       row.alive=false;row.endedAt=row.lastAt;sealed.add(row.id);
+     }
+   }
+ }
+ function finish(){
+   for(const value of sessions.values())if(value.alive){value.alive=false;value.partialEnd=true;value.endedAt=value.lastAt}
+   sealed.clear();
+ }
+ async function save(){
+   const latest=new Map();
+   for(const value of sessions.values())if(!latest.has(value.gameId)||value.startedAt>latest.get(value.gameId).startedAt)latest.set(value.gameId,value);
+   const cutoff=Date.now()-8*86400000;
+   for(const [id,value] of sessions)if(Date.parse(value.lastAt)<cutoff&&latest.get(value.gameId)!==value)sessions.delete(id);
+   const data=JSON.stringify({version:3,icons:Object.fromEntries([...icons].filter(([id])=>latest.has(id))),after:Object.fromEntries(afterSamples),changes:Object.fromEntries(changes),baselines:Object.fromEntries(baselines),sessions:[...sessions.values()].slice(-500)});
+   saveTask=saveTask.catch(()=>{}).then(async()=>{
+     const target=file();await fs.mkdir(path.dirname(target),{recursive:true});
+     await fs.writeFile(target+'.tmp',data);await fs.rename(target+'.tmp',target);
+   });
+   return saveTask;
+ }
  // Reuse summaries between the renderer's two-second polls. Each new worker
  // observation replaces its session object, so corrected captures invalidate it.
  const completed=new WeakMap();
@@ -108,10 +199,19 @@ function createFpsStore(file){
      rows.sort((a,b)=>b.startedAt.localeCompare(a.startedAt));
      const history=rows.filter(s=>s.startedAt>=start&&!s.alive&&!s.partialEnd&&s.endedAt&&s.endedAt>=s.startedAt)
        .slice(0,30).map(summary);
-     games.push({...summary(rows[0]),week:weekFor(rows,gameId,now),history});
+     const cut=boundary(gameId);
+     const current=(cut?afterSamples:baselines).get(gameId)||automaticSample(rows.filter(row=>Date.parse(row.startedAt)>=cut).reverse());
+     const before=baselines.get(gameId)||null;
+     const comparison={before,changedAt:cut||null,requiredMs,elapsed:current?.ms||0,
+       after:afterSamples.get(gameId)||null};
+     games.push({...summary(rows[0]),icon:icons.get(gameId),week:weekFor(rows,gameId,now),history,comparison});
    }
    return {games:games.sort((a,b)=>b.startedAt.localeCompare(a.startedAt))};
  }
- return {load,ingest,finish,save,snapshot};
+ return {load,ingest,finish,save,snapshot,mark,setIcon,hasIcon:id=>icons.has(id)};
 }
-module.exports={metrics,cleanSession,publicSession,weekFor,createFpsStore};
+function changedSettings(result){
+ return result?.ok===true&&!result.cancelled&&!result.noChanges&&
+   Array.isArray(result.report)&&result.report.some(row=>['applied','restored'].includes(row.status));
+}
+module.exports={changedSettings,metrics,cleanSession,publicSession,weekFor,createFpsStore};

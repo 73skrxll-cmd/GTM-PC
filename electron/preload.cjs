@@ -2,10 +2,10 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('lagophone', {
   whenWindowShown:()=>ipcRenderer.invoke('window:shown'),
   windowChrome: process.platform==='win32',
-  benchmark:input=>ipcRenderer.invoke('fps:benchmark',input),
   gamePower:(action,id,version,guid)=>ipcRenderer.invoke('game-tools:power',action,id,version,guid),
   restoreTweak:(id,version)=>ipcRenderer.invoke('optimization:restore-tweak',id,version),
   createRestorePoint:(profile,version)=>ipcRenderer.invoke('optimization:checkpoint',profile,version),
+  inspectProcess:(action,pid,at)=>ipcRenderer.invoke('diagnostics:process',action,pid,at),
   diagnostics:(mode,option)=>ipcRenderer.invoke('diagnostics:read',mode,option),
   settingsPage:(key,version)=>ipcRenderer.invoke('diagnostics:settings',key,version),
   supportReport:(action,option)=>ipcRenderer.invoke('diagnostics:report',action,option),

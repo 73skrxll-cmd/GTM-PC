@@ -1,7 +1,8 @@
 export type DriverProfile={state:'available'|'active'|'external'|'conflict'|'unsupported'|'pending';message:string;managed:boolean;profileName?:string;applications?:string[]};
 export type FpsDay={date:string;average:number|null;durationMs:number;sessions:number};
-export type FpsGame={history?:import('../shared/fps-comparison.mjs').FpsSample[];id:string;gameId:string;name:string;startedAt:string;lastAt:string;endedAt:string|null;alive:boolean;partial:boolean;partialEnd:boolean;durationMs:number;recordedMs:number;average:number|null;low1:number|null;low01:number|null;rejected?:number;frames:number;week:FpsDay[]};
-export type FpsState={benchmark?:import('../shared/benchmark.mjs').BenchmarkState;enabled:boolean;supported:boolean;phase:string;message:string;version:string;games:FpsGame[];runningGames:{id:string;name:string;pid:number}[]};
+type FpsReading={average:number;low1:number|null;low01:number|null;startedAt:string;frames:number;ms:number};
+export type FpsGame={icon?:string;focused?:boolean;foregroundOnly?:boolean;comparison?:{requiredMs:number;elapsed:number;changedAt:number|null;before:FpsReading|null;after:FpsReading|null};history?:import('../shared/fps-comparison.mjs').FpsSample[];id:string;gameId:string;name:string;startedAt:string;lastAt:string;endedAt:string|null;alive:boolean;partial:boolean;partialEnd:boolean;durationMs:number;recordedMs:number;average:number|null;low1:number|null;low01:number|null;rejected?:number;frames:number;week:FpsDay[]};
+export type FpsState={enabled:boolean;supported:boolean;phase:string;message:string;version:string;games:FpsGame[];runningGames:{id:string;name:string;pid:number}[]};
 export type SecurityStatus={supported:boolean;checkedAt:string|null;firmware:'uefi'|'legacy'|'unknown';secureBoot:{enabled:boolean|null;source:'firmware'|'windows-boot'|'none';issue:'legacy'|'access'|null};tpm:{present:boolean|null;version:'1.2'|'2.0'|null;enabled:boolean|null;ready:boolean|null;lockedOut:boolean|null;source:'tbs'|'cim'|'get-tpm'|'none'}};
 export type TweakProgressEvent={phase:'preparing'|'applying'|'verifying'|'rolling-back';id?:string;completed:number;total:number};
 export type RestartRequest={required:boolean;scheduled:boolean;warning:string};
@@ -20,10 +21,10 @@ declare global {
   lagophone?: {
    windowChrome?:boolean;
    whenWindowShown?:()=>Promise<void>;
-   benchmark?:(input:import('../shared/benchmark.mjs').BenchmarkRequest)=>Promise<import('../shared/benchmark.mjs').BenchmarkState>;
    gamePower?:(action:'status'|'bind'|'recover'|'keep',id:string|null,version:'10'|'11',guid?:string)=>Promise<import('./GameProfile').GamePowerStatus>;
    restoreTweak:(id:string,version:'10'|'11')=>Promise<OptimizationResult>;
    createRestorePoint:(profile:string,version:'10'|'11')=>Promise<OptimizationResult>;
+   inspectProcess?:(action:'signature'|'location'|'startup',pid:number,at:number)=>Promise<{status?:string;publisher?:string}>;
    diagnostics?:import('./Diagnostics').ReadDiagnostics;
    settingsPage?:(key:string,version:'10'|'11')=>Promise<void>;
    supportReport?:(action:'preview'|'save'|'baseline',option?:string)=>Promise<{id?:string;text?:string;saved?:boolean}>;

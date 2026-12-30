@@ -46,7 +46,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await waitFor(operation,'Button '+text);await delay(400);
  };
  await send('Page.enable');await send('Runtime.enable');await send('Emulation.setFocusEmulationEnabled',{enabled:true});
- const hardware={demo:false,version:'11',build:'26100',cpu:'AMD Ryzen 5 5600X',gpu:['NVIDIA GeForce RTX 3060'],gpuDrivers:[{name:'NVIDIA GeForce RTX 3060',version:'580.0'}],board:'B550',vendor:'ASRock',network:[{name:'Realtek PCIe GbE'}],audio:[{name:'Realtek Audio'}],ram:32,disks:[]};
+ const hardware={demo:false,deviceType:'desktop',version:'11',build:'26100',cpu:'AMD Ryzen 5 5600X',gpu:['NVIDIA GeForce RTX 3060'],gpuDrivers:[{name:'NVIDIA GeForce RTX 3060',version:'580.0'}],board:'B550',vendor:'ASRock',network:[{name:'Realtek PCIe GbE'}],audio:[{name:'Realtek Audio'}],ram:32,disks:[]};
  hardware.slots=2;
  hardware.memory=Array.from({length:2},()=>({manufacturer:'Kingston',partNumber:'KF432C16',capacityGiB:16,configuredSpeed:2666,speed:3200}));
  const {buildDriverCatalog}=await import(pathToFileURL(path.join(root,'shared/drivers.mjs')).href);
@@ -65,10 +65,14 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  diagnostics:async(mode,option)=>{
   if(mode==='overview')return {at:Date.now(),displays:[{label:'Primary',primary:true,width:1920,height:1080,hz:60,rates:[60,144],higher:144},{label:'Backup',width:1280,height:720,hz:null,rates:[]}],memory:{mode:'auto',volumes:[]},link:{kind:'wifi',mbps:300},peak:null};
   if(mode==='network'){window.__network=option;return {router:{address:'gateway',received:0},remote:{address:'public',received:10,median:18,jitter:2,loss:0}}}
-  if(mode==='background')return {seconds:30,cpu:[{name:'obs64',cpu:5}],io:[],indexer:1.75,obs:true};
+  if(mode==='background'){
+   const proc={name:'discord',instances:2,ram:590,cpu:8.1,pid:901,sustained:true,startup:true};
+   return {seconds:30,cpu:[proc],ram:[proc],indexer:0.1,idle:true,at:1};
+  }
   if(mode==='extras')return {downloads:1,restart:false,rgb:['iCUE','OpenRGB']};
   return null;
  },
+ inspectProcess:async()=>({status:'Valid',publisher:'Test signature'}),
  settingsPage:async(route,version)=>{window.__page=[route,version]},
  supportReport:async(action,option)=>{window.__report=[action,option];return action==='preview'?{id:'sample',text:'GTM PC · preview'}:{saved:true}},
  gameDriver:async(action,id,version)=>{
@@ -211,32 +215,16 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   assert.ok(await evaluate(`document.querySelector('.fps-duration').textContent.includes('1 ч 5 мин')`));
   if(!await evaluate(`document.querySelector('.fps-week')`))await evaluate(`document.querySelector('.fps-session-summary .button').click()`);
   assert.equal(await evaluate(`document.querySelectorAll('.fps-week circle').length`),4);assert.equal(await evaluate(`document.querySelectorAll('.fps-week polyline').length`),2,'Missing days break the line');await choiceShot(prefix+'-weekly');
-  await evaluate(`document.querySelector('.fps-compare-toggle').click()`);
-  if(!await evaluate(`window.__fps.games[0].history?.length`)){
-   await waitFor(`!!document.querySelector('.fps-compare-empty')`,'Daily averages and a live session alone cannot form a comparison');
-   await evaluate(`(()=>{
-     const sample=(id,hoursAgo,average,low1,low01)=>({
-       id,gameId:'fortnite',startedAt:new Date(Date.now()-hoursAgo*3600000).toISOString(),
-       endedAt:new Date(Date.now()-hoursAgo*3600000+1800000).toISOString(),
-       alive:false,partialEnd:false,partial:id==='first',durationMs:1800000,
-       frames:low01===null?500:10000,average,low1,low01
-     });
-     window.__fps.games[0].history=[sample('last',1,100,54.4,34),sample('first',3,75,60,null),sample('middle',2,80,68,34)];
-     window.dispatchEvent(new Event('focus'));
-   })()`);
-  }
-  await waitFor(`document.querySelector('.fps-comparison select[name=before]')?.value==='middle'`,'Automatically compare latest two completed sessions');
-  const deltas=()=>evaluate(`[...document.querySelectorAll('.fps-comparison .fps-delta')].map(e=>e.textContent)`);
-  assert.deepEqual(await deltas(),['+25%','−20%','0%']);
-  await evaluate(`document.querySelector('.fps-comparison').scrollIntoView({block:'center'})`);
+  assert.ok(await evaluate(`!!document.querySelector('.fps-logo')&&!document.querySelector('.fps-statistics select,.benchmark,.fps-compare-toggle')`));
+  await evaluate(`(()=>{const g=window.__fps.games[0];g.focused=false;
+    const run=(average,low1,low01)=>({average,low1,low01,ms:60000,startedAt:new Date().toISOString()});
+    g.comparison={changedAt:Date.now(),before:run(80,68,34),after:run(100,54.4,34),elapsed:60000,requiredMs:60000};
+    window.dispatchEvent(new Event('focus'))})()`);
+  await waitFor(`!!document.querySelector('.fps-comparison .fps-delta')`,'Results appear without manual start or selections');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.fps-comparison .fps-delta')].map(e=>e.textContent)`),['+25%','−20%','0%']);
+  assert.ok(await evaluate(`document.querySelector('.fps-session-top').textContent.includes('На паузе')`));
+  assert.ok(await evaluate(`[...document.querySelectorAll('.fps-session-card,.fps-comparison')].every(node=>node.scrollWidth<=node.clientWidth)`),'FPS comparison fits');
   await choiceShot(prefix+'-comparison');
-  const chooseSession=async(name,id)=>evaluate(`(()=>{const el=document.querySelector('.fps-comparison select[name=${name}]');el.value='${id}';el.dispatchEvent(new Event('change',{bubbles:true}))})()`);
-  await chooseSession('before','first');
-  await chooseSession('after','middle');
-  assert.deepEqual(await deltas(),['+6,7%','+13,3%','—'],'Missing 0.1% low must never be scored as zero FPS');
-  assert.deepEqual(await evaluate(`[...document.querySelector('.fps-comparison select[name=after]').options].map(option=>option.value)`),['middle','last']);
-  assert.ok(await evaluate(`document.querySelector('.fps-compare-choices').textContent.includes('неполная запись')`));
-  assert.ok(await evaluate(`[...document.querySelectorAll('.fps-session-card,.fps-comparison,.fps-compare-choices select')].every(node=>node.scrollWidth<=node.clientWidth)`),'FPS comparison fits');
   await evaluate(`window.__testSettings()`);await choiceShot(prefix+'-settings');
   await evaluate(`document.querySelector('[aria-label="Собирать статистику FPS"]').click()`);await waitFor(`!document.querySelector('.fps-statistics')`,'Disabling fully hides statistics');assert.equal(await evaluate(`window.__fps.enabled`),false);
   await evaluate(`document.querySelector('[aria-label="Собирать статистику FPS"]').click()`);await waitFor(`!!document.querySelector('.fps-statistics')`,'History restored after enabling');await evaluate(`window.__testCloseSettings()`);
@@ -270,6 +258,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   await checkNavigation('Система');
   await waitFor(`document.querySelector('.pc-studio')?.dataset.animate==='true'&&getComputedStyle(document.querySelector('.studio-fan-blades')).animationName==='studio-fan-spin'`,'Application motion remains available on a tweaked Windows desktop');
+  assert.ok(await evaluate("['5600X','RTX 3060'].every(s=>document.querySelector('.pc-studio[data-device=desktop] .device-display')?.textContent.includes(s))"));
   // A fresh guidance schedule is tested independently of time spent in preceding checks.
   await evaluate(`sessionStorage.setItem('gtm-tweaks-guide-v2',JSON.stringify({shown:0,last:0,visited:false}))`);
   await click('Твики');await checkNavigation('Твики');await choiceShot('tweaks-active');
@@ -381,7 +370,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   })()`;
   const colour=mismatch?'red':'green';
   await waitFor(painted(true),'Incoming '+colour+' particles before the logo arrives',14);
-  assert.equal(await evaluate(`window.__cues.length`),audioBefore.count,'Gathering particles are silent');
+  if(!mismatch)assert.equal(await evaluate(`window.__cues.length`),audioBefore.count,'Green cue waits for arrival');
   await choiceShot(prefix+'-gather');
   await waitFor(painted(false),'Wide '+colour+' burst after the logo arrives',30);
   await waitFor(`['title','hold'].includes(document.querySelector('.os-selection-overlay')?.dataset.stage)&&Number(getComputedStyle(document.querySelector('.os-choice-caption')).opacity)>.95`,'Readable system name after arrival');
@@ -399,11 +388,11 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await waitFor(`document.querySelector('.os-selection-overlay')?.dataset.stage==='dismiss'`,'Logo dismissal after workspace reveal');
   assert.ok(await evaluate(`Number(getComputedStyle(document.querySelector('.app-shell')).opacity)>.99`),'Workspace is visible before logo dismissal');
   const disappearing=await evaluate(`(async()=>{for(let i=0;i<60;i++){const overlay=document.querySelector('.os-selection-overlay');if(!overlay)return null;const opacity=Number(getComputedStyle(overlay).opacity);if(opacity>0&&opacity<1)return opacity;await new Promise(requestAnimationFrame)}return null})()`);assert.ok(disappearing>0&&disappearing<1,'Logo fades out separately');await choiceShot(prefix+'-dismiss');
-  await waitFor(`!document.querySelector('.os-selection-overlay')`,'Selection animation completes');assert.ok(Date.now()-started>=6100,'Allow for the incoming particles and full glow decay');
+  await waitFor(`!document.querySelector('.os-selection-overlay')`,'Selection animation completes');assert.ok(Date.now()-started>=4700,'Allow for the incoming particles and full glow decay');
   assert.equal(await evaluate(`localStorage.getItem('lagophone-windows-version')`),index===0?'10':'11');await delay(120);
   const selectionCues=await evaluate(`window.__cues.slice(${audioBefore.count}).map(src=>new URL(src).pathname.split('/').pop())`);
   assert.deepEqual(selectionCues,audioBefore.muted?[]:[mismatch?'mismatch.wav':'selection.wav'],'The Windows choice plays only the matching cue and respects mute');
-  assert.deepEqual(await evaluate(`window.__burstStarts.slice(${audioBefore.bursts})`),audioBefore.muted?[]:['title'],'Only the arrival triggers the Windows cue');
+  assert.deepEqual(await evaluate(`window.__burstStarts.slice(${audioBefore.bursts})`),audioBefore.muted?[]:[mismatch?'travel':'title'],'Red swells during travel, green plays on arrival');
   assert.ok(await evaluate(`Number(getComputedStyle(document.querySelector('.app-shell')).opacity)>.99`),'Completing the overlay does not restart the workspace fade');
   assert.equal(await evaluate(`document.querySelector('.os-selector').disabled`),false);assert.equal(await evaluate(`document.querySelector('.app-shell').inert`),false);
  };
@@ -426,6 +415,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   const rows=await evaluate(`[...document.querySelectorAll('.driver-recommendations .driver-download-list>li')].map(e=>({url:e.dataset.url,step:Number(e.querySelector('.driver-step').textContent),title:e.querySelector('h3').textContent,scope:e.querySelector('.driver-scope').textContent}))`);
   assert.equal(new Set(rows.map(r=>r.url)).size,rows.length,'No repeated download destinations');
   assert.deepEqual(rows.map(r=>r.step),rows.map((_,i)=>i+1),'Sequential installation order');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.driver-recommendations .driver-diagram')].map(e=>e.dataset.componentKind).slice(0,3)`),['chipset','board','gpu']);
   const oem=rows.filter(r=>r.url.includes('asrock.com'));assert.equal(oem.length,1);assert.ok(oem[0].scope.includes('LAN')&&oem[0].scope.includes('Звук'),'One board page covers related components');
   assert.equal(rows.filter(r=>r.scope.includes('Видеокарта')).length,1,'One recommended GPU source');
   assert.ok(rows[0].url.includes('/am4/b550.html'),'Chipset recommended first');
@@ -493,7 +483,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await selectWindows(0,'windows-10-light-minimum');
   await checkDriverRecommendations('white-minimum-driver-recommendations');
   assert.ok(await evaluate(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`),'Choice fits the minimum window');
-  console.log('PASS: OS choice, silent particle gathering, matching and mismatched colours, captions, audio, mute, travel, title, reveal and dismissal, reduced motion and minimum window');return;
+  console.log('PASS: OS choice, particle gathering and aligned cues, matching and mismatched colours, captions, audio, mute, travel, title, reveal and dismissal, reduced motion and minimum window');return;
  }
  await click('Система');
  await waitFor("!!document.querySelector('.pc-check-tabs i')",'Recommendation for monitor');
@@ -521,7 +511,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await shot('library-empty');
  await evaluate("document.querySelector('.pc-drawer:not(.pc-extras) summary').click()");
  await evaluate("document.querySelector('.pc-drawer:not(.pc-extras) button').click()");
- await waitFor("document.querySelector('.pc-ranks')?.textContent.includes('obs64')",'Background CPU');
+ await waitFor("Array.from(document.querySelectorAll('.process-row summary')).map(e=>e.textContent).join('|').includes('discord590 МБ|discord8,1%')",'Background memory and CPU');
+ await evaluate("document.querySelector('.process-row summary').click();document.querySelector('.process-row .process-actions button').click()");
+ await waitFor("document.querySelector('.process-row [role=status]')?.textContent.includes('Test signature')",'Process signature result');
  await evaluate("document.querySelector('.pc-drawer:not(.pc-extras) summary').click()");
  const gameCount=()=>evaluate(`document.querySelectorAll('.library-game').length`);
  const applyGame=async(action,id,outcome='')=>{
@@ -559,7 +551,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await waitFor(`!!document.querySelector('${csDriver} .driver-actions .button')`,'NVIDIA inspection');
  assert.deepEqual(await evaluate('window.__driverActions'),[['inspect','cs2','11']]);
  assert.match(await evaluate(`document.querySelector('${csDriver} h4').textContent`),/Counter-Strike 2/);
- assert.match(await evaluate(`document.querySelector('${csDriver} .driver-scope summary').textContent`),/всех EXE профиля \(2\)/);
+ assert.match(await evaluate(`document.querySelector('${csDriver} .driver-scope summary').textContent`),/всех записей профиля \(2\)/);
  await shot('nvidia-opt-in');
  await evaluate(`document.querySelector('${csDriver} .driver-scope summary').click()`);
  assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${csDriver} .driver-scope[open] li'),li=>li.innerText)`),['cs2.exe','cs2_launcher.exe']);
@@ -590,10 +582,16 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate('window.__driverConflict=false');
  await click('Проверить ещё раз');
  await waitFor(`document.querySelector('${csDriver}').textContent.includes('Макс. производительность')`,'NVIDIA profile available after recheck');
- await evaluate(`document.querySelector('${csDriver} .driver-toggle').click();document.querySelector('.game-settings summary').click()`);
- await click('Графика');
- assert.deepEqual(await evaluate('window.__lastTool'),['graphics',null,'11']);
- await evaluate(`document.querySelector('.game-settings summary').click()`);
+ await evaluate(`document.querySelector('${csDriver} .driver-toggle').click()`);
+ assert.ok(await evaluate(`!document.querySelector('.game-settings')&&!document.body.textContent.includes('Radeon Anti-Lag')&&!document.body.textContent.includes('Отметьте, что включили')`));
+ await evaluate(`document.querySelector('[data-game-id=cs2] .steam-launch summary').click()`);
+ assert.ok(await evaluate(`document.querySelector('[data-game-id=cs2] .steam-launch code').textContent==='+fps_max_ui 60'`));
+ assert.ok(await evaluate(`!document.querySelector('[data-game-id^=custom] .steam-launch')`));
+ await evaluate(`document.querySelector('.process-check summary').click();document.querySelector('.process-check .pc-between button').click()`);
+ await waitFor(`!!document.querySelector('.process-row')`,'CPU and RAM results');
+ await evaluate(`document.querySelector('.process-row summary').click();document.querySelector('.process-actions button').click()`);
+ await waitFor(`document.querySelector('.process-check').textContent.includes('Test signature')`,'Signature response');
+ await evaluate(`document.querySelector('.process-check summary').click()`);
  await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});
  assert.ok(await evaluate(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`),'Library fits the minimum desktop window');
  await shot('library-minimum');
@@ -944,7 +942,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await waitFor(`!document.querySelector('.brand-intro')&&!document.querySelector('.app-shell').inert`,'Click skips the repeated launch');
  assert.equal(await evaluate(`window.__cues.length`),1);
  await send('Page.addScriptToEvaluateOnNewDocument',{source:`
-   Object.assign(window.__testHardware,{version:'10',build:'19045',gpu:['AMD Radeon RX 6600'],gpuVendors:['VEN_1002']});
+   Object.assign(window.__testHardware,{deviceType:'laptop',version:'10',build:'19045',gpu:['AMD Radeon RX 6600'],gpuVendors:['VEN_1002']});
    const windows={version:'10',build:19045};
    window.__game.windows=windows;
    window.lagophone.optimizationStatus=async()=>({ok:true,active:false,remaining:0,checks:[],windows});
@@ -955,15 +953,12 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await send('Page.reload');
  await waitFor(`performance.timeOrigin!==${rerun}&&!!document.querySelector('.app-shell')&&!!document.querySelector('.brand-intro')`,'Windows 10 startup');
  await evaluate(`document.querySelector('.brand-intro').click()`);
- await waitFor(`!document.querySelector('.brand-intro')&&document.querySelector('[data-component=gpu]')?.textContent.includes('6600')`,'Radeon desktop');
+ await waitFor(`!document.querySelector('.brand-intro')&&document.querySelector('[data-component=gpu]')?.textContent.includes('6600')`,'Radeon laptop');
+ assert.ok(await evaluate("document.querySelector('.pc-studio[data-device=laptop] .device-display')?.textContent.includes('RX 6600')&&!!document.querySelector('.notebook-base')&&!document.querySelector('.case-fan')"));
  await click('Оптимизация игр');
  await waitFor(`!!document.querySelector('[data-game-id=cs2] .driver-toggle:not(:disabled)')`,'Windows 10 game profile');
- await evaluate(`document.querySelector('[data-game-id=cs2] .driver-toggle').click();document.querySelector('.game-settings summary').click()`);
- assert.equal(await evaluate(`document.querySelectorAll('.game-settings button').length`),2);
- await click('Уведомления');
- assert.deepEqual(await evaluate('window.__page'),['quiet','10']);
- await click('Автозагрузка');
- assert.deepEqual(await evaluate('window.__lastTool'),['startup',null,'10']);
+ await evaluate(`document.querySelector('[data-game-id=cs2] .driver-toggle').click()`);
+ assert.equal(await evaluate(`document.querySelectorAll('.game-settings').length`),0);
  await click('Скопировать путь');
  assert.deepEqual(await evaluate('window.__lastTool'),['copy','cs2','10']);
  await click('AMD Software');

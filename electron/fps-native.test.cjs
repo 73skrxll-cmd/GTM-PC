@@ -77,3 +77,36 @@ test('scene boundaries use QPC Present timestamps, skip menu/loading and retain 
  const output=execFileSync(pwsh,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{timeout:30000,encoding:'utf8'});
  assert.match(output,/Timed intervals OK/);
 });
+
+test('foreground time excludes minimized and unfocused frames, preserves real 30 FPS and splits after changes',{skip:!pwsh},()=>{
+ const command=`$ErrorActionPreference='Stop'
+ Add-Type -Path './electron/fps-native.cs'
+ $c=[GTMFpsCollector]::new([string[]]@('fortnite.exe'),[string[]]@('fortnite'),[string[]]@('Fortnite'))
+ $c.Feed('Application,ProcessID,SwapChainAddress,msBetweenPresents,QPCTime')
+ $tick=[Diagnostics.Stopwatch]::Frequency
+ $n=[Diagnostics.Stopwatch]::GetTimestamp()
+ function at($ms){return [long]($n+$ms*$tick/1000)}
+ function frame($ms,$delta){$c.Feed('fortnite.exe,999999,0x1,'+$delta+','+(at $ms))}
+ $c.ObserveWindow((at 0),999999,$true,$false)
+ $c.ObserveWindow((at 100),999999,$true,$false)
+ $c.ObserveWindow((at 120),999999,$true,$true)
+ $c.ObserveWindow((at 200),999999,$true,$true)
+ $c.ObserveWindow((at 220),222,$true,$false)
+ $c.ObserveWindow((at 320),222,$true,$false)
+ $c.ObserveWindow((at 340),999999,$true,$false)
+ $c.ObserveWindow((at 460),999999,$true,$false)
+ frame 20 10; frame 30 10; frame 70 10
+ frame 160 33.333; frame 195 33.333; frame 280 33.333
+ frame 350 280
+ frame 380 33.333; frame 420 33.333
+ $c.Feed('fortnite.exe,999999,0x1,33.333,invalid')
+ $r=$c.Snapshot($false)[0]
+ if($r.count -ne 4 -or [math]::Abs($r.sumMs-86.666) -gt .001 -or !$r.focused){throw 'Wrong focus intervals'}
+ $c.ObserveWindow((at 470),999999,$false,$false)
+ if($c.Snapshot($false)[0].focused){throw 'Hidden game still active'}
+ $c.Split('fortnite')
+ if($c.Snapshot($false)[0].alive){throw 'Old session was not sealed'}
+ $c.Dispose()
+ 'Foreground OK'`;
+ assert.match(execFileSync(pwsh,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{cwd:path.resolve(__dirname,'..'),encoding:'utf8',timeout:30000}),/Foreground OK/);
+});

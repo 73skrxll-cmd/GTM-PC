@@ -1,6 +1,7 @@
 ﻿param(
-  [ValidateSet('overview','network','background','extras','baseline')][string]$Mode,
-  [ValidateSet('cloudflare','google')][string]$Target='cloudflare'
+  [ValidateSet('overview','network','background','extras','baseline','location','signature')][string]$Mode,
+  [ValidateSet('cloudflare','google')][string]$Target='cloudflare',
+  [int]$ProcessId=0,[string]$StartTicks=''
 )
 $ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
@@ -119,36 +120,100 @@ function Read-Network {
 }
 function Process-Sample {
   $out=@{}
-  foreach($p in (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property Name,IDProcess,PercentProcessorTime,IOReadBytesPersec,IOWriteBytesPersec,ElapsedTime)){
-    if($p.IDProcess -le 4 -or $p.IDProcess -eq $PID){continue}
+  foreach($p in (Get-CimInstance Win32_PerfRawData_PerfProc_Process -Property Name,IDProcess,PercentProcessorTime,WorkingSetPrivate,ElapsedTime)){
+    if($p.IDProcess -le 4 -or $p.IDProcess -eq $PID -or $null -eq $p.WorkingSetPrivate){continue}
     $key=([string]$p.IDProcess)+'-'+$p.ElapsedTime
-    $out[$key]=@{name=($p.Name -replace '#\d+$','');cpu=[double]$p.PercentProcessorTime;io=([double]$p.IOReadBytesPersec+[double]$p.IOWriteBytesPersec)}
+    $out[$key]=@{name=($p.Name -replace '#\d+$','');pid=[int]$p.IDProcess;cpu=[double]$p.PercentProcessorTime;ram=[double]$p.WorkingSetPrivate}
   }
   return $out
 }
 function Read-Background {
+  Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class GtmIdle {
+ [StructLayout(LayoutKind.Sequential)] struct Info { public uint Size, Last; }
+ [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Info input);
+ [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr handle,out uint pid);
+ public static long Milliseconds(){
+   Info i=new Info(); i.Size=8;
+   if(!GetLastInputInfo(ref i))return -1;
+   return unchecked((uint)Environment.TickCount-i.Last);
+ }
+ public static uint Foreground(){
+   uint id; GetWindowThreadProcessId(GetForegroundWindow(),out id);return id;
+ }
+}
+'@
   $initial=Process-Sample
   $timer=[Diagnostics.Stopwatch]::StartNew()
-  $sum=@{};$obs=$false
+  $sum=@{};$foreground=@{};$last=0.0;$idleSamples=0;$samples=0
+  $foreground[[int][GtmIdle]::Foreground()]=$true
   while($timer.Elapsed.TotalSeconds -lt 30){
     Start-Sleep -Milliseconds ([math]::Max(50,[math]::Min(3000,30000-[int]$timer.ElapsedMilliseconds)))
     $sample=Process-Sample
+    $elapsed=$timer.Elapsed.TotalSeconds
+    $seconds=$elapsed-$last
+    if($seconds -lt 0.5){break}
+    $last=$elapsed
+    $foreground[[int][GtmIdle]::Foreground()]=$true
+    $idle=[GtmIdle]::Milliseconds() -ge ([math]::Max(5000,$seconds*1000))
+    if($idle){$idleSamples++}
+    $samples++
+    $groups=@{}
     foreach($key in $sample.Keys){
       $row=$sample[$key];$name=$row.name
-      if($name -match '^obs(32|64)?$'){$obs=$true}
       if(!$initial.ContainsKey($key)){continue}
-      if(!$sum.ContainsKey($name)){$sum[$name]=@{name=$name;cpu=0.0;io=0.0}}
-      $sum[$name].cpu+=[math]::Max(0.0,($row.cpu-$initial[$key].cpu))
-      $sum[$name].io+=[math]::Max(0.0,($row.io-$initial[$key].io))
+      if(!$groups.ContainsKey($name)){$groups[$name]=@{cpu=0.0;ram=0.0;members=@()}}
+      $group=$groups[$name]
+      $group.cpu+=[math]::Max(0.0,($row.cpu-$initial[$key].cpu))/10000000/$seconds/[Environment]::ProcessorCount*100
+      $group.ram+=$row.ram
+      $group.members+=@($row)
+    }
+    foreach($name in $groups.Keys){
+      $g=$groups[$name]
+      if(!$sum.ContainsKey($name)){$sum[$name]=@{name=$name;cpu=0.0;ram=0.0;high=0;seen=0;pids=@();members=@()}}
+      $item=$sum[$name]
+      $item.cpu+=$g.cpu*$seconds
+      $item.ram+=$g.ram*$seconds
+      if($idle -and $g.cpu -ge 5){$item.high++}
+      $item.seen++
+      $item.pids+=@($g.members.pid)
+      $item.members=$g.members
     }
     $initial=$sample
   }
-  $seconds=$timer.Elapsed.TotalSeconds
-  foreach($row in $sum.Values){
-    $row.cpu=[math]::Round($row.cpu/10000000/$seconds/[Environment]::ProcessorCount*100,1)
-    $row.io=[math]::Round($row.io/1MB/$seconds,2)
+  $apps=@()
+  foreach($item in $sum.Values){
+    if(@($item.pids | Where-Object {$foreground.ContainsKey($_)}).Count){continue}
+    $lead=$item.members | Sort-Object ram -Descending | Select-Object -First 1
+    $started=$null
+    try{
+      $proc=Get-Process -Id $lead.pid -ErrorAction Stop
+      if($proc.ProcessName -ne $item.name){continue}
+      $started=$proc.StartTime.ToUniversalTime().Ticks.ToString()
+    }catch{continue}
+    $apps+=@(@{name=$item.name;pid=$lead.pid;started=$started;instances=$item.members.Count;high=$item.high;seen=$item.seen;
+        cpu=[math]::Round($item.cpu/$last,1);ram=[math]::Round($item.ram/$last/1MB,0)})
   }
-  return @{seconds=[math]::Round($seconds);obs=$obs;apps=@($sum.Values)}
+  return @{seconds=[math]::Round($timer.Elapsed.TotalSeconds);idle=$idleSamples;samples=$samples;apps=$apps}
+}
+function Read-ProcessDetails {
+  $proc=Get-Process -Id $ProcessId -ErrorAction Stop
+  if($proc.StartTime.ToUniversalTime().Ticks.ToString() -cne $StartTicks){throw 'Process changed'}
+  $file=$proc.Path
+  if(!$file -or $file -notmatch '^[A-Za-z]:\\.*\.exe$' -or [IO.Path]::GetFileNameWithoutExtension($file) -ne $proc.ProcessName){throw 'Unavailable'}
+  if(([IO.DriveInfo]::new([IO.Path]::GetPathRoot($file))).DriveType -ne 'Fixed'){throw 'Not local'}
+  $status='Unknown';$publisher=''
+  if($Mode -eq 'signature'){
+    try{
+      $signature=Get-AuthenticodeSignature -LiteralPath $file
+      $status=[string]$signature.Status
+      if($signature.SignerCertificate){$publisher=$signature.SignerCertificate.GetNameInfo('SimpleName',$false)}
+    }catch{}
+  }
+  return @{file=$file;name=$proc.ProcessName;status=$status;publisher=$publisher}
 }
 function Read-Extras {
   $downloading=$null;$rgb=@()
@@ -161,6 +226,8 @@ $result=switch($Mode){
  'baseline'{Read-Baseline}
  'network'{Read-Network}
  'background'{Read-Background}
+ 'location'{Read-ProcessDetails}
+ 'signature'{Read-ProcessDetails}
  'extras'{Read-Extras}
 }
 $result | ConvertTo-Json -Depth 7 -Compress

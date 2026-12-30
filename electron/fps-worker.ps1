@@ -18,25 +18,29 @@ try{
  if($parent.HasExited -or (Test-Path -LiteralPath $stopFile) -or !(Test-Path -LiteralPath $heartbeat) -or (([datetime]::UtcNow-(Get-Item -LiteralPath $heartbeat).LastWriteTimeUtc).TotalSeconds -gt 10)){$phase='stopped';return}
  $collector.Start([string]$p.binary,$arguments)
  $lastSave=[datetime]::MinValue
- $sceneFile=Join-Path $p.directory 'scene.json'
- $sceneId=''
+ $splitFile=Join-Path $p.directory 'split.json'
+ $splitId=''
+ $splitStamp=0
  while(!$collector.Exited){
   if($parent.HasExited -or (Test-Path -LiteralPath $stopFile) -or !(Test-Path -LiteralPath $heartbeat) -or (([datetime]::UtcNow-(Get-Item -LiteralPath $heartbeat).LastWriteTimeUtc).TotalSeconds -gt 10)){break}
-  if((([datetime]::UtcNow)-$lastSave).TotalSeconds -ge 2){
-   # Only accept a bounded timing request for an already active capture.
-   # The renderer cannot pass a path, executable, ETW arguments or script.
+  if(Test-Path -LiteralPath $splitFile -PathType Leaf){
    try{
-    if(Test-Path -LiteralPath $sceneFile -PathType Leaf){
-     if((Get-Item -LiteralPath $sceneFile).Length -le 512){
-      $request=[IO.File]::ReadAllText($sceneFile) | ConvertFrom-Json
-      if($request.id -cmatch '^[a-f0-9]{32}$' -and $request.sessionId -cmatch '^[a-f0-9]{32}$' -and $request.id -ne $sceneId){
-       if($collector.BeginScene($request.id,$request.sessionId,[long]$request.start,[int]$request.seconds)){$sceneId=$request.id}
+    $fileInfo=Get-Item -LiteralPath $splitFile
+    if($fileInfo.Length -le 16384 -and $fileInfo.LastWriteTimeUtc.Ticks -ne $splitStamp){
+     $change=[IO.File]::ReadAllText($splitFile) | ConvertFrom-Json
+     if($change.id -cmatch '^[a-f0-9]{32}$' -and $change.id -ne $splitId){
+      foreach($gameId in @($change.games)){
+       if($gameId -eq '*' -or $gameId -cin $p.games.id){$collector.Split([string]$gameId)}
       }
+      $splitId=$change.id
+      $splitStamp=$fileInfo.LastWriteTimeUtc.Ticks
      }
-    }elseif($sceneId){$collector.CancelScene();$sceneId=''}
+    }
    }catch{}
+  }
+  if((([datetime]::UtcNow)-$lastSave).TotalSeconds -ge 2){
    $sessions=@($collector.Snapshot($false))
-   Save-State @{phase='watching';sessions=$sessions;scene=$collector.SceneSnapshot();memory=[GTMFpsCollector]::MemorySample();headerSeen=$collector.HeaderSeen;invalidRows=$collector.InvalidRows;updatedAt=[datetime]::UtcNow.ToString('o')}
+   Save-State @{phase='watching';sessions=$sessions;memory=[GTMFpsCollector]::MemorySample();headerSeen=$collector.HeaderSeen;invalidRows=$collector.InvalidRows;updatedAt=[datetime]::UtcNow.ToString('o')}
    $lastSave=[datetime]::UtcNow
   }
   Start-Sleep -Milliseconds 250
@@ -46,8 +50,7 @@ try{
  }else{$phase='stopped'}
 }catch{$phase='error';$message='Не удалось запустить сбор кадров Windows. Проверьте установленную версию GTM PC.'}
 finally{
- $finalScene=$null
- if($collector){$collector.Stop([string]$p.binary,[string]$p.sessionName);$sessions=@($collector.Snapshot($true));$finalScene=$collector.SceneSnapshot();$collector.Dispose()}
+ if($collector){$collector.Stop([string]$p.binary,[string]$p.sessionName);$sessions=@($collector.Snapshot($true));$collector.Dispose()}
  try{Save-State @{phase=$phase;message=$message;sessions=$sessions;scene=$finalScene}}catch{}
  if($parent){$parent.Dispose()}
 }

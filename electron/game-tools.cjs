@@ -20,7 +20,7 @@ function driverNotice(profile){
 
 // Only the protected game journal supplies paths. The renderer cannot choose a
 // profile name, a driver setting, a command line or an executable to launch.
-function createGameTools({driver,session,gameState,system,confirm,activities,readSignal,exists,clipboard,shell,programFiles}){
+function createGameTools({driver,session,gameState,system,confirm,activities,readSignal,exists,clipboard,shell,programFiles,onProfileChanged}){
   const assertUnique=(state,game)=>{
     const exe=path.win32.basename(game.gamePath).toLowerCase();
     if(state.savedGames.some(row=>row.id!==game.id&&path.win32.basename(row.gamePath).toLowerCase()===exe))
@@ -66,6 +66,8 @@ function createGameTools({driver,session,gameState,system,confirm,activities,rea
       const event={target:{page:'gaming',game:id},kind:apply?'apply':'restore'};
       try{
         const result=apply?await driver.apply(latest,prepared):await driver[action](latest);
+        if(apply&&result.state==='active'||action==='restore'&&result.state==='available')
+          await onProfileChanged?.([latest.gamePath,...(prepared.applications||[])]);
         await activities.add([{...event,title:'Профиль NVIDIA · '+path.win32.basename(latest.gamePath),
           status:forget||result.state==='external'?'warning':'success',detail:result.message}]);
         return result;

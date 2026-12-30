@@ -21,7 +21,8 @@ const invalidJournal = () => Error('Запись о профиле NVIDIA пов
 const validName = name => typeof name === 'string' && name.length > 0 && name.length < 2048 && !name.includes('\0');
 const validScope = scope => typeof scope === 'string' && /^[A-F0-9]{64}$/.test(scope);
 const validApps = apps => Array.isArray(apps) && apps.length > 0 && apps.length <= 64 &&
-  apps.every(exe => validName(exe) && !/[\\/:*?"<>|\x00-\x1f\u202a-\u202e\u2066-\u2069]/.test(exe) && /\.exe$/i.test(exe));
+  apps.some(exe => typeof exe === 'string' && /\.exe$/i.test(exe)) &&
+  apps.every(exe => validName(exe) && exe.trim() === exe && !exe.endsWith('.') && !/[\\/:*?"<>|\x00-\x1f\x7f-\x9f\p{Cf}\uFFFD]/u.test(exe));
 const displayName = name => name.replace(/[\x00-\x1f\u202a-\u202e\u2066-\u2069]/g, ' ');
 const conflicts = {
   ambiguous:'Драйвер нашёл несколько совпадений для этого EXE.',
@@ -40,7 +41,7 @@ function incompleteList(row) {
     empty:'Драйвер нашёл игру, но сообщил о пустом профиле.',
     count:'Драйвер вернул неверное число файлов.',
     blank:'В профиле есть запись без имени файла.',
-    notExe:'В профиле есть запись без расширения EXE.',
+    identifier:'В профиле есть некорректная или неподтверждённая запись приложения.',
     duplicate:'Драйвер повторил одну и ту же запись при чтении профиля.',
     api:'Не удалось прочитать все файлы профиля.'+
       (Number.isSafeInteger(row.Code) && row.Code < 0 ? ' Код NVAPI '+row.Code+'.' : '')

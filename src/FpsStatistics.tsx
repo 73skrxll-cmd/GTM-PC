@@ -1,8 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
-import {Activity,ArrowLeftRight,Clock3,FolderPlus,Info,Settings2,X} from 'lucide-react';
+import {Activity,Clock3,FolderPlus,Info,Settings2,X} from 'lucide-react';
 import type {FpsState,FpsGame} from './bridge';
-import {compareRates,completedSamples,comparisonPair,isEarlier,type FpsSample} from '../shared/fps-comparison.mjs';
-import {Benchmark} from './Benchmark';
+import {compareRates} from '../shared/fps-comparison.mjs';
+import dota from '../assets/games/dota2.svg';
+import cs2 from '../assets/games/cs2.svg';
+import pubg from '../assets/games/pubg.svg';
+import valorant from '../assets/games/valorant.svg';
+import lol from '../assets/games/lol.svg';
 import './fps-statistics.css';
 export function useFps(delayNotice=false){
  const [state,setState]=useState<FpsState|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(false);
@@ -33,89 +37,74 @@ function signed(number:number,unit:string){
  return (number>0?'+':'−')+value+unit;
 }
 
-function SessionChoice({role,options,choice,onChoose}:{
- role:'before'|'after';options:FpsSample[];choice:FpsSample;onChoose:(id:string)=>void;
-}){
- return <label>
-   {role==='before'?'До':'После'}
-   <select name={role} value={choice.id} onChange={event=>onChoose(event.target.value)}>
-     {options.map(row=><option key={row.id} value={row.id}>{comparisonTime.format(new Date(row.startedAt))}</option>)}
-   </select>
-   <small>{duration(choice.durationMs)}{choice.partial&&' · неполная запись'}</small>
- </label>;
+const marks:Record<string,string>={dota2:dota,cs2,pubg,valorant,lol};
+const initials:Record<string,string>={fortnite:'F',tarkov:'EFT',apex:'A',gta5:'V',cyberpunk2077:'2077',rdr2:'RDR',rust:'R','rocket-league':'RL',overwatch2:'OW',deadlock:'DL',genshin:'GI','war-thunder':'WT'};
+function GameMark({game}:{game:FpsGame}){
+ const asset=marks[game.gameId];
+ const icon=game.icon?.startsWith('data:image/png;base64,')?game.icon:'';
+ return <div aria-hidden="true" className="fps-logo" data-kind={asset?'mark':icon?'native':'type'}>
+  {asset||icon?<img src={asset||icon} alt=""/>:initials[game.gameId]||game.name.split(/[ _-]/).map(s=>s[0]).join('').slice(0,2).toUpperCase()}
+ </div>;
 }
-
 function SessionComparison({game}:{game:FpsGame}){
- const samples=completedSamples(game.gameId,game.history);
- const [selection,setSelection]=useState<{beforeId?:string;afterId?:string}>({});
- const pair=comparisonPair(samples,selection.beforeId,selection.afterId);
- if(!pair)return <p className="fps-compare-empty">Нужны два завершённых сеанса этой игры за последние 7 дней. Запустите одну и ту же сцену до и после изменения настройки. Закройте игру после каждого замера.</p>;
- const {before,after}=pair;
- const latest=samples[samples.length-1];
- return <section className="fps-comparison" aria-label={'Сравнение сеансов · '+game.name}>
-   <div className="fps-compare-choices">
-     <SessionChoice role="before" options={samples.filter(row=>isEarlier(row,latest))} choice={before}
-      onChoose={beforeId=>setSelection({beforeId,afterId:after.id})}/>
-     <SessionChoice role="after" options={samples.filter(row=>isEarlier(before,row))} choice={after}
-      onChoose={afterId=>setSelection({beforeId:before.id,afterId})}/>
-   </div>
-   <div aria-live="polite" aria-atomic="true">
-     <table>
-       <thead><tr><th scope="col">Показатель</th><th scope="col">До</th><th scope="col">После</th><th scope="col">Разница</th></tr></thead>
-       <tbody>{comparisonMetrics.map(([key,title])=>{
-         const delta=compareRates(before[key],after[key]);
-         return <tr key={key} data-metric={key}>
-           <th scope="row">{title}</th>
-           <td>{fps(before[key])}</td><td>{fps(after[key])}</td>
-           <td><strong className="fps-delta" data-direction={delta&&Math.abs(delta.percent)>=.005?Math.sign(delta.percent):0}>{delta?signed(delta.percent,'%'):'—'}</strong>
-             {delta&&<small>{signed(delta.change,' FPS')}</small>}
-           </td>
-         </tr>;
-       })}</tbody>
-     </table>
-     {[before,after].some(row=>row.low1===null||row.low01===null)&&<p>Прочерк означает, что для расчёта недостаточно кадров.</p>}
-   </div>
-   <p>Доступно до 30 сеансов за 7 дней. Сравнивайте одну сцену с одинаковой графикой. Фоновые задачи и время в меню влияют на результат.</p>
+ const sample=game.comparison;
+ if(!sample)return null;
+ const {before,after,changedAt,elapsed,requiredMs}=sample;
+ if(!before||!after){
+  const progress=Math.min(requiredMs,elapsed);
+  return <div className="fps-compare-empty">
+   {!changedAt&&before?<><b>До оптимизации · {fps(before.average)} FPS</b><p>После изменений GTM PC автоматически сравнит результаты.</p></>:
+    changedAt&&!before?<><b>Нет замера до изменений</b><p>{after?'Текущий результат сохранён для следующего сравнения.':'Играйте одну минуту, чтобы сохранить текущий результат.'}</p></>:
+    <><b>{changedAt?'После оптимизации':'До оптимизации'}</b><span>{Math.floor(progress/1000)} / {Math.round(requiredMs/1000)} с</span>
+      <progress aria-label="Активное время игры" value={progress} max={requiredMs}/><p>Замер идёт автоматически, пока игра на переднем плане.</p></>}
+  </div>;
+ }
+ return <section className="fps-comparison" aria-label={'Результат оптимизации · '+game.name}>
+  <table>
+   <thead><tr><th scope="col">Показатель</th><th scope="col">До</th><th scope="col">После</th><th scope="col">Разница</th></tr></thead>
+   <tbody>{comparisonMetrics.map(([key,title])=>{
+    const delta=compareRates(before[key],after[key]);
+    return <tr key={key} data-metric={key}>
+     <th scope="row">{title}</th>
+     <td>{fps(before[key])}</td><td>{fps(after[key])}</td>
+     <td><strong className="fps-delta" data-direction={delta&&Math.abs(delta.percent)>=.005?Math.sign(delta.percent):0}>
+      {delta?signed(delta.percent,'%'):'—'}</strong></td>
+    </tr>;
+   })}</tbody>
+  </table>
+  <p>До · {comparisonTime.format(new Date(before.startedAt))}　После · {comparisonTime.format(new Date(after.startedAt))}</p>
  </section>;
 }
 export function FpsStatistics({state,busy,error,onAddGame,onSettings}:{state:FpsState;busy:boolean;error:string;onAddGame:()=>void;onSettings:()=>void}){
- const [expanded,setExpanded]=useState<{id:string;view:'week'|'compare'}|null>(null);
- function toggle(id:string,view:'week'|'compare'){
-   setExpanded(previous=>previous?.id===id&&previous.view===view?null:{id,view});
- }
- const status=({starting:'Подключение к событиям Windows…',permission:'Windows запрашивает разрешение на сбор кадров…',watching:state.runningGames.length?'Игра обнаружена. Сбор кадров активен.':'Ожидание игры', 'waiting-game':'Ожидание запуска игры',error:state.message,unavailable:state.message} as Record<string,string>)[state.phase]||'Ожидание запуска игры';
+ const [expanded,setExpanded]=useState<string|null>(null);
+ const focused=state.games.some(g=>g.alive&&g.focused);
+ const status=({starting:'Подключение к событиям Windows…',permission:'Windows запрашивает разрешение на сбор кадров…',watching:focused?'Измеряем FPS':state.runningGames.length?'Пауза · вернитесь в окно игры':'Ожидание игры', 'waiting-game':'Ожидание запуска игры',error:state.message,unavailable:state.message} as Record<string,string>)[state.phase]||'Ожидание запуска игры';
  return <section className="fps-statistics" aria-labelledby="fps-statistics-title"><div className="fps-stats-heading"><div><span className="eyebrow">РЕАЛЬНЫЕ ИЗМЕРЕНИЯ · PRESENTMON</span><h2 id="fps-statistics-title"><Activity size={23}/> Статистика FPS</h2></div><button className="button secondary" onClick={onSettings}><Settings2 size={15}/>Настройки</button></div><p className="fps-engine-status" role="status">{status}{state.runningGames.length>0&&' · '+[...new Set(state.runningGames.map(g=>g.name))].join(', ')}</p>
   {error&&<p className="optimization-message" role="alert">{error}</p>}
-  {window.lagophone?.benchmark&&state.benchmark&&<Benchmark state={state}/>}
-  {!state.games.length?<div className="fps-empty"><Activity size={31}/><h3>{state.runningGames.length?'Игра обнаружена — ожидаем кадры':'Пока не запущено ни одной игры'}</h3><p>Запустите игру при включённой статистике. Здесь появятся измеренные FPS и длительность сеанса.</p></div>:<div className="fps-session-grid">{state.games.map(game=>{
-    const current=expanded?.id===game.gameId?expanded.view:null;
+
+  {!state.games.length?<div className="fps-empty"><Activity size={31}/><h3>{state.runningGames.length?'Игра обнаружена — ожидаем кадры':'Пока не запущено ни одной игры'}</h3><p>Играйте одну минуту до изменения настроек. Следующий замер после оптимизации начнётся автоматически.</p></div>:<div className="fps-session-grid">{state.games.map(game=>{
+    const current=expanded===game.gameId;
     return <article className="fps-session-card" data-fps-game={game.gameId} data-expanded={!!current} key={game.gameId}>
       <div className="fps-session-summary">
         <div className="fps-session-top">
-          <h3>{game.name}</h3>
-          <span>{game.alive?'Игра запущена':'Последний сеанс'}</span>
+          <GameMark game={game}/><h3>{game.name}</h3>
+          <span>{game.alive?game.focused?'Идёт запись':'На паузе':'Последний сеанс'}</span>
         </div>
         <dl>
           <div><dt>Средний FPS</dt><dd>{fps(game.average)}</dd></div>
           <div><dt>1% low</dt><dd>{fps(game.low1)}</dd></div>
           <div title="Средний FPS на 0,1% самых медленных кадров. Нужно от 1 000 кадров."><dt>0,1% low</dt><dd>{fps(game.low01)}</dd></div>
         </dl>
-        {!!game.rejected&&<p className="fps-partial">Ложных замеров исключено: {game.rejected.toLocaleString('ru-RU')}</p>}
-        <p className="fps-duration"><Clock3 size={15}/>{game.partialEnd?'До остановки записи':'Длительность сеанса'}: {duration(game.durationMs)}</p>
-        {game.partial&&<p className="fps-partial">FPS записан только за часть сеанса.</p>}
-        <small>{new Date(game.startedAt).toLocaleString('ru-RU')} · {game.frames.toLocaleString('ru-RU')} интервалов кадров</small>
-        <button className="button secondary" onClick={()=>toggle(game.gameId,'week')} aria-expanded={current==='week'}>
-          {current==='week'?'Скрыть график':'За последние 7 дней'}
-        </button>
-        <button className="button secondary fps-compare-toggle" onClick={()=>toggle(game.gameId,'compare')} aria-expanded={current==='compare'}>
-          <ArrowLeftRight size={14}/>{current==='compare'?'Скрыть сравнение':'Сравнить сеансы'}
+        <p className="fps-duration"><Clock3 size={15}/>В игре · {duration(game.durationMs)}</p>
+        <SessionComparison game={game}/>
+        <button className="button secondary" onClick={()=>setExpanded(current?null:game.gameId)} aria-expanded={current}>
+          {current?'Скрыть график':'За последние 7 дней'}
         </button>
       </div>
-      {current==='week'&&<WeekChart game={game}/>}
-      {current==='compare'&&<SessionComparison game={game}/>}
+      {current&&<WeekChart game={game}/>}
     </article>
   })}</div>}
   <div className="fps-stats-tools"><button className="button secondary" disabled={busy||!state.supported} onClick={onAddGame}><FolderPlus size={16}/>Указать игру</button><span>Игра определяется по её EXE. Если её нет в списке, укажите файл.</span></div>
-  <details className="fps-method"><summary><Info size={16}/> Как считаются показатели</summary><p>Источник — реальные события Present приложения, без внедрения, оверлея и чтения памяти игры. Это скорость кадров, представленных игрой, а не частота монитора. Генерация кадров, Vulkan/OpenGL и защита игры могут ограничить доступность измерений.</p><p>Средний FPS = число интервалов / суммарное время. 1% low и 0,1% low показывают просадки на самых медленных кадрах. Для расчёта нужны минимум 100 и 1 000 интервалов соответственно. Берём 1 000 и делим на среднее время этих кадров в миллисекундах с шагом 0,1 мс. Интервалы короче 0,5 мс (свыше 2 000 FPS) считаются ложными и исключаются.</p><p>Учитывается основной swapchain с наибольшим числом кадров. Меню и загрузки входят в запись. Длительность определяется по времени работы процесса; если сбор начался позже или был остановлен, часть записи отмечена. График группирует записи по дню начала. Отключение полностью останавливает сбор и скрывает этот блок.</p><p>Нагрузка снижена отключением датчиков GPU, ввода и отслеживания вывода на экран. Нулевая нагрузка не обещается.</p></details>
+  <details className="fps-method"><summary><Info size={16}/> Как считаются показатели</summary><p>Источник — реальные события Present приложения, без внедрения, оверлея и чтения памяти игры. Это скорость кадров, представленных игрой, а не частота монитора. Генерация кадров, Vulkan/OpenGL и защита игры могут ограничить доступность измерений.</p><p>Средний FPS = число интервалов / суммарное время. 1% low и 0,1% low показывают просадки на самых медленных кадрах. Для расчёта нужны минимум 100 и 1 000 интервалов соответственно. Берём 1 000 и делим на среднее время этих кадров в миллисекундах с шагом 0,1 мс. Интервалы короче 0,5 мс (свыше 2 000 FPS) считаются ложными и исключаются.</p><p>Учитываем только интервалы, когда окно игры видно и оно активно. При сворачивании и Alt + Tab время замера останавливается. Меню и загрузки активной игры могут попасть в запись.</p><p>Сравниваем первую минуту активной игры с минутой после подтверждённых изменений. Профиль игры влияет только на неё, системные изменения — на все игры. Разные сцены, графика и нагрузка могут повлиять на результат. Прочерк означает, что кадров недостаточно.</p></details>
  </section>;
 }

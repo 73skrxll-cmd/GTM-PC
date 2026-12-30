@@ -9,9 +9,10 @@ import cs2 from '../assets/games/cs2.svg';
 import pubg from '../assets/games/pubg.svg';
 import valorant from '../assets/games/valorant.svg';
 import './game-library.css';
-import {GameProfileEditor,GameHints,GamePower,forgetNotes} from './GameProfile';
+import {GameProfileEditor,SteamLaunch,GamePower} from './GameProfile';
 import type {System} from './main';
-import {GameDriver,GameTools} from './GameTools';
+import {GameDriver} from './GameTools';
+import {BackgroundCheck} from './WindowsExtras';
 
 type Game=NonNullable<OptimizationStatus['savedGames']>[number]&{selected?:string[]};
 type Props={
@@ -137,7 +138,6 @@ export function GameLibrary({system,native,active,version,mismatch,onCompleted,a
         // Windows already verified the rollback. Do not start a second worker
         // just to enumerate every other game. Recheck on the next visit.
         const removed=game!;
-        forgetNotes(removed);
         setStatus(previous=>{
           if(!previous)return previous;
           const savedGames=previous.savedGames?.filter(item=>item.id!==removed.id)||[];
@@ -222,7 +222,7 @@ export function GameLibrary({system,native,active,version,mismatch,onCompleted,a
             </div>
             {missing?<p className="library-missing">Если игру перенесли, уберите карточку и добавьте EXE из новой папки.</p>:!ready&&verified&&<button className="button secondary library-repair" disabled={locked} onClick={()=>void act('repair',game)}><RefreshCw size={14}/>Восстановить профиль</button>}
             {!missing&&<button className="button secondary game-edit-profile" disabled={locked} onClick={()=>setEditor({game,add:false})}>Изменить профиль</button>}
-            <GameHints game={game}/>
+            <SteamLaunch game={game}/>
             <GamePower id={game.id} version={version} locked={locked}/>
             <GameDriver system={system} game={game} name={title(game)} version={version}
               locked={locked&&!(status?.needsRecovery&&!unavailable&&game.driverManaged)}
@@ -237,7 +237,7 @@ export function GameLibrary({system,native,active,version,mismatch,onCompleted,a
       </div>
       {!filtered.length&&<p className="library-feedback">По этому запросу игр нет.</p>}
     </>}
-    {native&&<GameTools system={system} version={version} locked={mismatch||!!busy||driverBusy}/>}
+    {native&&<BackgroundCheck locked={mismatch||!!busy||driverBusy}/>}
     <div className="library-footnote"><FolderOpen size={16}/><p>Настройки CPU, GPU и экрана работают и при закрытом GTM PC. Приоритет общий для файлов с одинаковым именем. Удаление карточки возвращает прежние настройки и оставляет файлы игры на диске.</p></div>
   </section>;
 }

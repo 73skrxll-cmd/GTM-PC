@@ -6,6 +6,25 @@ function Vendor-Code($id) {
 $os=Get-CimInstance Win32_OperatingSystem
 $cpu=Get-CimInstance Win32_Processor | Select-Object -First 1
 $pc=Get-CimInstance Win32_ComputerSystem
+# Prefer the SMBIOS enclosure over AC/battery status. A UPS also looks like a battery.
+function Get-DeviceType($computer) {
+  if($computer.Model -match 'Virtual Machine|VMware|VirtualBox|KVM|QEMU|Parallels Virtual'){return 'unknown'}
+  $types=@()
+  try {
+    $types=@(Get-CimInstance Win32_SystemEnclosure -Property ChassisTypes -ErrorAction Stop |
+      ForEach-Object {$_.ChassisTypes} | Where-Object {$_ -gt 2 -and $_ -ne 12}) # ignore docks
+  } catch {}
+  $mobile=$types | Where-Object {$_ -in @(8,9,10,14,31,32)}
+  $desktop=$types | Where-Object {$_ -in @(3,4,5,6,7,13,15,16,24,35,36)}
+  if($mobile -and $desktop){return 'unknown'}
+  if($mobile){return 'laptop'}
+  if($desktop){return 'desktop'}
+  if(!$types.Count){
+    if($computer.PCSystemType -eq 2){return 'laptop'}
+    if($computer.PCSystemType -in @(1,3)){return 'desktop'}
+  }
+  return 'unknown'
+}
 $board=Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1
 $architecture=if(![Environment]::Is64BitOperatingSystem){'x86'}elseif($cpu.Architecture -eq 12){'arm64'}elseif($cpu.Architecture -eq 9){'x64'}else{'unknown'}
 $controllers=@(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
@@ -45,7 +64,7 @@ $network=@(
   network=$network
   audio=@(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue | ForEach-Object {@{name=$_.Name}})
   bluetooth=@($pnp | Where-Object {$_.PNPClass -eq 'Bluetooth' -and $_.PNPDeviceID -like 'USB*'} | ForEach-Object {@{name=$_.Name;hardwareId=(Vendor-Code $_.PNPDeviceID)}})
-  manufacturer=$pc.Manufacturer;model=$pc.Model
+  manufacturer=$pc.Manufacturer;model=$pc.Model;deviceType=(Get-DeviceType $pc)
   ram=[math]::Round($pc.TotalPhysicalMemory/1GB);slots=$ram.Count
   memory=@($ram | ForEach-Object {
     @{manufacturer=$_.Manufacturer;partNumber=$_.PartNumber;capacityGiB=[math]::Round($_.Capacity/1GB,2)

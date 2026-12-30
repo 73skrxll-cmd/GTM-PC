@@ -50,3 +50,6 @@ coverage/
 test-results/
 .vscode/
 .idea/
+
+# Local dependency directory can be a symlink.
+node_modules

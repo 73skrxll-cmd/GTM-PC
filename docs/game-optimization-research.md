@@ -40,9 +40,18 @@
 
 Если Windows не передала путь процесса или план удалён, переключение может быть недоступно. PERFEPP и PERFBOOSTPOL проверяются без изменения значений.
 
-### Настройки в игре
+### Параметры запуска Steam
 
-Карточка содержит ручные отметки о лимите FPS и поддерживаемых режимах низкой задержки. Проверяйте доступность в меню своей игры. Отметка не подтверждает состояние драйвера. Пример параметра запуска можно скопировать для поддерживаемых игр. GTM PC не редактирует файлы лаунчера.
+В карточке игры скопируйте рекомендуемую строку в «Свойства → Общие → Параметры запуска» Steam. Предварительно сохраните собственные параметры. GTM PC не редактирует файлы Steam.
+
+| Игра и обсуждения сообщества | Строка | Эффект |
+|---|---|---|
+| [CS2](https://steamcommunity.com/app/730/discussions/search/?q=fps_max_ui) | `+fps_max_ui 60` | Лимит кадров в меню |
+| [Dota 2](https://steamcommunity.com/app/570/discussions/search/?q=novid) | `-novid +fps_max_ui 60` | Пропуск заставки и лимит в меню при поддержке текущей версией |
+| [Deadlock](https://steamcommunity.com/app/1422450/discussions/search/?q=fps_max) | `+fps_max_ui 60` | Лимит кадров в меню |
+| [Apex Legends](https://steamcommunity.com/app/1172470/discussions/search/?q=fps_max) | `+fps_max 144` | Пример общего лимита, подберите своё значение |
+
+Сверка с перечнями переменных движка [CS2](https://github.com/SteamDatabase/GameTracking-CS2/blob/master/DumpSource2/convars.txt), [Dota 2](https://github.com/SteamDatabase/GameTracking-Dota2/blob/master/DumpSource2/convars.txt), [Deadlock](https://github.com/SteamDatabase/GameTracking-Deadlock/blob/master/DumpSource2/convars.txt) и [справкой EA](https://help.ea.com/en/articles/apex-legends/change-and-cap-fps/). Поведение зависит от обновлений. Ограничение кадров в меню не гарантирует прироста в матче.
 
 ## Как удаляется профиль
 
