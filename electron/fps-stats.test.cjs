@@ -117,3 +117,54 @@ test('FPS checks the installed build before probing games or launching PresentMo
   }finally{await controller.stop()}
  }
 });
+
+test('scene test validates game, counts only its own interval, restores across restarts and can flag a bad run',async t=>{
+ const {createBenchmark}=require('./fps-benchmark.cjs');
+ const folder=await fs.mkdtemp(path.join(os.tmpdir(),'gtm-scene-'));
+ t.after(()=>fs.rm(folder,{recursive:true,force:true}));
+ const file=()=>path.join(folder,'tests.json');
+ const now=Date.now();
+ const bench=createBenchmark(file,()=>now);
+ const game={id:'cs2',name:'CS2',pid:42};
+ const session={id:'a'.repeat(32),pid:42,gameId:game.id,name:'CS2',alive:true,lastAt:new Date(now).toISOString()};
+ const capture={watching:true,directory:folder,sessions:[session],runningGames:[game]};
+ const config={action:'start',gameId:game.id,scene:'Dust 2',profile:'До',seconds:60,context:{driver:'driver',power:'plan',graphics:'1440p',settings:['game-mode','game-mode','D:\\Games\\game.exe']}};
+ for(const changes of [{gameId:'dota2'},{seconds:90},{scene:' '},{profile:'x'}])await assert.rejects(bench.request({...config,...changes},capture));
+ for(const changes of [{watching:false},{sessions:[]},{sessions:[session,session]},{runningGames:[]},{runningGames:[game,{...game,pid:44}]}])await assert.rejects(bench.request(config,{...capture,...changes}));
+ const {active}=await bench.request(config,capture);
+ assert.equal(Date.parse(active.startedAt),now+10000);
+ assert.deepEqual(active.context.settings,['game-mode']);
+ const payload=JSON.parse(await fs.readFile(path.join(folder,'scene.json'),'utf8'));
+ assert.deepEqual(payload,{sessionId:session.id,id:active.id,seconds:60,start:now+10000});
+ await assert.rejects(bench.request(config,capture));
+ await assert.rejects(bench.request({action:'clear'},capture));
+ const snapshot={phase:'watching',sessions:[session],scene:{id:active.id,done:true,count:6000,sumMs:60000,histogram:{100:6000}}};
+ await bench.observe({...snapshot,scene:{...snapshot.scene,id:'old'}});
+ assert.equal(bench.snapshot().runs.length,0);
+ await bench.observe(snapshot);await bench.observe(snapshot);
+ assert.equal(bench.snapshot().active,null);
+ await assert.rejects(fs.stat(path.join(folder,'scene.json')),{code:'ENOENT'});
+ const restored=createBenchmark(file,()=>now);
+ await restored.load();
+ const [item]=restored.snapshot().runs;
+ assert.equal(item.average,100);assert.equal(item.low01,100);assert.equal(item.low1,100);
+ assert.equal(item.reason,'');assert.equal(item.id,active.id);
+ await assert.rejects(restored.request({action:'discard',id:item.id,reason:''},capture));
+ await restored.request({action:'discard',id:item.id,reason:'Сбой звука'},capture);
+ await restored.request(config,capture);await restored.request({action:'cancel'},capture);
+ await restored.request(config,capture);await restored.interrupt();
+ assert.deepEqual(restored.snapshot().runs.map(r=>r.reason),['Сбор FPS прерван. Повторите тест.','Замер остановлен пользователем.','Сбой звука']);
+ await restored.request({action:'clear'},capture);
+ await restored.load();
+ assert.equal(restored.snapshot().runs.length,0);
+});
+
+test('missing frames or interrupted capture cannot count as a full minute',()=>{
+ const {sceneMetrics}=require('./fps-benchmark.cjs');
+ const scene={count:6000,sumMs:60000,histogram:{100:6000}};
+ assert.equal(sceneMetrics(scene,60).average,100);
+ assert.equal(sceneMetrics(scene,120),null);
+ assert.equal(sceneMetrics({...scene,sumMs:65000},60),null);
+ assert.equal(sceneMetrics({...scene,histogram:{}},60),null);
+ assert.equal(sceneMetrics({...scene,count:1e6},60),null);
+});

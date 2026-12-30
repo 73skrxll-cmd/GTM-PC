@@ -18,6 +18,15 @@ function createRestartManager({file,getBootId,arm,disarm,inspect,enabled=true}){
     return {required:true,scheduled:state.scheduled,warning:state.warning||''};
    }catch{return {required:true,scheduled:false,warning:'Не удалось сохранить напоминание. Перезагрузите ПК и откройте GTM PC вручную.'}}
   })},
+  removeTweak(id){return exclusive(async()=>{
+   if(!enabled)return;
+   const state=await read();
+   if(!Array.isArray(state?.ids)||!state.ids.includes(id))return;
+   state.ids=state.ids.filter(item=>item!==id);
+   state.count=state.ids.length;
+   if(state.count)await write(state);
+   else await remove();
+  })},
   clear(){return exclusive(async()=>{if(!enabled)return;await remove()})},
   status(){return exclusive(async()=>{
    if(!enabled)return {pending:false};

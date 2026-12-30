@@ -18,9 +18,12 @@ const reads=new AbortController();
 const readSignal=reads.signal;
 let win;
 const appDialogs=require('./app-dialogs.cjs').createAppDialogs({ipcMain,getWindow:()=>win});
-const fps=require('./fps-controller.cjs').createFpsController({app});
+const {createDiagnostics,createPeakTracker}=require('./diagnostics.cjs');
+const peaks=createPeakTracker();
+const fps=require('./fps-controller.cjs').createFpsController({app,onMemory:peaks.ingest});
 const trusted=event=>!!win&&!win.isDestroyed()&&event.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame;
 
+ipcMain.handle('fps:benchmark',(event,input)=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.benchmark(input)});
 ipcMain.handle('fps:status',event=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.status()});
 ipcMain.handle('fps:enabled',(event,enabled)=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.setEnabled(enabled)});
 ipcMain.handle('fps:add-game',async event=>{if(!trusted(event))throw Error('Недоступное окно.');const choice=await dialog.showOpenDialog(win,{title:'Выберите EXE игры для статистики FPS',properties:['openFile'],filters:[{name:'Игра',extensions:['exe']}]});if(choice.canceled)return fps.status();const location=choice.filePaths[0];if(!(await fs.promises.stat(location)).isFile())throw Error('Файл недоступен.');return fps.addGame(location)});
@@ -32,8 +35,9 @@ ipcMain.handle('window:shown',event=>{
 ipcMain.handle('window:theme',(event,theme)=>{if(process.platform!=='win32'||!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return;applyWindowTheme(win,theme)});
 const activities=require('./activity.cjs').createActivityStore(()=>path.join(app.getPath('userData'),'activity.json'));
 const restart=require('./restart-ipc.cjs').createWindowsRestart({inspect:()=>optimizer.status(),dialogs:appDialogs});
-const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs,readSignal,{trusted,system});
+const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs,readSignal,{trusted,system,fps,beforeChange:()=>diagnostics.beforeChange()});
 restart.register(()=>win,optimizer);
+const diagnostics=createDiagnostics({app,ipcMain,dialog,shell,system,trusted,readSignal,optimizer,fps,activities,peaks,getWindow:()=>win});
 require('./driver-updates.cjs').registerDriverUpdates({
   app,ipcMain,shell,trusted,optimizer,activities,readSignal,confirm:options=>appDialogs.showMessageBox(win,options)
 });
@@ -61,7 +65,8 @@ async function system(refresh=false) {
 let pendingDownload=null;
 const lifecycle=require('./app-lifecycle.cjs').attachLifecycle({
   app,fps,reads,
-  pendingIO:()=>pendingDownload?.saving,
+  pendingIO:()=>Promise.allSettled([pendingDownload?.saving,optimizer.stopGamePower(),diagnostics.pendingSave()]),
+  restoringPower:()=>optimizer.gamePowerActive(),
   isMutating:()=>optimizer.isMutating(),
   notifyBusy:()=>void appDialogs.showMessageBox(win,{
     type:'info',message:'Дождитесь завершения операции Windows.',
@@ -80,6 +85,7 @@ app.whenReady().then(async () => {
   if(!lifecycle.isOpen())return;
   win = new BrowserWindow({ ...windowChromeOptions(process.platform), show:false, width: 1440, height: 960, minWidth: 960, minHeight: 680, backgroundColor: '#050505', icon:path.join(__dirname,'../assets/brand.png'), title: 'GTM PC', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname,'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' } });
   lifecycle.attach(win);
+  win.once('ready-to-show',()=>{if(lifecycle.isOpen())void Promise.resolve(optimizer.startGamePower()).catch(()=>{})});
   void win.loadFile(path.join(__dirname,'../dist/index.html')).catch(()=>{
     if(!lifecycle.isOpen())return;
     dialog.showErrorBox('GTM PC','Не удалось открыть интерфейс. Загрузите сборку заново.');

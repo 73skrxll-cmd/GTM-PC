@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Activity,ArrowLeftRight,Clock3,FolderPlus,Info,Settings2,X} from 'lucide-react';
 import type {FpsState,FpsGame} from './bridge';
 import {compareRates,completedSamples,comparisonPair,isEarlier,type FpsSample} from '../shared/fps-comparison.mjs';
+import {Benchmark} from './Benchmark';
 import './fps-statistics.css';
 export function useFps(delayNotice=false){
  const [state,setState]=useState<FpsState|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState(false);
@@ -85,6 +86,7 @@ export function FpsStatistics({state,busy,error,onAddGame,onSettings}:{state:Fps
  const status=({starting:'Подключение к событиям Windows…',permission:'Windows запрашивает разрешение на сбор кадров…',watching:state.runningGames.length?'Игра обнаружена. Сбор кадров активен.':'Ожидание игры', 'waiting-game':'Ожидание запуска игры',error:state.message,unavailable:state.message} as Record<string,string>)[state.phase]||'Ожидание запуска игры';
  return <section className="fps-statistics" aria-labelledby="fps-statistics-title"><div className="fps-stats-heading"><div><span className="eyebrow">РЕАЛЬНЫЕ ИЗМЕРЕНИЯ · PRESENTMON</span><h2 id="fps-statistics-title"><Activity size={23}/> Статистика FPS</h2></div><button className="button secondary" onClick={onSettings}><Settings2 size={15}/>Настройки</button></div><p className="fps-engine-status" role="status">{status}{state.runningGames.length>0&&' · '+[...new Set(state.runningGames.map(g=>g.name))].join(', ')}</p>
   {error&&<p className="optimization-message" role="alert">{error}</p>}
+  {window.lagophone?.benchmark&&state.benchmark&&<Benchmark state={state}/>}
   {!state.games.length?<div className="fps-empty"><Activity size={31}/><h3>{state.runningGames.length?'Игра обнаружена — ожидаем кадры':'Пока не запущено ни одной игры'}</h3><p>Запустите игру при включённой статистике. Здесь появятся измеренные FPS и длительность сеанса.</p></div>:<div className="fps-session-grid">{state.games.map(game=>{
     const current=expanded?.id===game.gameId?expanded.view:null;
     return <article className="fps-session-card" data-fps-game={game.gameId} data-expanded={!!current} key={game.gameId}>

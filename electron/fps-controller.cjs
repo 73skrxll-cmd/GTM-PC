@@ -3,9 +3,9 @@ const {spawn,execFile}=require('node:child_process');
 const {windowsPowerShellEnvironment,windowsPowerShellExecutable,workerArgs}=require('./windows-powershell.cjs');
 const spec=require('../shared/presentmon.json');
 const defaultGames=require('./fps-games.cjs');
-function detectGames(output,games){const found=[];for(const line of output.split(/\r?\n/)){const match=line.match(/^"((?:[^"]|"")*)","(\d+)"/);if(!match)continue;const game=games.find(g=>g.exe.toLowerCase()===match[1].replaceAll('""','"').toLowerCase());if(game)found.push({id:game.id,name:game.name,pid:Number(match[2])})}return found}
+function detectGames(output,games){const found=[];for(const line of output.split(/\r?\n/)){const match=line.match(/^"((?:[^"]|"")*)","(\d+)"/);if(!match)continue;const game=games.find(g=>g.exe.toLowerCase()===match[1].replaceAll('""','"').toLowerCase());if(game)found.push({id:game.id,name:game.name,exe:game.exe,pid:Number(match[2])})}return found}
 const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
-function createFpsController({app,platform=process.platform,windowsBuild=process.platform==='win32'?Number(os.release().split('.')[2]):undefined,runFile=execFile,spawnProcess=spawn,detectInterval=5000}){
+function createFpsController({app,onMemory=()=>{},platform=process.platform,windowsBuild=process.platform==='win32'?Number(os.release().split('.')[2]):undefined,runFile=execFile,spawnProcess=spawn,detectInterval=5000}){
  // PresentMon 2.6.0 imports SetThreadDescription directly from Kernel32.
  // Windows 10 1607 only exposes it via dynamic lookup in KernelBase.
  // A non-Windows test host may explicitly emulate win32 without a build.
@@ -13,6 +13,8 @@ function createFpsController({app,platform=process.platform,windowsBuild=process
  const unavailable=platform!=='win32'?'Сбор FPS доступен в Windows-версии GTM PC.':
    'Для сбора FPS нужна Windows 10 версии 1703 (сборка 15063) или новее, либо Windows 11.';
  const configFile=()=>path.join(app.getPath('userData'),'fps-settings.json');
+ const benchmark=require('./fps-benchmark.cjs').createBenchmark(()=>path.join(app.getPath('userData'),'fps-benchmark.json'));
+ let captureSessions=[];
  const store=require('./fps-stats.cjs').createFpsStore(()=>path.join(app.getPath('userData'),'fps-sessions.json'));
  let enabled=true,phase='idle',message='',games=[...defaultGames],directory=null,child=null,timer=null,heartbeat=null,launching=null,stopping=null,lastSave=0,initialization=null,generation=0,elevated=false,lastState='',polling=false,detector=null,detecting=false,runningGames=[],captureStopping=false,shutdown=false,captureStartedAt=0;
  const lifetime=new AbortController();
@@ -20,18 +22,68 @@ function createFpsController({app,platform=process.platform,windowsBuild=process
  const startedAt=new Date(Date.now()-process.uptime()*1000).toISOString();
  function scriptPath(){return app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','fps-worker.ps1'):path.join(__dirname,'fps-worker.ps1')}
  function binaryPath(){return app.isPackaged?path.join(process.resourcesPath,'presentmon','PresentMon.exe'):path.join(__dirname,'../assets/presentmon/PresentMon.exe')}
- function init(){if(initialization)return initialization;initialization=(async()=>{await store.load();try{const saved=JSON.parse(await fs.readFile(configFile(),'utf8'));enabled=saved.enabled!==false;for(const g of saved.custom||[])if(g&&/^custom-[a-f0-9]{32}$/.test(g.id)&&typeof g.exe==='string'&&/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/i.test(g.exe)&&!games.some(x=>x.exe.toLowerCase()===g.exe.toLowerCase()))games.push({id:g.id,name:String(g.name).slice(0,100),exe:g.exe.toLowerCase()})}catch{}})();return initialization}
+ function init(){if(initialization)return initialization;initialization=(async()=>{await Promise.all([store.load(),benchmark.load()]);try{const saved=JSON.parse(await fs.readFile(configFile(),'utf8'));enabled=saved.enabled!==false;for(const g of saved.custom||[])if(g&&/^custom-[a-f0-9]{32}$/.test(g.id)&&typeof g.exe==='string'&&/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/i.test(g.exe)&&!games.some(x=>x.exe.toLowerCase()===g.exe.toLowerCase()))games.push({id:g.id,name:String(g.name).slice(0,100),exe:g.exe.toLowerCase()})}catch{}})();return initialization}
  async function config(){await fs.mkdir(path.dirname(configFile()),{recursive:true});await fs.writeFile(configFile()+'.tmp',JSON.stringify({enabled,custom:games.filter(g=>g.id.startsWith('custom-'))}));await fs.rename(configFile()+'.tmp',configFile())}
  function status(){
   return {enabled:supported&&enabled,phase:supported?phase:'unavailable',message:supported?message:unavailable,
-   supported,version:spec.version,runningGames,...(supported&&enabled?store.snapshot():{games:[]})};
+   supported,version:spec.version,runningGames,...(supported&&enabled?{...store.snapshot(),benchmark:benchmark.snapshot()}:{games:[]})};
  }
- async function poll(){if(polling||!directory)return;polling=true;try{const text=await fs.readFile(path.join(directory,'state.json'),'utf8');const observed=JSON.parse(text);if(!captureStopping&&observed.phase==='watching'&&Date.now()-Date.parse(observed.updatedAt)>12000){phase='error';message='Сборщик FPS перестал отвечать. Выключите и снова включите статистику.';clearInterval(heartbeat);heartbeat=null;return;}if(text!==lastState){lastState=text;const data=JSON.parse(text);store.ingest(data.sessions);if(data.phase==='needs-permission'&&!elevated&&enabled&&!captureStopping&&!shutdown){elevated=true;phase='permission';try{await launchWorker(true)}catch(error){phase='error';message=error.message;clearInterval(heartbeat);heartbeat=null;if(directory)await fs.writeFile(path.join(directory,'state.json'),JSON.stringify({phase:'error',message,sessions:[]})).catch(()=>{});}return}if(!captureStopping){phase=data.phase;message=data.message||'';}if(Date.now()-lastSave>15000||['error','stopped'].includes(phase)){await store.save();lastSave=Date.now()}}}catch{if(!captureStopping&&phase==='starting'&&Date.now()-captureStartedAt>30000){phase='error';message='Компонент сбора FPS не ответил. Повторите включение статистики.';clearInterval(heartbeat);heartbeat=null;}}finally{polling=false}}
+ function ingest(data){
+   captureSessions=Array.isArray(data.sessions)?data.sessions:[];
+   store.ingest(captureSessions);
+   if(data.phase==='watching'&&data.memory&&runningGames.length){
+     try{onMemory(data.memory,runningGames)}catch{}
+   }
+   benchmark.observe(data);
+ }
+ async function poll(){
+   if(polling||!directory)return;
+   polling=true;
+   const source=directory;
+   try{
+     const text=await fs.readFile(path.join(source,'state.json'),'utf8');
+     if(directory!==source||captureStopping)return;
+     const data=JSON.parse(text);
+     if(data.phase==='watching'&&Date.now()-Date.parse(data.updatedAt)>12000){
+       phase='error';message='Сборщик FPS перестал отвечать. Выключите и снова включите статистику.';
+       clearInterval(heartbeat);heartbeat=null;
+       await benchmark.interrupt();
+       return;
+     }
+     if(text===lastState)return;
+     lastState=text;
+     ingest(data);
+     if(data.phase==='needs-permission'&&!elevated&&enabled&&!shutdown){
+       elevated=true;phase='permission';
+       try{await launchWorker(true)}
+       catch(error){
+         phase='error';message=error.message;
+         clearInterval(heartbeat);heartbeat=null;
+         if(directory)await fs.writeFile(path.join(directory,'state.json'),JSON.stringify({phase:'error',message,sessions:[]})).catch(()=>{});
+       }
+       return;
+     }
+     phase=data.phase;message=data.message||'';
+     if(Date.now()-lastSave>15000||['error','stopped'].includes(phase)){await store.save();lastSave=Date.now()}
+   }catch{
+     if(!captureStopping&&phase==='starting'&&Date.now()-captureStartedAt>30000){
+       phase='error';message='Компонент сбора FPS не ответил. Повторите включение статистики.';
+       clearInterval(heartbeat);heartbeat=null;
+     }
+     const active=benchmark.snapshot().active;
+     if(active&&Date.now()>Date.parse(active.startedAt)+active.seconds*1000+12000)await benchmark.interrupt();
+   }finally{polling=false}
+ }
+ async function measure(input){
+   await init();
+   if(shutdown||!enabled||!supported)throw Error('Для замера включите статистику FPS.');
+   return benchmark.request(input,{directory,sessions:captureSessions,runningGames,watching:phase==='watching'&&!captureStopping});
+ }
  async function launchWorker(asAdmin){
   if(!directory||captureStopping||shutdown||!enabled)return;
   const payload={directory,binary:binaryPath(),sessionName:'GTMPC-FPS-'+crypto.randomUUID().replaceAll('-',''),parentPid:process.pid,parentStartedAt:startedAt,games};
   const encoded=Buffer.from(JSON.stringify(payload)).toString('base64'),args=[...workerArgs,'-ExecutionPolicy','Bypass','-File',scriptPath(),'-PayloadBase64',encoded];
-  lastState='';try{await fs.unlink(path.join(directory,'state.json'))}catch{}
+  lastState='';captureSessions=[];try{await fs.unlink(path.join(directory,'state.json'))}catch{}
   if(!directory||captureStopping||shutdown||!enabled)return;
   if(asAdmin){const command=`$p=Start-Process -FilePath ${quote(windowsPowerShellExecutable())} -Verb RunAs -PassThru -WindowStyle Hidden -ArgumentList ${quote(args.map(arg=>'"'+arg.replaceAll('"','')+'"').join(' '))}; $p.Id`;
    await new Promise((resolve,reject)=>runFile(windowsPowerShellExecutable(),[...workerArgs,'-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{windowsHide:true,env:windowsPowerShellEnvironment(),timeout:120000,signal:lifetime.signal},error=>error?reject(Error('Запрос прав Windows отменён. Включите сбор FPS снова в настройках.')):resolve()));
@@ -76,7 +128,8 @@ function createFpsController({app,platform=process.platform,windowsBuild=process
   }
   if(directory){const old=directory;let confirmed=false;
    await fs.writeFile(path.join(old,'stop'),'1');
-   for(let i=0;i<45;i++){try{const data=JSON.parse(await fs.readFile(path.join(old,'state.json'),'utf8'));store.ingest(data.sessions);if(['stopped','error','needs-permission'].includes(data.phase)){confirmed=true;break}}catch{}await new Promise(r=>setTimeout(r,200))}
+   for(let i=0;i<45;i++){try{const data=JSON.parse(await fs.readFile(path.join(old,'state.json'),'utf8'));if(['stopped','error','needs-permission'].includes(data.phase)){ingest(data);confirmed=true;break}}catch{}await new Promise(r=>setTimeout(r,200))}
+   await benchmark.interrupt();captureSessions=[];
    if(!confirmed){phase='error';message='Остановка сбора пока не подтверждена. Компонент завершится после потери связи с GTM PC.';await store.save();return;}
    directory=null;child=null;lastState='';setTimeout(()=>void fs.rm(old,{recursive:true,force:true}).catch(()=>{}),3000).unref?.();
   }
@@ -88,6 +141,7 @@ function createFpsController({app,platform=process.platform,windowsBuild=process
   if(detecting||!enabled||shutdown||!supported)return;detecting=true;
   try{const output=await new Promise((resolve,reject)=>runFile(path.win32.join(process.env.SystemRoot||'C:\\Windows','System32','tasklist.exe'),['/fo','CSV','/nh'],{windowsHide:true,signal:lifetime.signal,timeout:10000,maxBuffer:4*1024*1024,encoding:'utf8'},(error,text)=>error?reject(error):resolve(text)));
    if(!enabled||shutdown)return;const found=detectGames(output,games);runningGames=found;
+   if(!found.length){try{onMemory(null,[])}catch{}}
    if(found.length&&!directory&&phase!=='error')await startCapture();else if(!found.length&&directory){await stopCapture();if(!directory)phase='waiting-game'}else if(!found.length&&phase!=='error')phase='waiting-game';
   }catch{if(!directory&&!shutdown){phase='error';message='Не удалось определить запущенные игры. Повторите включение сбора.'}}finally{detecting=false}
  }
@@ -107,6 +161,6 @@ function createFpsController({app,platform=process.platform,windowsBuild=process
   shutdownTask=serial(stopAll);
   return shutdownTask;
  }
- return {init,start:()=>serial(arm),stop,isCapturing:()=>!!(directory||launching||stopping),setEnabled:value=>serial(()=>setEnabled(value)),addGame:location=>serial(()=>addGame(location)),status:async()=>{await init();return status()}};
+ return {init,benchmark:input=>serial(()=>measure(input)),start:()=>serial(arm),stop,isCapturing:()=>!!(directory||launching||stopping),setEnabled:value=>serial(()=>setEnabled(value)),addGame:location=>serial(()=>addGame(location)),status:async()=>{await init();return status()}};
 }
 module.exports={createFpsController,detectGames};

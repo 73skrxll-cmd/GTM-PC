@@ -1,4 +1,5 @@
 import {useEffect,useRef} from 'react';
+import {MemoryLoad,type Overview} from './Diagnostics';
 import {Info} from 'lucide-react';
 import type {System} from './main';
 import {memoryReport} from '../shared/memory.mjs';
@@ -32,7 +33,7 @@ function MemoryDetails({system}:{system:System}){
  </>;
 }
 
-export function HardwareDetails({system,selection}:{system:System;selection:{component:string;request:number}|null}){
+export function HardwareDetails({system,selection,overview}:{overview?:Overview|null;system:System;selection:{component:string;request:number}|null}){
  const ref=useRef<HTMLDivElement>(null);
  useEffect(()=>{if(selection){ref.current?.scrollIntoView({block:'center',behavior:'auto'});ref.current?.focus({preventScroll:true})}},[selection]);
  const item=selection&&descriptions[selection.component];
@@ -42,6 +43,6 @@ export function HardwareDetails({system,selection}:{system:System;selection:{com
  };
  return <div id="hardware-details" ref={ref} tabIndex={-1} className={item?'hardware-details':''}>{item&&<>
   <h3><Info size={18}/>{item.title}{selection?.component==='ram'&&!!system.ram&&<> · {system.ram} ГБ</>}</h3>
-  {selection?.component==='ram'?<MemoryDetails system={system}/>:<><p>{values[selection.component]}</p><p>{item.text}</p></>}
+  {selection?.component==='ram'?<><MemoryDetails system={system}/>{overview&&<MemoryLoad overview={overview}/>}</>:<><p>{values[selection.component]}</p><p>{item.text}</p></>}
  </>}</div>;
 }

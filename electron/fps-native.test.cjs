@@ -8,7 +8,7 @@ test('production collector compiles; parses real CSV fields, filters processes a
 test('official pinned PresentMon can start and stop a uniquely named Windows ETW capture',{skip:process.platform!=='win32'||process.env.LAGOPHONE_WINDOWS_INTEGRATION!=='1'},()=>{
  const spec=require('../shared/presentmon.json'),binary=path.join(__dirname,'../assets/presentmon/PresentMon.exe');assert.equal(crypto.createHash('sha256').update(fs.readFileSync(binary)).digest('hex'),spec.sha256);
  const session='GTMPC-FPS-'+crypto.randomUUID().replaceAll('-','');
- try{execFileSync(binary,['--session_name',session,'--process_name','gtm-ci-no-game.exe','--timed','1','--terminate_after_timed','--output_stdout','--v1_metrics','--no_track_gpu','--no_track_input','--no_track_display','--no_console_stats'],{encoding:'utf8',timeout:20000,windowsHide:true})}
+ try{execFileSync(binary,['--session_name',session,'--process_name','gtm-ci-no-game.exe','--timed','1','--terminate_after_timed','--output_stdout','--v1_metrics','--qpc_time','--no_track_gpu','--no_track_input','--no_track_display','--no_console_stats'],{encoding:'utf8',timeout:20000,windowsHide:true})}
  finally{try{execFileSync(binary,['--session_name',session,'--terminate_existing_session','--no_console_stats'],{timeout:10000,windowsHide:true,stdio:'ignore'})}catch{}}
 });
 test('production Windows worker stops its own ETW session on stop and heartbeat expiry',{skip:process.platform!=='win32'||process.env.LAGOPHONE_WINDOWS_INTEGRATION!=='1',timeout:90000},async()=>{
@@ -33,4 +33,47 @@ test('production parent-process identity check works with a non-UTC local timezo
  const validation=fs.readFileSync(path.join(__dirname,'fps-worker.ps1'),'utf8').split(/\r?\n/).find(line=>line.includes("throw 'Parent process changed'"));assert.ok(validation);
  const command=`$ErrorActionPreference='Stop';$parent=[Diagnostics.Process]::GetCurrentProcess();$p=[pscustomobject]@{parentStartedAt=$parent.StartTime.ToUniversalTime().ToString('o')};${validation};'Process identity OK'`;
  const output=execFileSync(pwsh,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{encoding:'utf8',timeout:15000,env:{...process.env,TZ:'Europe/Minsk'}});assert.match(output,/Process identity OK/);
+});
+
+test('scene boundaries use QPC Present timestamps, skip menu/loading and retain the independent session',{skip:!pwsh},()=>{
+ const source=path.join(__dirname,'fps-native.cs').replaceAll("'","''");
+ const command=`$ErrorActionPreference='Stop'
+ Add-Type -Path '${source}'
+ $c=[GTMFpsCollector]::new([string[]]@('cs2.exe'),[string[]]@('cs2'),[string[]]@('Counter-Strike 2'))
+ $c.Feed('Application,ProcessID,SwapChainAddress,msBetweenPresents,QPCTime')
+ $c.Feed('cs2.exe,999999,0x1,10,1')
+ $c.Feed('cs2.exe,999999,0x1,10,2')
+ $session=$c.Snapshot($false)[0]
+ $tick=[Diagnostics.Stopwatch]::Frequency
+ $now=[Diagnostics.Stopwatch]::GetTimestamp()
+ $start=[long](([datetime]::UtcNow.Ticks-621355968000000000L)/10000)+10000
+ if($c.BeginScene('bad','another',$start,60)){throw 'Invalid target'}
+ if($c.BeginScene('bad',$session.id,$start,90)){throw 'Invalid duration'}
+ if(!$c.BeginScene('demo',$session.id,$start,60)){throw 'Cannot prepare benchmark'}
+ # Reading the test-only bounds avoids any dependence on CI scheduling jitter.
+ $bounds=[GTMFpsCollector].GetField('scene',[Reflection.BindingFlags]'Instance,NonPublic').GetValue($c)
+ $base=$bounds.Start
+ if($base -le $now -or $bounds.End-$base -ne 60*$tick){throw 'Wrong timing'}
+ $c.Feed('cs2.exe,999999,0x1,30000,'+($base-$tick))
+ $c.Feed('cs2.exe,999999,0x1,1000,'+($base+$tick/2))
+ $c.Feed('cs2.exe,999999,0x1,0.02,'+($base+$tick))
+ for($i=1;$i -le 6000;$i++){$c.Feed('cs2.exe,999999,0x1,10,'+($base+$i*$tick/100))}
+ $c.Feed('cs2.exe,999999,0x1,9999,'+($base+70*$tick))
+ $c.Feed('cs2.exe,999998,0x1,500,'+($base+$tick))
+ $c.Feed('cs2.exe,999998,0x1,500,'+($base+2*$tick))
+ $c.Feed('cs2.exe,999999,0x2,20,'+($base+$tick))
+ $c.Feed('cs2.exe,999999,0x2,20,'+($base+2*$tick))
+ $r=$c.SceneSnapshot()
+ if($r.id -ne 'demo' -or $r.count -ne 6000 -or $r.sumMs -ne 60000 -or $r.rejected -ne 1 -or $r.done){throw 'Scene included unrelated data'}
+ if($c.Snapshot($true)[0].count -ne 6004){throw 'Lost session data'}
+ $c.CancelScene()
+ if($null -ne $c.SceneSnapshot()){throw 'Scene still active'}
+ if([Environment]::OSVersion.Platform -eq 'Win32NT'){
+   $memory=[GTMFpsCollector]::MemorySample()
+   if($memory.limit -le 0 -or $memory.used -le 0 -or $memory.available -lt 0){throw 'Invalid memory sample'}
+ }
+ $c.Dispose()
+ 'Timed intervals OK'`;
+ const output=execFileSync(pwsh,['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{timeout:30000,encoding:'utf8'});
+ assert.match(output,/Timed intervals OK/);
 });

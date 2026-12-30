@@ -3,7 +3,7 @@
 // The portable launcher waits for the main process. Do not let a delayed
 // capture, a stuck read, or another close event keep that process alive.
 function attachLifecycle({
-  app, fps, reads, isMutating, notifyBusy, reopen, pendingIO=()=>undefined,
+  app, fps, reads, isMutating, notifyBusy, reopen, pendingIO=()=>undefined, restoringPower=()=>false,
   schedule=setTimeout, cancel=clearTimeout, defer=setImmediate,
 }) {
   let phase='open';
@@ -38,8 +38,8 @@ function attachLifecycle({
     phase='stopping';
     cancel(startTimer);
     startTimer=null;
-    // The limit is longer only when a real capture must close its ETW session.
-    deadline=schedule(finish,fps.isCapturing()?10500:1500);
+    // Allow time to finish a real ETW capture or restore a temporary power plan.
+    deadline=schedule(finish,fps.isCapturing()?10500:restoringPower()?7000:1500);
     reads.abort();
     if (window&&!window.isDestroyed()) window.destroy();
     window=null;

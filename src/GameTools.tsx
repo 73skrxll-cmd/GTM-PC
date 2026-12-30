@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,CheckCircle2,ChevronDown,Copy,LoaderCircle,SlidersHorizontal,Undo2,Zap} from 'lucide-react';
 import type {DriverProfile} from './bridge';
 import type {System} from './main';
+import {BackgroundCheck,SettingsLink} from './WindowsExtras';
 import {graphicsAdapters} from '../shared/graphics-adapters.mjs';
 import {playCue} from './sounds';
 import './game-tools.css';
@@ -22,19 +23,23 @@ export function GameTools({system,version,locked}:Common){
   catch(e){setError(explain(e));playCue('error')}
  }
  if(!windowed&&!startup)return null;
- return <details className="game-settings">
+ return <><BackgroundCheck locked={locked}/><details className="game-settings">
   <summary><SlidersHorizontal size={16}/>Настройки Windows для игр<ChevronDown size={16}/></summary>
   {windowed&&<div>
    <div><h3>Оптимизация для игр в оконном режиме</h3>
    <p>В разделе «Графика» проверьте этот параметр для игр DirectX 10 и 11 в окне или без рамки. Он может уменьшить задержку. После изменения перезапустите игру.</p></div>
    <button className="button secondary" disabled={locked} onClick={()=>void open('graphics')}>Графика<ArrowUpRight size={14}/></button>
   </div>}
+  {startup&&window.lagophone?.settingsPage&&<div>
+   <div><h3>Тихий режим во время игры</h3><p>{Number(system.build)>=22621?'Включите «Не беспокоить» автоматически для игр.':'Откройте «Фокусировку внимания» и включите правило «Когда я играю».'} Оставьте будильники и нужные контакты в исключениях. После выхода из игры проверьте, что уведомления вернулись.</p></div>
+   <SettingsLink version={version} route="quiet" disabled={locked}>Уведомления</SettingsLink>
+  </div>}
   {startup&&<div>
    <div><h3>Автозагрузка</h3><p>Оставьте только нужные при входе приложения. Проверьте лаунчеры и мессенджеры. Сохраните защиту Windows и программы управления устройствами.</p></div>
    <button className="button secondary" disabled={locked} onClick={()=>void open('startup')}>Автозагрузка<ArrowUpRight size={14}/></button>
   </div>}
   {error&&<p role="alert">{error}</p>}
- </details>;
+ </details></>;
 }
 
 type Game={id:string;gamePath:string;available?:boolean;driverManaged?:boolean};

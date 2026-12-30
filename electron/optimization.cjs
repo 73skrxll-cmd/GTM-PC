@@ -23,8 +23,8 @@ function buildPlan(input, selected, actual, gamePath = null, actualBuild = undef
   if (!Array.isArray(input.selected) || new Set(input.selected).size!==input.selected.length || input.selected.some(id=>!steps.some(s=>s.id===id))) throw new Error('Список действий не соответствует вашим ответам');
   if(input.scope==='game'&&(input.power!=='keep'||input.selected.some(id=>!catalog.steps.some(s=>s.id===id&&s.special==='game'))))throw new Error('Игровой режим принимает только настройки выбранной игры');
   const chosen=steps.filter(s=>input.selected.includes(s.id));
-  if(!chosen.length) throw new Error('Выберите хотя бы одно действие');
+  if(!chosen.length && !(input.scope==='game' && acceptsGame(input.game,gamePath))) throw new Error('Выберите хотя бы одно действие');
   const ratingIds=['game','power'].includes(input.scope)?[]:steps.filter(s=>!s.special&&!s.experimental&&s.defaultSelected!==false&&s.category!=='Экспериментальные').map(s=>s.id);
-  return {scope:input.scope,game:input.game,ratingPlan:{basis:'profiles-v2',ids:ratingIds},profile:profile.id, version:selected, ids:chosen.map(s=>s.id), power:input.power, gamePath:chosen.some(s=>s.special==='game')?gamePath:null};
+  return {scope:input.scope,game:input.game,ratingPlan:{basis:'profiles-v2',ids:ratingIds},profile:profile.id, version:selected, ids:chosen.map(s=>s.id), power:input.power, gamePath:input.scope==='game'||chosen.some(s=>s.special==='game')?gamePath:null};
 }
 module.exports={catalog, buildPlan};

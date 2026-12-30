@@ -366,6 +366,98 @@ try {
   Invoke-Expression $prepareRegistry.Extent.Text
   Assert ($entries.Count -eq 0) 'Already configured settings must be skipped'
  }
+ # Restore a single system tweak, then load the remaining journal in a fresh read.
+ $script:values=@{}
+ $payload=@{ids=@('transparency','game-mode')}
+ $state=@{schema=1;phase='applied';sid=$sid;profile='basic';entries=@($transparency,$game);ratingPlan=@{basis='profiles-v2';ids=$payload.ids}}
+ Write-Registry $transparency.path $transparency.name $off
+ Write-Registry $game.path $game.name $on
+ Save-State $state
+ $rows=@(Get-TweakRecords (Read-State))
+ Assert ($rows.Count -eq 2) 'Expected two independent tweak summaries'
+ $row=Get-TweakRecords (Read-State) 'transparency'
+ Assert (!$row.conflict -and $row.items[0].before -eq '1' -and $row.items[0].current -eq '0') 'Show exact numeric values'
+ $caught=$false
+ try{Restore-OneTweak (Read-State) $row.id ('0'*64)}catch{$caught=$true}
+ Assert ($caught -and (Read-State).entries.Count -eq 2) 'Stale selections must not change anything'
+ Write-Registry $transparency.path $transparency.name $external
+ Assert ((Get-TweakRecords (Read-State) $row.id).conflict) 'External changes must be reported before a restore'
+ $caught=$false
+ try{Restore-OneTweak (Read-State) $row.id $row.stamp}catch{$caught=$true}
+ Assert ($caught -and (Same-Registry (Get-Registry $transparency.path $transparency.name) $external)) 'Preserve external changes made after confirmation'
+ Write-Registry $transparency.path $transparency.name $off
+ $single=Restore-OneTweak (Read-State) $row.id $row.stamp
+ Assert ($single.ok -and (Same-Registry (Get-Registry $transparency.path $transparency.name) $on)) 'Restore just the selected setting'
+ $left=Read-State
+ Assert ($left.entries.Count -eq 1 -and $left.entries[0].id -eq 'game-mode' -and $left.ratingPlan.ids.Count -eq 1 -and $left.ratingPlan.ids[0] -eq 'game-mode') 'Keep remaining entries and rating IDs'
+ Assert (Same-Registry (Get-Registry $game.path $game.name) $on) 'Second setting must still be active'
+ $second=Get-TweakRecords $left 'game-mode'
+ $single=Restore-OneTweak $left 'game-mode' $second.stamp
+ Assert ($single.ok -and !(Test-Path -LiteralPath $statePath) -and !(Get-Registry $game.path $game.name).exists) 'Last setting is still restorable and clears its journal'
+ Assert ((Format-TweakValue 'registry' @{exists=$true;kind='String';value='D:\private\test.exe'}) -notmatch 'private') 'Never expose executable paths from registry'
+ $script:fakeServices.Spooler=@{start=4;running=$false;delayed=$absent}
+ $service.after=@{start=4;running=$false;delayed=$absent}
+ Save-State @{schema=1;phase='applied';sid=$sid;entries=@($service)}
+ $storedService=Get-TweakRecords (Read-State) 'spooler'
+ Assert (!$storedService.conflict) 'Confirmed service state should allow rollback'
+ $script:fakeServices.Spooler.delayed=$delayed
+ Assert ((Get-TweakRecords (Read-State) 'spooler').conflict) 'External delayed-start edit must block rollback'
+ $script:fakeServices.Spooler.delayed=$absent
+ $single=Restore-OneTweak (Read-State) 'spooler' $storedService.stamp
+ Assert ($single.ok -and $script:fakeServices.Spooler.running) 'Restore previous service state'
+ # Interrupted rollback of a two-value tweak keeps the entire journal
+ # retryable. Neither the already-restored value nor other IDs are overwritten.
+ $paired=@()
+ foreach($spec in $registry.capture){
+  $where=Resolve-RegistryPath $spec
+  Write-Registry $where $spec.name $off
+  $paired+=@{id='capture';kind='registry';path=$where;name=$spec.name;before=$on;after=$off}
+ }
+ Write-Registry $transparency.path $transparency.name $off
+ Save-State @{schema=1;phase='applied';sid=$sid;entries=@($transparency)+$paired}
+ $record=Get-TweakRecords (Read-State) 'capture'
+ $script:failName=$paired[0].name
+ $caught=$false
+ try{Restore-OneTweak (Read-State) 'capture' $record.stamp}catch{$caught=$true}
+ Assert ($caught -and (Read-State).entries.Count -eq 3) 'Incomplete rollback must keep all entries'
+ $partial=Get-TweakRecords (Read-State) 'capture'
+ Assert (!$partial.conflict -and $partial.items[1].original -and !$partial.items[0].original) 'Recognize already restored keys'
+ $retry=Restore-OneTweak (Read-State) 'capture' $partial.stamp
+ Assert ($retry.ok -and (Read-State).entries.Count -eq 1 -and (Read-State).entries[0].id -eq 'transparency') 'Retry must preserve independent settings'
+ foreach($piece in $paired){Assert (Same-Registry (Get-Registry $piece.path $piece.name) $on) 'Retry must restore both original values'}
+ $other=$transparency.Clone();$other.id='capture'
+ $linked=Get-TweakRecords @{phase='applied';entries=@($transparency,$other)} 'transparency'
+ Assert ($linked.related.Count -eq 1 -and $linked.related[0] -eq 'capture') 'A shared registry key must identify the linked setting'
+ $caught=$false
+ try{Restore-OneTweak @{phase='applied';entries=@($transparency,$other)} 'transparency' $linked.stamp}catch{$caught=$true}
+ Assert ($caught -and (Same-Registry (Get-Registry $transparency.path $transparency.name) $off)) 'Prevent a partial restore of a shared key'
+ Assert (Restore-State (Read-State)) 'Last independent setting remains recoverable'
+ # Replace Windows System Restore entirely. Even a successful command requires
+ # a new sequence number and a matching description before claiming success.
+ $script:restorePoints=@(@{SequenceNumber=12;Description='Old'})
+ function Get-ComputerRestorePoint {return $script:restorePoints}
+ function Checkpoint-Computer($Description,$RestorePointType){
+   if($RestorePointType -ne 'MODIFY_SETTINGS'){throw 'wrong type'}
+   $script:restorePoints+=@{SequenceNumber=13;Description=$Description}
+ }
+ $checkpoint=New-VerifiedCheckpoint 'balanced'
+ Assert ($checkpoint.ok -and $checkpoint.checkpoint -like 'GTM PC*' -and $checkpoint.checkpoint -eq $script:restorePoints[-1].Description) 'Verify point using unique name and sequence'
+ $caught=$false
+ try{New-VerifiedCheckpoint 'invalid'}catch{$caught=$true}
+ Assert ($caught -and $script:restorePoints.Count -eq 2) 'Unknown profiles must be rejected before attempting creation'
+ function Checkpoint-Computer($Description,$RestorePointType){throw 'Service disabled'}
+ $caught=$false
+ try{New-VerifiedCheckpoint 'basic'}catch{$caught=$true}
+ Assert $caught 'Disabled protection must not be reported as a successful checkpoint'
+ function Checkpoint-Computer {
+   [CmdletBinding()]param($Description,$RestorePointType)
+   $script:restorePoints+=@{SequenceNumber=12;Description=$Description}
+   Write-Warning 'Frequency limit'
+ }
+ $caught=$false
+ try{New-VerifiedCheckpoint 'custom'}catch{$caught=$true}
+ Assert $caught 'A matching label with an old sequence cannot count as a fresh point'
+ Write-Output 'PASS: verified individual rollback, protected external changes, local checkpoints'
  # A failure in the second new setting rolls back the first, preserving absent values.
  $script:values=@{};$entries=New-Object Collections.ArrayList;$build=26100
  foreach($id in @('explorer-recent','explorer-frequent')){$specs=$registry[$id];Invoke-Expression $prepareRegistry.Extent.Text}
@@ -544,6 +636,44 @@ try {
  $noop=New-ApplyState $null @{scope='game';game='cs2';profile='basic';gamePath=$exeA} @()
  $noop.phase='applied';$noop.Remove('pendingGame');Save-State $noop
  Assert (Remove-GameProfile (Read-State) 'cs2' $exeA) 'A game whose settings already matched can still be removed'
+ # An edit is transactional. Keep CPU while rolling back GPU, then observe only.
+ $payload=@{scope='game';game='cs2';profile='basic';gamePath=$exeA;ids=@('game-priority')}
+ $previousState=$a
+ Write-Registry $keyGpu $exeA $afterGpu
+ Write-Registry $keyCpu 'CpuPriorityClass' $afterCpu
+ $entries=New-Object Collections.ArrayList
+ Prepare-GameEdit $previousState $payload $entries
+ Assert ($entries.Count -eq 1 -and $entries[0].undoGame -and $entries[0].id -eq 'game-gpu') 'Only the deselected GPU rule is reversed'
+ $state=New-ApplyState $previousState $payload $entries;Save-State $state
+ Write-Registry $keyGpu $exeA $priorGpu
+ Assert (Recover-GameBatch (Read-State)) 'Interrupted edit restores original profile'
+ Assert (Same-Registry (Get-Registry $keyGpu $exeA) $afterGpu) 'Interrupted GPU rollback reapplies managed GPU value'
+ $state=New-ApplyState $previousState $payload $entries;Save-State $state;Invoke-Expression $batch.Extent.Text
+ $previousState=Read-State
+ Assert ($result.ok -and $previousState.entries.Count -eq 1 -and $previousState.games[0].selected[0] -eq 'game-priority') 'Persist CPU-only choice and backup'
+ Assert (Same-Registry (Get-Registry $keyGpu $exeA) $priorGpu) 'A deselection restores all original GPU flags'
+ Assert (Same-Registry (Get-Registry $keyCpu 'CpuPriorityClass') $afterCpu) 'Selected CPU option stays on'
+ $payload.ids=@()
+ $entries=New-Object Collections.ArrayList
+ Prepare-GameEdit $previousState $payload $entries
+ $state=New-ApplyState $previousState $payload $entries;Save-State $state;Invoke-Expression $batch.Extent.Text
+ $saved=Read-State
+ Assert ($result.ok -and $saved.entries.Count -eq 0 -and $null -ne $saved.games[0].selected -and $saved.games[0].selected.Count -eq 0) 'Observation-only card persists empty choice and no writes'
+ Assert (!(Get-Registry $keyCpu 'CpuPriorityClass').exists) 'Observation leaves no owned high priority rule'
+ Assert (Remove-GameProfile $saved 'cs2' $exeA) 'Remove observation card'
+ # Second installation has GPU only. It must not inherit a CPU rule.
+ $previousState=$b
+ $previousState.games[1].selected=@('game-gpu')
+ Write-Registry $keyCpu 'CpuPriorityClass' $afterCpu
+ Write-Registry $keyGpu $exeA $outside
+ $entries=New-Object Collections.ArrayList
+ Prepare-GameEdit $previousState $payload $entries
+ $state=New-ApplyState $previousState $payload $entries;Save-State $state;Invoke-Expression $batch.Extent.Text
+ Assert ($result.ok -and !(Get-Registry $keyCpu 'CpuPriorityClass').exists) 'No CPU transfer to a GPU-only game'
+ Assert (Same-Registry (Get-Registry $keyGpu $exeA) $outside) 'Keep manual changes on deselection'
+ Assert (Remove-GameProfile (Read-State) 'cs2' $exeA) 'Remove edited game independently'
+ Assert (Remove-GameProfile (Read-State) 'dota2' $exeB) 'Remove remaining GPU-only game'
+ Write-Output 'PASS: editable game profiles, interrupted rollback, shared ownership and observation'
  $payload=@{}
  Write-Output 'PASS: game library persistence, targeted recovery, shared EXE priority, external changes and independent removal'
  $statePath=$systemPath

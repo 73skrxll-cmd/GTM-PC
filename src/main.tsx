@@ -24,6 +24,7 @@ import {GeneralSettings} from './GeneralSettings';
 import {HardwareDetails} from './HardwareDetails';
 import {memoryReport,type MemoryModule} from '../shared/memory.mjs';
 import {TweakGuide} from './TweakGuide';
+import {Diagnostics,useOverview} from './Diagnostics';
 import {ActivityMenu} from './Activity';
 import type {ActivityTarget} from '../shared/activity-target.mjs';
 import { withTimeout } from '../shared/optimization-view.mjs';
@@ -85,6 +86,7 @@ function App(){
  const [checkingOptimization,setCheckingOptimization]=useState(false);
  const [optState,setOptState]=useState<OptimizationStatus|null>(null),[optError,setOptError]=useState('');
  const [version,setVersion]=useState<Version|null>(()=>{try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>(sample),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
+ const overview=useOverview(!introActive&&!!version&&page==='system'&&!system.demo,securityRefresh);
  useEffect(()=>{
   if(!activityRoute)return;
   if(page!==activityRoute.page){setActivityRoute(null);return}
@@ -244,6 +246,7 @@ function App(){
    </div>
    <BrandArtwork/>
  </section>
+  {native&&<Diagnostics system={system} opt={optState} overview={overview} selectRam={()=>selectHardware('ram')} navigate={visitActivity} disabled={mismatch}/>}
   <div className="section-heading"><h2><Cpu size={18}/> Комплектующие</h2><span className="muted">Выберите компонент для просмотра</span></div>
   <div className="hardware-grid">
    <Hardware component="cpu" onSelect={selectHardware} selected={hardwareSelection?.component==='cpu'} icon={Cpu} label="ПРОЦЕССОР" name={system.cpu||'Не определён'} detail={`${system.cores||'—'} ядер / ${system.threads||'—'} потоков`} brands={brandsFor('Процессор')}/>
@@ -253,7 +256,7 @@ function App(){
    <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>`${d.size} ГБ · ${d.type}`).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
    <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'x64'}`} platform={system.version}/>
   </div>
-  <HardwareDetails system={system} selection={hardwareSelection}/>
+  <HardwareDetails overview={overview.data} system={system} selection={hardwareSelection}/>
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
   <SystemSecurity refreshKey={securityRefresh}/>
   <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>

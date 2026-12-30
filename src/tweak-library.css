@@ -204,3 +204,26 @@
  .tw-level{height:19px}
  .tw-purpose,.tw-preset-top{margin-bottom:9px}
 }
+.tw-facets{display:flex;align-items:center;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.tw-facets button,.tw-star{color:var(--muted);border:1px solid transparent;border-radius:8px;display:grid;place-items:center}
+.tw-facets button{padding:7px 10px;font-size:12px;line-height:1.35}
+.tw-facets button:hover,.tw-star:hover{background:var(--surface);color:var(--neutral);border-color:var(--line)}
+.tw-facets button[aria-pressed=true]{color:var(--tw-blue);background:var(--tw-tint);border-color:var(--tw-frame)}
+.tw-card,.tw-card-main{display:flex;flex-direction:column;min-width:0}
+.tw-card-main{flex:1;position:relative}
+.tw-card .tw-option{flex:1;padding-right:52px;scroll-margin-block:180px}
+.tw-star{position:absolute;right:9px;top:50%;transform:translateY(-50%);width:32px;height:32px}
+.tw-star[aria-pressed=true]{color:var(--tw-blue)}
+.tw-undo{margin-top:4px;background:var(--chrome);color:var(--muted);border:1px solid var(--line);border-radius:8px;font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.tw-undo summary{padding:8px 14px;cursor:pointer}
+.tw-undo summary:hover,.tw-undo strong{color:var(--neutral)}
+.tw-undo[data-conflict=true] summary,.tw-undo-body [data-conflict=true] strong{color:var(--danger,var(--neutral))}
+.tw-undo-body{display:grid;gap:10px;padding:0 14px 12px}
+.tw-undo-body>div{display:grid;gap:2px;border-top:1px solid var(--line);padding-top:8px}
+.tw-undo-body button{justify-self:start}
+.tw-checkpoint{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:12px;line-height:1.5;overflow-wrap:anywhere}
+.tw-checkpoint .button{flex-shrink:0;font-size:12px}
+@media(max-width:620px){.tw-checkpoint{flex-direction:column;align-items:flex-start;gap:6px}}
+
+.tw-index-review{display:flex;align-items:center;gap:14px;color:var(--muted);background:var(--surface);padding:12px 14px;border:1px solid var(--line);border-radius:8px;margin-bottom:10px;font-size:12px;line-height:1.55}
+.tw-index-review .button{white-space:nowrap}

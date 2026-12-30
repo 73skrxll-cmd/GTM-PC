@@ -1,5 +1,5 @@
 ﻿param(
-  [ValidateSet('apply','restore','inspect')][string]$Mode,
+  [ValidateSet('apply','restore','inspect','restore-tweak','checkpoint')][string]$Mode,
   [string]$PayloadBase64,
   [string]$ResultPath
 )
@@ -255,7 +255,7 @@ function Remove-GameProfile($state,$gameId,$gamePath) {
   }
   $others=@($state.games | Where-Object {$_.id -ne $gameId})
   $samePath=@($others | Where-Object {$_.gamePath -eq $gamePath})
-  $sameName=@($others | Where-Object {[IO.Path]::GetFileName($_.gamePath) -eq [IO.Path]::GetFileName($gamePath)})
+  $sameName=@(Other-PriorityOwners $others $gameId $gamePath)
   $state.phase='removing'
   if($state -is [Collections.IDictionary]){$state['removingGame']=$gameId}
   else{$state | Add-Member -NotePropertyName removingGame -NotePropertyValue $gameId -Force}
@@ -319,6 +319,68 @@ function Remove-GameProfile($state,$gameId,$gamePath) {
   else{Save-State $state}
   return $true
 }
+# CPU rules are shared by executable name. Older cards requested all settings.
+function Other-PriorityOwners($games,$id,$location) {
+  @($games | Where-Object {
+    $_.id -ne $id -and [IO.Path]::GetFileName($_.gamePath) -eq [IO.Path]::GetFileName($location) -and
+    ($null -eq $_.selected -or $_.selected -contains 'game-priority')
+  })
+}
+function Is-Deselected($entry,$plan) {
+  if($entry.id -in $plan.ids){return $false}
+  $location=if($entry.kind -eq 'registry' -and $entry.id -ne 'game-priority'){$entry.name}else{$entry.gamePath}
+  return $location -eq $plan.gamePath
+}
+# Persist each reverse change as part of the pending batch. An interrupted edit
+# replays the inverse of only those changes, leaving other games and old backups intact.
+function Prepare-GameEdit($previous,$plan,$entries) {
+  if(!$previous){return}
+  $owners=@(Other-PriorityOwners $previous.games $plan.game $plan.gamePath)
+  $groups=@($previous.entries | Where-Object {Is-Deselected $_ $plan} | Group-Object -Property {Entry-Key $_})
+  foreach($group in $groups){
+    $first=$group.Group[0];$last=$group.Group[-1]
+    if($first.kind -eq 'registry'){
+      if($first.id -eq 'game-priority' -and $owners.Count){continue}
+      $current=Get-Registry $last.path $last.name
+      if(Same-Registry $current $first.before){continue}
+      if(!(Same-Registry $current $last.after)){
+        Note $first.id 'skipped' 'Параметр изменён вручную. Текущее значение сохранено.'
+        continue
+      }
+      # If repair followed a manual change, return to that manual value.
+      $original=$last.before
+      for($i=$group.Count-2;$i -ge 0;$i--){
+        if(!(Same-Registry $original $group.Group[$i].after)){break}
+        $original=$group.Group[$i].before
+      }
+      [void]$entries.Add(@{id=$last.id;kind='registry';game=$plan.game;gamePath=$plan.gamePath;name=$last.name;path=$last.path;before=$current;after=$original;undoGame=$true})
+    } elseif($first.kind -eq 'process'){
+      $current=Get-GameProcessState $last.processId $last.started $last.gamePath
+      if(!$current -or $current.priority -ne 'High'){continue}
+      [void]$entries.Add(@{id='game-priority';kind='process';game=$plan.game;gamePath=$plan.gamePath;processId=$last.processId;started=$last.started;before=$last.before;after='High';undoGame=$true})
+    }
+  }
+}
+function Complete-GameEdit($state,$plan) {
+  $owners=@(Other-PriorityOwners $state.games $plan.game $plan.gamePath)
+  $kept=New-Object Collections.ArrayList
+  foreach($entry in $state.entries){
+    if($entry.undoGame){continue}
+    if(Is-Deselected $entry $plan){
+      if($entry.kind -ne 'registry' -or $entry.id -ne 'game-priority' -or !$owners.Count){continue}
+      # Copy the row so failure of the final atomic save cannot corrupt the
+      # previous state used by Undo-ApplyBatch.
+      $entry=$entry | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+      $entry.game=$owners[0].id;$entry.gamePath=$owners[0].gamePath
+    }
+    [void]$kept.Add($entry)
+  }
+  $completed=$state.Clone()
+  $completed.entries=@($kept)
+  $completed.Remove('pendingGame')
+  $completed.phase='applied'
+  Save-State $completed
+}
 function Recover-GameBatch($state) {
   $first=[int]$state.pendingGame.entryCount
   $entries=@($state.entries)
@@ -345,7 +407,9 @@ function New-ApplyState($previous,$payload,$entries) {
   if($payload.scope -eq 'game'){
     $state.pendingGame=@{entryCount=$oldEntries.Count;existed=[bool]$previous;games=@(if($previous){$previous.games})}
     $games=@();if($previous){$games=@($previous.games | Where-Object {$_.id -ne $payload.game})}
-    $state.games=@($games)+@(@{id=$payload.game;gamePath=$payload.gamePath})
+    $card=@{id=$payload.game;gamePath=$payload.gamePath}
+    if($null -ne $payload.ids){$card.selected=@($payload.ids)}
+    $state.games=@($games)+@($card)
   }
   return $state
 }
@@ -362,7 +426,16 @@ function Undo-ApplyBatch($entries,$previous,$state) {
       Report-TweakProgress 'rolling-back' $undoId $rolledBack $rollbackCount
       $rolledBack++
     }
-    try{Restore-Entry $entry;Note $entry.id 'restored' 'Новое изменение отменено; предыдущие настройки сохранены.'}
+    try{
+      if($entry.kind -eq 'process' -and $entry.undoGame){
+        $proc=Get-GameProcessState $entry.processId $entry.started $entry.gamePath
+        if($proc -and $proc.priority -ne 'High'){
+          if($proc.priority -ne $entry.before){throw 'Приоритет уже изменён вручную.'}
+          [void](Set-GamePriority $entry.processId $entry.started $entry.gamePath 'High')
+        }
+      }else{Restore-Entry $entry}
+      Note $entry.id 'restored' 'Новое изменение отменено. Предыдущие настройки сохранены.'
+    }
     catch{$ok=$false;Note $entry.id 'error' $_.Exception.Message}
   }
   if($ok){if($previous){Save-State $previous}else{Remove-Item -LiteralPath $statePath -Force}}
@@ -494,6 +567,135 @@ function Power-Inspect {
   $available.adaptive=($list -notmatch [regex]::Escape($adaptivePlan) -or (Owns-Plan $state $adaptivePlan))
   return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();power=$active;plans=$available;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
 }
+# The renderer receives only a summary of allowlisted journal entries. Never
+# expose saved command lines, personal paths or binary registry values.
+function Format-TweakValue($kind,$value) {
+  if($kind -eq 'service'){
+    if(!$value){return 'Служба недоступна'}
+    $start=@{2='Автоматически';3='Вручную';4='Отключена'}[[int]$value.start]
+    if(!$start){$start='Неизвестный тип запуска'}
+    if($value.start -eq 2 -and $value.delayed.value -eq 1){$start+=' с задержкой'}
+    return $start+$(if($value.running){' · работает'}else{' · остановлена'})
+  }
+  if(!$value.exists){return 'Не задано'}
+  if($value.kind -in @('DWord','QWord')){return [string]$value.value}
+  if($value.kind -eq 'String' -and [string]$value.value -match '^[0-9 .,+-]{1,48}$'){return [string]$value.value}
+  if($value.kind -in @('String','ExpandString')){
+    if(!$value.value){return 'Пустая строка'}
+    return 'Строка · знаков '+([string]$value.value).Length
+  }
+  return 'Данные · '+$value.kind
+}
+function Same-ServiceValue($a,$b){
+  return ($a -and $b -and $a.start -eq $b.start -and $a.running -eq $b.running -and (Same-Registry $a.delayed $b.delayed))
+}
+function Get-TweakRecords($state,$onlyId='') {
+  if(!$state -or $state.phase -ne 'applied'){return}
+  $keys=@{};$groups=@{}
+  foreach($entry in @($state.entries)){
+    $id=[string]$entry.id
+    if(($entry.kind -ne 'registry' -or !$registry.ContainsKey($id)) -and ($entry.kind -ne 'service' -or !$services.ContainsKey($id))){continue}
+    $key=Entry-Key $entry
+    if(!$keys.ContainsKey($key)){$keys[$key]=@()}
+    $keys[$key]+=$entry
+    if(!$groups.ContainsKey($id)){$groups[$id]=@()}
+    if($groups[$id] -notcontains $key){$groups[$id]+=$key}
+  }
+  foreach($id in $groups.Keys){
+    if($onlyId -and $onlyId -ne $id){continue}
+    $related=@();$items=@();$conflict=$false
+    foreach($key in $groups[$id]){
+      $chain=$keys[$key]
+      $related+=@($chain | Where-Object {$_.id -ne $id} | ForEach-Object {$_.id})
+      $entry=$chain[-1]
+      $before=$chain[0].before
+      $current=$null;$intact=$false;$original=$false
+      try{
+        if($entry.kind -eq 'registry'){
+          $current=Get-Registry $entry.path $entry.name
+          $original=Same-Registry $current $before
+          $intact=Same-Registry $current $entry.after
+          # Refuse to skip a manual change sandwiched between two writes.
+          for($i=1;$i -lt $chain.Count;$i++){
+            if(!(Same-Registry $chain[$i].before $chain[$i-1].after)){$intact=$false}
+          }
+        }else{
+          $current=Service-State $entry.name
+          $original=Same-ServiceValue $current $before
+          $after=$entry.after
+          if(!$after){$after=@{start=4;running=$false;delayed=$entry.before.delayed}}
+          $intact=($chain.Count -eq 1 -and (Same-ServiceValue $current $after))
+        }
+      }catch{$intact=$false;$original=$false}
+      $external=!$original -and !$intact
+      if($external){$conflict=$true}
+      $items+=@{name=$entry.name;before=(Format-TweakValue $entry.kind $before);current=$(if($current){Format-TweakValue $entry.kind $current}else{'Нет данных'});conflict=$external;original=[bool]$original}
+    }
+    # Bind the confirmation to this exact backup, independently of other tweaks.
+    $selected=@($state.entries | Where-Object {$_.id -eq $id})
+    $json=ConvertTo-Json -InputObject $selected -Depth 20 -Compress
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try{$stamp=[BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($json))).Replace('-','')}
+    finally{$sha.Dispose()}
+    @{id=$id;items=@($items);related=@($related | Select-Object -Unique);conflict=$conflict;stamp=$stamp}
+  }
+}
+function Restore-OneTweak($state,$id,$stamp) {
+  if($payload.scope -or !$id -or $stamp -cnotmatch '^[0-9A-F]{64}$'){throw 'Не удалось проверить сохранённые значения.'}
+  $record=Get-TweakRecords $state $id
+  if(!$record -or $record.stamp -cne $stamp){throw 'Список изменений обновился. Проверьте твик ещё раз.'}
+  if($record.related.Count){throw 'Этот параметр связан с другими твиками. Отдельный откат недоступен.'}
+  if($record.conflict){throw 'Настройка изменилась вне GTM PC. Текущее значение сохранено.'}
+  # Preserve the complete journal until every selected write is verified.
+  # On a partial write or crash, already-restored values are safe no-ops.
+  $selected=@($state.entries | Where-Object {$_.id -eq $id})
+  [array]::Reverse($selected)
+  $done=@{}
+  foreach($entry in $selected){
+    $key=Entry-Key $entry
+    if($done.ContainsKey($key)){continue}
+    $done[$key]=$true
+    if($entry.kind -eq 'registry'){
+      $first=@($selected | Where-Object {(Entry-Key $_) -eq $key})[-1]
+      Restore-Entry @{kind='registry';path=$entry.path;name=$entry.name;before=$first.before;after=$entry.after}
+    }else{
+      $current=Service-State $entry.name
+      if(Same-ServiceValue $current $entry.before){continue}
+      $after=$entry.after
+      if(!$after){$after=@{start=4;running=$false;delayed=$entry.before.delayed}}
+      if(!(Same-ServiceValue $current $after)){throw 'Состояние службы изменилось. Проверьте твик ещё раз.'}
+      Restore-Entry $entry
+    }
+  }
+  $state.entries=@($state.entries | Where-Object {$_.id -ne $id})
+  if($state.ratingPlan){$state.ratingPlan.ids=@($state.ratingPlan.ids | Where-Object {$_ -ne $id})}
+  if($state.entries.Count){Save-State $state}else{Remove-Item -LiteralPath $statePath -Force}
+  Note $id 'restored' 'Исходные значения восстановлены и проверены. Другие твики сохранены.'
+  return @{ok=$true;restored=$true;report=@($script:report)}
+}
+function New-VerifiedCheckpoint($profile) {
+  $names=@{basic='Базовый';balanced='Средний';deep='Глубокий';custom='Выбранные твики'}
+  if(!$names.ContainsKey([string]$profile)){throw 'Выберите профиль или набор твиков.'}
+  $ProgressPreference='SilentlyContinue'
+  $label='GTM PC · '+$names[$profile]+' · '+(Get-Date -Format 'dd.MM.yyyy HH:mm:ss')+' · '+[guid]::NewGuid().ToString('N').Substring(0,6)
+  try{$existing=@(Get-ComputerRestorePoint -ErrorAction Stop | ForEach-Object {$_.SequenceNumber})}
+  catch{throw 'Не удалось прочитать точки восстановления. Проверьте доступность защиты системы в Windows.'}
+  $warnings=@()
+  try{
+    Checkpoint-Computer -Description $label -RestorePointType MODIFY_SETTINGS -WarningAction SilentlyContinue -WarningVariable warnings -ErrorAction Stop | Out-Null
+  }catch{
+    if($_.Exception.Message -match 'disabled|отключен|отключён|0x80070422'){throw 'Защита системы отключена. Включите её для системного диска и повторите попытку.'}
+    throw 'Windows не создала точку. Проверьте защиту системного диска и свободное место.'
+  }
+  for($i=0;$i -lt 5;$i++){
+    if($i){Start-Sleep -Seconds 1}
+    $created=@(Get-ComputerRestorePoint -ErrorAction Stop | Where-Object {$_.Description -ceq $label -and $null -ne $_.SequenceNumber -and $existing -notcontains $_.SequenceNumber})
+    if($created.Count -eq 1){return @{ok=$true;checkpoint=$label;report=@()}}
+    if($warnings.Count){break}
+  }
+  if($warnings.Count){throw 'Новая точка не появилась. Windows обычно разрешает одну точку в 24 часа. Проверьте время последней точки и защиту диска.'}
+  throw 'Windows не подтвердила новую точку восстановления. Проверьте защиту системного диска.'
+}
 function Inspect {
   $build=[int](Get-CimInstance Win32_OperatingSystem).BuildNumber
   $availability=@{}
@@ -570,7 +772,7 @@ function Inspect {
   $gameState=$null
   if($payload.scope -ne 'game'){try{$gameState=Read-State (Join-Path $root 'game-optimization-state.json')}catch{$gameState=$null}}
   $grouped=@(foreach($checkId in $byId.Keys){@{id=$checkId;enabled=[bool]$byId[$checkId]}})
-  return @{ok=$true;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build};audit=(Optimization-Audit $build);profileAudit=(Profile-Audit $build $state $gameState);availability=$availability;needsRecovery=($state -and $state.phase -ne 'applied');checks=@($grouped);appliedTargets=@($appliedTargets);savedGames=@(if($state){$state.games});active=($null -ne $state);profile=$(if($state){$state.profile}else{$null});remaining=$(if($state){@($state.entries).Count}else{0});created=$(if($state){$state.created}else{$null});power=(Active-Plan)}
+  return @{ok=$true;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build};tweakRecords=@(Get-TweakRecords $state);audit=(Optimization-Audit $build);profileAudit=(Profile-Audit $build $state $gameState);availability=$availability;needsRecovery=($state -and $state.phase -ne 'applied');checks=@($grouped);appliedTargets=@($appliedTargets);savedGames=@(if($state){$state.games});active=($null -ne $state);profile=$(if($state){$state.profile}else{$null});remaining=$(if($state){@($state.entries).Count}else{0});created=$(if($state){$state.created}else{$null});power=(Active-Plan)}
 }
 $mutex=$null;$locked=$false
 try {
@@ -594,7 +796,13 @@ try {
       $acl.AddAccessRule($rule)
     }
     Set-Acl -LiteralPath $root -AclObject $acl
-    if($Mode -eq 'restore') {
+    if($Mode -in @('restore-tweak','checkpoint')){
+      $build=[int](Get-CimInstance Win32_OperatingSystem).BuildNumber
+      $actual=if($build -ge 22000){'11'}else{'10'}
+      if($payload.scope -or $build -lt 10240 -or $payload.version -ne $actual){throw 'Выберите установленную версию Windows.'}
+      if($Mode -eq 'checkpoint'){$result=New-VerifiedCheckpoint $payload.profile}
+      else{$result=Restore-OneTweak (Read-State) $payload.id $payload.stamp}
+    } elseif($Mode -eq 'restore') {
       $state=Read-State
       if(!$state){throw 'No active backup to restore'}
       if($payload.scope -eq 'game' -and $payload.game){
@@ -621,7 +829,11 @@ try {
       if($build -ge 10240){$allowed+=,'game-priority'}
       if($build -ge 17134){$allowed+=,'game-gpu'}
       if($build -ge 15063){$allowed+=,'game-fullscreen'}
-      if(!$payload.ids.Count -or @($payload.ids | Where-Object {$_ -notin $allowed}).Count -or @($payload.ids | Select-Object -Unique).Count -ne $payload.ids.Count){throw 'Invalid action list'}
+      if($payload.scope -eq 'game' -and (
+        $null -eq $payload.ids -or !(Test-GamePath $payload.gamePath $payload.game) -or
+        !(Test-Path -LiteralPath $payload.gamePath -PathType Leaf) -or [string]::IsNullOrWhiteSpace($payload.game)
+      )){throw 'Файл игры недоступен.'}
+      if((!$payload.ids.Count -and $payload.scope -ne 'game') -or @($payload.ids | Where-Object {$_ -notin $allowed}).Count -or @($payload.ids | Select-Object -Unique).Count -ne $payload.ids.Count){throw 'Invalid action list'}
       if($payload.scope -eq 'power' -and ($payload.ids.Count -ne 1 -or $payload.ids[0] -ne 'power')){throw 'Power optimization cannot change system tweaks'}
       if($payload.scope -eq 'game' -and @($payload.ids | Where-Object {$_ -notin @('game-gpu','game-fullscreen','game-priority')}).Count){throw 'Game optimization cannot change system tweaks or power'}
       Open-TweakProgress
@@ -688,6 +900,7 @@ try {
           if($transition){[void]$entries.Add($transition)}
         }
       }
+      if($payload.scope -eq 'game'){Prepare-GameEdit $previousState $payload $entries}
       # Only the game library saves a new card when the requested settings
       # already match. An empty system or power change has nothing to restore.
       if(!$entries.Count -and $payload.scope -ne 'game'){
@@ -711,6 +924,16 @@ try {
               $applyingId=$entry.id
               Report-TweakProgress 'applying' $applyingId $completed $payload.ids.Count
             }
+            if($entry.undoGame){
+              if($entry.kind -eq 'process'){Restore-Entry $entry}
+              else{
+                if(!(Same-Registry (Get-Registry $entry.path $entry.name) $entry.before)){throw 'Настройка игры изменилась во время применения.'}
+                Write-Registry $entry.path $entry.name $entry.after
+                if(!(Same-Registry (Get-Registry $entry.path $entry.name) $entry.after)){throw 'Не удалось вернуть настройку игры.'}
+              }
+              Note $entry.id 'restored' 'Исходная настройка игры восстановлена.'
+              continue
+            }
             if($entry.kind -eq 'registry'){
               Write-Registry $entry.path $entry.name $entry.after
               if(!(Same-Registry (Get-Registry $entry.path $entry.name) $entry.after)){throw 'Registry verification failed'}
@@ -725,6 +948,7 @@ try {
               if($service.Status -ne 'Stopped'){Stop-Service -Name $entry.name; (Get-Service $entry.name).WaitForStatus('Stopped',[TimeSpan]::FromSeconds(15))}
               $verified=Service-State $entry.name
               if($verified.start -ne 4 -or $verified.running){throw 'Service verification failed'}
+              $entry['after']=$verified
             } else {
               if($entry.managed -eq $true){
                 $adaptive=$entry.after -eq $adaptivePlan
@@ -755,9 +979,9 @@ try {
             }
             Note $entry.id 'applied' $(if($entry.restart){'Значение записано и проверено. Может понадобиться перезагрузка для применения настроек.'}else{'Применено, проверено. Исходное состояние сохранено.'})
           }
-          if($payload.scope -eq 'game'){$state.Remove('pendingGame')}
           Report-TweakProgress 'verifying' '' $payload.ids.Count $payload.ids.Count
-          $state.phase='applied'; Save-State $state
+          if($payload.scope -eq 'game'){Complete-GameEdit $state $payload}
+          else{$state.phase='applied'; Save-State $state}
           $result=@{ok=$true;profile=$state.profile;report=@($script:report);noChanges=($entries.Count -eq 0)}
         } catch {
           $failure=$_.Exception.Message

@@ -1,5 +1,5 @@
 import {memo,useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {ArrowLeft,ArrowRight,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,Info,Layers3,LoaderCircle,RefreshCw,RotateCcw,Search,ShieldCheck,SlidersHorizontal,TriangleAlert,X} from 'lucide-react';
+import {ArrowLeft,ArrowRight,Check,CheckCircle2,ChevronDown,ChevronRight,Clock3,Info,Layers3,LoaderCircle,RefreshCw,RotateCcw,Search,ShieldCheck,SlidersHorizontal,Star,TriangleAlert,X} from 'lucide-react';
 import {forWindows} from '../shared/windows-compatibility.mjs';
 import type {OptimizationAudit,ProfileAudit} from '../shared/optimization-rating.mjs';
 import {optimizationView} from '../shared/optimization-view.mjs';
@@ -7,12 +7,14 @@ import {presetSteps,searchTweaks,systemInput} from '../shared/tweak-selection.mj
 import catalog from '../shared/optimization.json';
 import type {RestartRequest} from './bridge';
 import {TweakProgress,type ProgressSession} from './TweakProgress';
+import {WindowsExtras,SearchReview} from './WindowsExtras';
 import {PowerPlan} from './PowerPlan';
 import {playCue} from './sounds';
 import './tweak-library.css';
 
-export type OptimizationResult={driverRestored?:boolean;restart?:RestartRequest|null;ok:boolean;error?:string;cancelled?:boolean;restored?:boolean;noChanges?:boolean;report:{id:string;status:string;message:string}[]};
-export type OptimizationStatus={savedGames?:{id:string;gamePath:string;available?:boolean;driverManaged?:boolean}[];removingGame?:string;pendingGame?:boolean;appliedTargets?:{id:string;gamePath?:string;power?:string;enabled:boolean}[];windows?:{version:'10'|'11';build:number};audit?:OptimizationAudit;profileAudit?:ProfileAudit;ok:boolean;error?:string;active:boolean;needsRecovery?:boolean;profile?:string;remaining:number;availability?:Record<string,{available:boolean;reason?:string}>;created?:string;power?:string;checks:{id:string;enabled:boolean}[];last?:OptimizationResult & {date:string;mode:string};running?:boolean;operation?:{mode:string;phase:string;startedAt:number}|null};
+type TweakRecord={id:string;items:{name:string;current:string;before:string;original:boolean;conflict:boolean}[];related:string[];conflict:boolean};
+export type OptimizationResult={checkpoint?:string;driverRestored?:boolean;restart?:RestartRequest|null;ok:boolean;error?:string;cancelled?:boolean;restored?:boolean;noChanges?:boolean;report:{id:string;status:string;message:string}[]};
+export type OptimizationStatus={tweakRecords?:TweakRecord[];savedGames?:{id:string;gamePath:string;available?:boolean;driverManaged?:boolean}[];removingGame?:string;pendingGame?:boolean;appliedTargets?:{id:string;gamePath?:string;power?:string;enabled:boolean}[];windows?:{version:'10'|'11';build:number};audit?:OptimizationAudit;profileAudit?:ProfileAudit;ok:boolean;error?:string;active:boolean;needsRecovery?:boolean;profile?:string;remaining:number;availability?:Record<string,{available:boolean;reason?:string}>;created?:string;power?:string;checks:{id:string;enabled:boolean}[];last?:OptimizationResult & {date:string;mode:string};running?:boolean;operation?:{mode:string;phase:string;startedAt:number}|null};
 export type OptimizationInput={scope?:'game'|'power';profile:string;uses:Record<string,boolean>;power:string;game:string;sysmain:boolean;selected:string[]};
 type Step=typeof catalog.steps[number];
 type Profile=typeof catalog.profiles[number];
@@ -22,6 +24,16 @@ type Props={
  onRefresh:()=>Promise<void>;onProgressOpen:(open:boolean)=>void;onOperationFinished:(result:OptimizationResult)=>void;
 };
 type Review={profile?:Profile;options:string[];checked:Set<string>};
+const facets={all:'Все',applied:'Применённые',available:'Неприменённые',favorites:'Избранные',restart:'С перезагрузкой'};
+type Facet=keyof typeof facets;
+const favoriteKey='gtm.tweaks.favorites';
+function readFavorites():Set<string>{
+ try{
+  const ids=JSON.parse(localStorage.getItem(favoriteKey)||'[]');
+  if(Array.isArray(ids))return new Set(catalog.steps.filter(step=>!step.special&&ids.includes(step.id)).map(step=>step.id));
+ }catch{/* Favorites remain usable in memory when storage is disabled. */}
+ return new Set();
+}
 const order=['Игры','Интерфейс','Мышь и клавиатура','Службы','Автозагрузка','Фоновые процессы','Проводник','Панель задач','Поиск','Конфиденциальность','Рекомендации','Microsoft Edge','Устройства','Экспериментальные'];
 const preview=[
  ['Для повседневной работы','Включает игровой режим','Убирает советы и подборки Windows','Сохраняет службы и устройства'],
@@ -52,6 +64,26 @@ const TweakOption=memo(function TweakOption({step,selected,applied=false,disable
  </label>;
 });
 
+function RestoreTweak({step,record,disabled,onRestore}:{step:Step;record:TweakRecord;disabled:boolean;onRestore:()=>void}){
+ const first=record.items[0];
+ const related=record.related.map(id=>catalog.steps.find(step=>step.id===id)?.label||id);
+ return <details className="tw-undo" data-conflict={record.conflict}>
+  <summary>{record.conflict?'Изменено вне GTM PC':related.length?'Связано с другими твиками':
+   record.items.length===1?'Было '+first.before+' · Сейчас '+first.current:'Сохранено параметров — '+record.items.length}</summary>
+  <div className="tw-undo-body">
+   {record.items.map((row,index)=><div key={index} data-conflict={row.conflict}>
+    <strong>{row.name}</strong>
+    <span>Было — {row.before}</span>
+    <span>Сейчас — {row.current}</span>
+   </div>)}
+   {record.conflict&&<p>Параметр изменился после применения. Отдельный откат заблокирован, чтобы сохранить текущее значение.</p>}
+   {related.length>0&&<p>Общие параметры с другими твиками ({related.join(', ')}). Доступно только общее восстановление.</p>}
+   {step.restart&&<p>{step.restart}</p>}
+   <button className="button secondary" disabled={disabled||record.conflict||!!related.length} aria-label={'Вернуть выбранное — '+step.label} onClick={onRestore}><RotateCcw size={14}/>Вернуть выбранное</button>
+  </div>
+ </details>;
+}
+
 function ResultReport({result}:{result:OptimizationResult}){
  if(!result.report?.length)return null;
  const names=new Map(catalog.steps.map(step=>[step.id,step.label||step.name]));
@@ -64,6 +96,8 @@ function ResultReport({result}:{result:OptimizationResult}){
 
 export function OptimizationPanel({active=true,native,version,mismatch,status,error,checking=false,actualVersion,build,onRefresh,onProgressOpen,onOperationFinished}:Props){
  const [category,setCategory]=useState(''),[query,setQuery]=useState('');
+ const [facet,setFacet]=useState<Facet>('all'),[favorites,setFavorites]=useState(readFavorites);
+ const [checkpoint,setCheckpoint]=useState<OptimizationResult|null>(null);
  const [selection,setSelection]=useState(new Set<string>());
  const [power,setPower]=useState('keep');
  const [choosing,setChoosing]=useState(false),[review,setReview]=useState<Review|null>(null);
@@ -78,14 +112,25 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
  const sameSystem=native&&(status?.windows?.version||actualVersion)===version;
  const actualBuild=sameSystem?(Number(status?.windows?.build||build)||undefined):undefined;
  const availability=sameSystem?status?.availability:undefined;
+ const records=useMemo(()=>new Map((sameSystem&&status?.ok&&!error?status.tweakRecords||[]:[]).map(record=>[record.id,record])),[sameSystem,status,error]);
  const steps=useMemo(()=>forWindows(catalog.steps,version,actualBuild)
-  .filter(step=>!step.special&&availability?.[step.id]?.available!==false),[version,actualBuild,availability]);
+  .filter(step=>!step.special&&(records.has(step.id)||availability?.[step.id]?.available!==false)),[version,actualBuild,availability,records]);
  const applied=useMemo(()=>new Set(sameSystem&&status?.ok&&!error?(status.checks||[]).filter(row=>row.enabled).map(row=>row.id):[]),[sameSystem,status,error]);
- const selected=useMemo(()=>new Set(steps.filter(s=>selection.has(s.id)&&!applied.has(s.id)).map(s=>s.id)),[selection,steps,applied]);
+ // A changed setting with a backup must stay visible for conflict review.
+ const locked=useMemo(()=>new Set([...applied,...records.keys()]),[applied,records]);
+ const selected=useMemo(()=>new Set(steps.filter(s=>selection.has(s.id)&&!locked.has(s.id)).map(s=>s.id)),[selection,steps,locked]);
  const groups=useMemo(()=>[...new Set(steps.map(step=>step.category))].sort((a,b)=>order.indexOf(a)-order.indexOf(b)),[steps]);
- const visible=useMemo(()=>searchTweaks(steps,query,category,selected),[steps,query,category,selected]);
+ const visible=useMemo(()=>searchTweaks(steps,query,category,selected).filter(step=>{
+  switch(facet){
+   case 'applied':return locked.has(step.id);
+   case 'available':return !locked.has(step.id);
+   case 'favorites':return favorites.has(step.id);
+   case 'restart':return /перезагруз/i.test(step.restart);
+   default:return true;
+  }
+ }),[steps,query,category,selected,facet,locked,favorites]);
  const presets=useMemo(()=>catalog.profiles.map(profile=>({profile,items:presetSteps(catalog.profiles,profile.id,steps)})),[steps]);
- const options=review?steps.filter(s=>review.options.includes(s.id)&&!applied.has(s.id)).sort((a,b)=>Number(!!b.sensitive)-Number(!!a.sensitive)):[];
+ const options=review?steps.filter(s=>review.options.includes(s.id)&&!locked.has(s.id)).sort((a,b)=>Number(!!b.sensitive)-Number(!!a.sensitive)):[];
  const chosen=options.filter(s=>review?.checked.has(s.id));
  const attention=chosen.filter(s=>s.sensitive);
  const permitted=native&&sameSystem&&!mismatch&&view.canApply&&chosen.length>0&&(!attention.length||agreed);
@@ -98,7 +143,7 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
  const summary=running?(busy==='restore'?'Восстанавливаем настройки…':'Ожидаем завершения операции Windows…'):
   problem?'Не удалось проверить настройки':hasRecovery?'Восстановите незавершённую операцию':'Исходные значения сохранены';
  useEffect(()=>{
-  setSelection(new Set());setQuery('');setCategory('');setReview(null);setChoosing(false);
+  setSelection(new Set());setFacet('all');setQuery('');setCategory('');setReview(null);setChoosing(false);
  },[version]);
  useEffect(()=>{if(!active){setReview(null);setChoosing(false)}},[active]);
  useEffect(()=>{if(category==='selected'&&!selected.size)setCategory('')},[category,selected.size]);
@@ -107,7 +152,10 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
  useLayoutEffect(()=>{
   const section=library.current;
   if(active&&section&&section.getBoundingClientRect().top<0)section.scrollIntoView({block:'start'});
- },[active,category,query]);
+ },[active,category,query,facet]);
+ useEffect(()=>{
+  try{localStorage.setItem(favoriteKey,JSON.stringify([...favorites]))}catch{/* In-memory fallback. */}
+ },[favorites]);
  useLayoutEffect(()=>{
   const dialog=confirmRef.current;
   if(!dialog||!open)return;
@@ -122,19 +170,29 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
   reviewTitle.current?.focus({preventScroll:true});
   confirmRef.current?.querySelector('.tw-review-scroll')?.scrollTo(0,0);
  },[open,review?.profile,!!review]);
- function close(){setReview(null);setChoosing(false);setAgreed(false)}
- function back(){if(review?.profile){setReview(null);setChoosing(true);setAgreed(false)}else close()}
+ function close(){if(busy==='checkpoint')return;setReview(null);setChoosing(false);setAgreed(false)}
+ function back(){if(busy==='checkpoint')return;if(review?.profile){setReview(null);setChoosing(true);setAgreed(false)}else close()}
  function begin(items:Step[],profile?:Profile){
-  const ids=items.filter(step=>!applied.has(step.id)).map(step=>step.id);
-  setAgreed(false);setChoosing(false);setReview({profile,options:ids,checked:new Set(ids)});
+  const ids=items.filter(step=>!locked.has(step.id)).map(step=>step.id);
+  setCheckpoint(null);setAgreed(false);setChoosing(false);setReview({profile,options:ids,checked:new Set(ids)});
  }
  const adjust=useCallback((id:string)=>{
   setAgreed(false);
   setReview(current=>current?{...current,checked:toggle(current.checked,id)}:null);
  },[]);
- async function execute(action:'apply'|'restore'){
+ async function createCheckpoint(){
+  if(operation.current||!native||!window.lagophone||!review||!sameSystem||mismatch||!view.canApply||!chosen.length)return;
+  operation.current=true;setBusy('checkpoint');setCheckpoint(null);
+  try{
+   const response=await window.lagophone.createRestorePoint(review.profile?.id||'custom',version);
+   setCheckpoint(response);onOperationFinished(response);
+  }catch(e){setCheckpoint({ok:false,error:(e as Error).message,report:[]});playCue('error')}
+  finally{operation.current=false;setBusy('')}
+ }
+ async function execute(action:'apply'|'restore',tweakId?:string){
   if(operation.current||!native||!window.lagophone)return;
   if(action==='apply'?!permitted:!view.canRestore)return;
+  if(tweakId&&(!sameSystem||mismatch||hasRecovery||!records.has(tweakId)))return;
   const ids=chosen.map(s=>s.id);
   const preset=review?.profile;
   operation.current=true;
@@ -151,13 +209,13 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
    }
    const response=action==='apply'
     ?await window.lagophone.optimize(systemInput(catalog,ids,preset?.id),version)
-    :await window.lagophone.restoreOptimization();
+    :tweakId?await window.lagophone.restoreTweak(tweakId,version):await window.lagophone.restoreOptimization();
    if(action==='apply')setProgress(current=>current&&{...current,result:response});
    onOperationFinished(response);
    setResult(response);
    const count=new Set(response.report.filter(row=>row.status==='applied').map(row=>row.id)).size;
    setMessage(response.cancelled?'Действие отменено.':!response.ok?response.error||'Не все изменения выполнены. Проверьте отчёт.':
-    action==='restore'?'Исходные настройки восстановлены.':response.noChanges||!count?'Изменений нет. Настройки уже применены или недоступны.':
+    tweakId?'Твик возвращён. Другие настройки сохранены.':action==='restore'?'Исходные настройки восстановлены.':response.noChanges||!count?'Изменений нет. Настройки уже применены или недоступны.':
     'Применено '+count+' из '+ids.length+'. '+(count<ids.length?'Подробности в отчёте.':'Исходные значения можно восстановить.'));
    if(action==='apply'&&response.ok&&!response.cancelled){
     setSelection(previous=>new Set([...previous].filter(id=>!ids.includes(id))));
@@ -201,16 +259,29 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
       {groups.map(name=><option key={name}>{name}</option>)}
      </select><ChevronDown size={15}/></label>
     </div>
+    <div className="tw-facets" role="group" aria-label="Фильтр твиков">
+     {(Object.keys(facets) as Facet[]).map(key=><button key={key} data-facet={key} aria-pressed={facet===key} onClick={()=>setFacet(key)}>{facets[key]}</button>)}
+    </div>
    </div>
+   {facet==='applied'&&<p className="tw-checking">Вернуть можно только изменения с сохранённым исходным значением. Раскройте строку под твиком, чтобы проверить параметры.</p>}
+   {facet==='restart'&&<p className="tw-checking">После этих изменений может потребоваться перезагрузка компьютера.</p>}
    {mode==='checking'&&<p className="tw-checking" role="status">Проверяем текущие параметры Windows…</p>}
-   {!visible.length&&<div className="tw-empty" role="status"><Search size={22}/><strong>Совпадений нет</strong><button className="button secondary" onClick={()=>{setCategory('');setQuery('')}}>Сбросить фильтры</button></div>}
+   {!visible.length&&<div className="tw-empty" role="status"><Search size={22}/><strong>{facet==='favorites'&&!favorites.size?'Нажмите звезду рядом с твиком, чтобы добавить его в избранное.':'Совпадений нет'}</strong><button className="button secondary" onClick={()=>{setCategory('');setQuery('');setFacet('all')}}>Сбросить фильтры</button></div>}
    {groups.map(group=>{
     const rows=visible.filter(step=>step.category===group);
     if(!rows.length)return null;
     return <section className="tw-group" aria-label={group} key={group}>
      <h3>{group}</h3>
-     <div className="tw-rows">{rows.map(step=><TweakOption step={step} key={step.id} selected={selected.has(step.id)} applied={applied.has(step.id)} disabled={running||hasRecovery}
-      onChange={selectStep}/>)}</div>
+     <div className="tw-rows">{rows.map(step=>{
+      const favorite=favorites.has(step.id),record=records.get(step.id);
+      return <div key={step.id} className="tw-card">
+       <div className="tw-card-main">
+        <TweakOption step={step} selected={selected.has(step.id)} applied={applied.has(step.id)} disabled={running||hasRecovery||!!record} onChange={selectStep}/>
+        <button className="tw-star" aria-pressed={favorite} title={favorite?'Убрать из избранного':'В избранное'} aria-label={'Избранное — '+step.label} onClick={()=>setFavorites(previous=>toggle(previous,step.id))}><Star size={16} fill={favorite?'currentColor':'none'}/></button>
+       </div>
+       {record&&<RestoreTweak step={step} record={record} disabled={hasRecovery||mismatch||!view.canRestore} onRestore={()=>void execute('restore',step.id)}/>}
+      </div>;
+     })}</div>
     </section>;
    })}
    {!!selected.size&&<div className="tw-tray">
@@ -220,19 +291,22 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
    </div>}
   </section>
   <PowerPlan native={native&&active} version={version} mismatch={mismatch} value={power} onChange={setPower} onCompleted={()=>void onRefresh()}/>
+  {active&&<WindowsExtras version={version}/>}
   {(result||status?.last)&&<ResultReport result={(result||status?.last)!}/>}
-  <dialog className="tw-dialog" data-screen={review?'review':'profiles'} aria-labelledby="tw-dialog-title" ref={confirmRef} onCancel={event=>{event.preventDefault();close()}}
+  <dialog className="tw-dialog" data-screen={review?'review':'profiles'} aria-labelledby="tw-dialog-title" ref={confirmRef}
+   onKeyDownCapture={event=>{if(event.key==='Escape'&&busy==='checkpoint'){event.preventDefault();event.stopPropagation()}}}
+   onCancel={event=>{event.preventDefault();close()}}
    onClick={event=>{if(event.target===event.currentTarget)close()}}>
    <div className="tw-overlay-body">
     <div className="tw-dialog-heading">
      <div><h2 id="tw-dialog-title" ref={reviewTitle} tabIndex={-1}>{review?review.profile?'Профиль «'+review.profile.name+'»':'Выбранные твики':'Выберите профиль'}</h2>
       <p>{review?'Снимите отметки с ненужных изменений.':'Нажмите на карточку, чтобы посмотреть изменения.'}</p>
      </div>
-     <button className="tw-close" aria-label="Закрыть окно" onClick={close}><X size={20}/></button>
+     <button className="tw-close" aria-label="Закрыть окно" disabled={busy==='checkpoint'} onClick={close}><X size={20}/></button>
     </div>
     {!review?<><div className="tw-presets">
      {presets.map(({profile,items})=>{
-      const count=items.filter(step=>!applied.has(step.id)).length;
+      const count=items.filter(step=>!locked.has(step.id)).length;
       const copy=[...preview[profile.level]];
       if(profile.level===1&&items.some(step=>step.id==='widgets')){
        copy[2]+=version==='10'?' и новости':' и виджеты';
@@ -249,11 +323,20 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
     <>
      <div className="tw-review-scroll">
       {!options.length&&<div className="tw-empty"><CheckCircle2 size={23}/><b>Все доступные настройки уже применены.</b></div>}
-      {options.map(step=><TweakOption step={step} key={step.id} selected={review.checked.has(step.id)} onChange={adjust}/>)}
+      {chosen.some(step=>step.id==='search')&&sameSystem&&!mismatch&&<SearchReview version={version} locked={running}/>}
+      {options.map(step=><TweakOption step={step} key={step.id} selected={review.checked.has(step.id)} disabled={running} onChange={adjust}/>)}
      </div>
-     {attention.length>0&&<label className="tw-consent"><input type="checkbox" checked={agreed} onChange={event=>setAgreed(event.target.checked)}/><span>Я понимаю последствия отмеченных изменений. <b>{attention.slice(0,3).map(s=>s.label).join(', ')}{attention.length>3?' и ещё '+(attention.length-3):''}</b></span></label>}
+     {attention.length>0&&<label className="tw-consent"><input type="checkbox" checked={agreed} disabled={running} onChange={event=>setAgreed(event.target.checked)}/><span>Я понимаю последствия отмеченных изменений. <b>{attention.slice(0,3).map(s=>s.label).join(', ')}{attention.length>3?' и ещё '+(attention.length-3):''}</b></span></label>}
+     {native&&sameSystem&&!mismatch&&options.length>0&&<div className="tw-checkpoint">
+      {!checkpoint?.checkpoint&&<button className="button secondary" disabled={running||!chosen.length||!view.canApply} onClick={()=>void createCheckpoint()}>
+       {busy==='checkpoint'?<><LoaderCircle className="spin" size={15}/>Проверяем точку…</>:<><ShieldCheck size={15}/>Создать точку восстановления</>}
+      </button>}
+      <span role="status">{checkpoint?.checkpoint?'Точка проверена в Windows — '+checkpoint.checkpoint:
+       checkpoint?.cancelled?'Создание отменено. Твики не применялись.':checkpoint&&!checkpoint.ok?(checkpoint.error||'Точка не подтверждена.')+' Защита системы открывается через Win + R → SystemPropertiesProtection.':
+       'По желанию. Точка Windows не заменяет резервную копию файлов.'}</span>
+     </div>}
      <p className="tw-safe"><ShieldCheck size={17}/>{!native?'В демонстрационном режиме настройки не применяются.':mismatch?'Сначала выберите установленную версию Windows.':!view.canApply?'Проверьте текущее состояние Windows.':'GTM PC сохранит исходные значения для отката. Windows запросит права администратора.'}</p>
-     <div className="tw-review-actions"><button className="button secondary" onClick={back}><ArrowLeft size={15}/>Назад</button>
+     <div className="tw-review-actions"><button className="button secondary" disabled={busy==='checkpoint'} onClick={back}><ArrowLeft size={15}/>Назад</button>
       <button className="button primary tw-apply" disabled={!permitted} onClick={()=>void execute('apply')}>Применить{chosen.length?' ('+chosen.length+')':''}<Check size={16}/></button>
      </div>
     </>}

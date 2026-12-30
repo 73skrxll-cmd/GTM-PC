@@ -26,3 +26,14 @@ test('rebranding refreshes only an already scheduled launch for the same boot',a
  f.boot('boot-2');await f.m.refreshStartup();assert.equal(f.counts().arms,2);
  const g=await fixture(t);g.armError();await g.m.afterApply({profile:'basic'},result,'11');await g.m.refreshStartup();assert.equal(g.counts().arms,1,'An unscheduled or refused launch must not be silently enabled');
 });
+
+test('undoing one tweak only drops the corresponding pending restart check',async t=>{
+ const f=await fixture(t);
+ await f.m.afterApply({profile:'basic'},{ok:true,report:[...result.report,{id:'capture',status:'applied'}]},'11');
+ await f.m.removeTweak('capture');
+ assert.equal((await f.m.status()).pending,true);
+ f.boot('boot-2');
+ assert.equal((await f.m.status()).celebration.count,1);
+ await f.m.removeTweak('animations');
+ assert.equal((await f.m.status()).pending,false);
+});

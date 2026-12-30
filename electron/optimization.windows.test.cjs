@@ -113,6 +113,26 @@ test('Windows journal: read settings, apply user registry profile, verify, resto
      assert.equal(same.profile,status.profile,'An unchanged selection must not relabel the saved profile');
      assert.deepEqual(same.profileAudit.expectedIds,status.profileAudit.expectedIds);
      assert.equal(same.remaining,status.remaining);
+     // Each call starts a separate Windows PowerShell 5.1 process, like an
+     // application relaunch. Only touch the reversible test keys above.
+     assert.ok(Array.isArray(same.tweakRecords)&&same.tweakRecords.length>0);
+     const record=same.tweakRecords[0];
+     assert.match(record.stamp,/^[0-9A-F]{64}$/);
+     assert.equal(record.conflict,false);
+     assert.deepEqual(record.related,[]);
+     const single={id:record.id,stamp:record.stamp,version};
+     assert.equal(run('restore-tweak',{...single,version:version==='10'?'11':'10'}).ok,false);
+     assert.equal(run('restore-tweak',{...single,stamp:'0'.repeat(64)}).ok,false);
+     assert.deepEqual(JSON.parse(capture()),changed,'Stale or mismatched requests cannot modify registry values');
+     const undone=run('restore-tweak',single);
+     assert.equal(undone.ok,true,JSON.stringify(undone));
+     const names=record.items.map(item=>item.name),original=JSON.parse(before);
+     assert.deepEqual(JSON.parse(capture()),changed.map((row,i)=>names.includes(row.name)?original[i]:row));
+     const reloaded=run('inspect');
+     assert.equal(reloaded.ok,true,JSON.stringify(reloaded));
+     assert.deepEqual(reloaded.tweakRecords.map(item=>item.id).sort(),same.tweakRecords.slice(1).map(item=>item.id).sort());
+     assert.equal(reloaded.active,same.tweakRecords.length>1);
+     assert.equal(run('restore-tweak',single).ok,false,'Do not repeat a completed restore');
    }
  } finally {
    const status=run('inspect');

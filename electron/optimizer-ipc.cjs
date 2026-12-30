@@ -14,7 +14,7 @@ function readOnlyPowerShell(script,timeout,signal){
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),[...workerArgs,'-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "+script,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout,signal,maxBuffer:4*1024*1024},(e,out)=>e?reject(new Error(e.killed||e.code==='ETIMEDOUT'?`Windows не ответила за ${Math.round(timeout/1000)} секунд. Повторите проверку состояния.`:'Windows не выполнила запрос. Если появлялся запрос прав администратора, он мог быть отменён. Повторите проверку состояния.')):resolve(out.trim())));
 }
-function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trusted,system}){
+function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trusted,system,fps,beforeChange}){
   const ps=(script,timeout=600000)=>readOnlyPowerShell(script,timeout,readSignal);
   const {optimizationEvents}=require('./activity.cjs');
   const session=require('./optimizer-session.cjs').createOptimizerSession();
@@ -28,6 +28,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     const sid=await identity();
     const encoded=Buffer.from(JSON.stringify({...payload,sid}),'utf8').toString('base64');
     if(!elevate)return JSON.parse(await ps(`& ${quote(worker)} -Mode ${quote(mode)} -PayloadBase64 ${quote(encoded)}`,20000));
+    if(mode==='apply'&&!payload.scope)await beforeChange?.();
     const directory=await fs.mkdtemp(path.join(os.tmpdir(),'lagophone-'));
     const output=path.join(directory,'result.json');
     try{
@@ -42,7 +43,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
       if(code===27)return {ok:true,cancelled:true,report:[]};
       if(code!==0)throw new Error('Операция Windows не завершилась. Обновите состояние и проверьте журнал.');
       const result=JSON.parse(await fs.readFile(output,'utf8'));
-      await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2));
+      if(mode!=='checkpoint')await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2));
       return result;
     }finally{await fs.rm(directory,{recursive:true,force:true});}
   }
@@ -60,12 +61,56 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     return {...inspected,running:session.isRunning(),operation:session.current()};
   }
   ipcMain.handle('optimization:status',inspectStatus);
+  ipcMain.handle('optimization:checkpoint',(event,profile,version)=>{
+    assertWindows();
+    if(!trusted(event)||!['10','11'].includes(version)||!(profile==='custom'||catalog.profiles.some(row=>row.id===profile)))
+      throw Error('Проверьте выбранный профиль.');
+    return session.exclusive('checkpoint',async phase=>{
+      if((await system()).version!==version)throw Error('Выберите установленную версию Windows.');
+      // The action is a separate, explicit button within a native review dialog.
+      // Windows requests elevation independently. It never applies a tweak.
+      phase('windows');
+      const result=await run('checkpoint',{profile,version},true);
+      await activities.add([{target:{page:'tweaks'},kind:'checkpoint',
+        title:result.cancelled?'Создание точки отменено':result.ok?'Точка восстановления проверена':'Точка восстановления не подтверждена',
+        detail:result.checkpoint||result.error||'Изменений нет.',status:result.cancelled?'cancelled':result.ok?'success':'error'}]);
+      return result;
+    });
+  });
+  ipcMain.handle('optimization:restore-tweak',(event,id,version)=>{
+    assertWindows();
+    const step=catalog.steps.find(row=>!row.special&&row.id===id);
+    if(!trusted(event)||!['10','11'].includes(version)||!step)throw Error('Недоступная настройка.');
+    return session.exclusive('restore',async phase=>{
+      const state=await run('inspect',{},false);
+      const record=state.tweakRecords?.find(item=>item.id===id);
+      if(!state.ok||state.needsRecovery||!record||state.windows?.version!==version)
+        throw Error('Проверьте версию Windows и сохранённые значения.');
+      if(record.related.length||record.conflict)throw Error('Параметр изменился или связан с другим твиком. Обновите список.');
+      const label=step.variants?.[version]?.label||step.label||step.name;
+      phase('confirmation');
+      const choice=await dialogs.showMessageBox(getWindow(),{
+        type:'question',title:'Вернуть «'+label+'»?',message:'Остальные твики сохранятся.',
+        items:record.items.map(item=>({title:item.name,detail:'Сейчас — '+item.current+'\nВернётся — '+item.before})),
+        detail:step.restart||'GTM PC проверит каждое восстановленное значение.',
+        buttons:['Отмена','Вернуть выбранное'],defaultId:0,cancelId:0
+      });
+      if(choice.response!==1)return {ok:true,cancelled:true,report:[]};
+      phase('windows');
+      const result=await run('restore-tweak',{id,stamp:record.stamp,version},true);
+      if(result.ok&&!result.cancelled&&restart)await restart.removeTweak(id).catch(()=>{});
+      await activities.add([{target:{page:'tweaks'},kind:'restore',title:result.cancelled?'Отмена твика прервана':result.ok?'Твик возвращён':'Не удалось вернуть твик',
+        detail:label+(result.error?' · '+result.error:''),status:result.cancelled?'cancelled':result.ok?'success':'error'}]);
+      return result;
+    });
+  });
   ipcMain.handle('optimization:power-status',async()=>{
     assertWindows();
     if(!session.isRunning())cachedPowerStatus=await run('inspect',{scope:'power'},false);
     return {...(cachedPowerStatus||{ok:true,active:false,remaining:0,checks:[]}),running:session.isRunning(),operation:session.current()};
   });
   ipcMain.handle('optimization:power-restore',()=>{assertWindows();return session.exclusive('power',async setPhase=>{
+    if(gamePower.active())throw Error('Сначала завершите игру или восстановите временный план.');
     setPhase('confirmation');
     const choice=await dialogs.showMessageBox(getWindow(),{type:'question',message:'Вернуть исходный план питания?',detail:'Включится план, который действовал до первого изменения. Созданные GTM PC копии планов будут удалены. Системные твики сохранятся.',buttons:['Отмена','Восстановить питание'],defaultId:0,cancelId:0});
     if(choice.response!==1)return {ok:true,cancelled:true,report:[]};
@@ -77,6 +122,15 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     if(!state.ok)throw Error(state.error||'Не удалось проверить библиотеку.');
     return state;
   }
+  const gamePower=require('./game-power.cjs').createGamePower({
+    directory:app.getPath('userData'),session,gameState,ps,readSignal,
+    confirm:options=>dialogs.showMessageBox(getWindow(),options)
+  });
+  ipcMain.handle('game-tools:power',(event,...args)=>{
+    assertWindows();
+    if(!trusted(event))throw Error('Недоступное окно.');
+    return gamePower.action(...args);
+  });
   const nvidia=require('./nvidia-profile.cjs').createNvidia(app.getPath('userData'));
   const tools=createGameTools({
     session,gameState,system,activities,readSignal,driver:nvidia,clipboard,shell,
@@ -140,6 +194,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
         await activities.add([{target:{page:'gaming'},kind:'restore',status:outcome.state==='external'?'warning':'success',title:'Профиль NVIDIA',detail:outcome.message}]);
       }
       const result=await run('restore',payload,true);
+      if(result.ok&&!result.cancelled)for(const game of affected)await gamePower.remove(game);
       if(drivers.length&&result.cancelled)result.driverRestored=true;
       if(result.ok&&!result.cancelled&&selected&&!recover){
         const savedGames=state.savedGames.filter(game=>game.id!==selected.id);
@@ -170,6 +225,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
   });
   ipcMain.handle('optimization:apply',(_,input,version)=>{assertWindows();return session.exclusive(input?.scope==='power'?'power':'apply',async setPhase=>{
     try {
+    if(input?.scope==='power'&&gamePower.active())throw Error('Сначала завершите игру или восстановите временный план.');
     let status=input?.scope==='game'&&cachedGameStatus?cachedGameStatus:['game','power'].includes(input?.scope)?await run('inspect',{scope:input.scope},false):null;
     if(status&&!status.ok)throw new Error(status.error||(input?.scope==='power'?'Не удалось проверить питание.':'Не удалось проверить игры.'));
     const actual=status?.windows||JSON.parse(await ps("$build=[int](Get-CimInstance Win32_OperatingSystem).BuildNumber; @{version=$(if($build -ge 22000){'11'}else{'10'});build=$build} | ConvertTo-Json -Compress",30000));
@@ -197,12 +253,23 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     const power=plan.scope==='power'?powerPlans.find(p=>p.id===plan.power):null;
     const choice=await dialogs.showMessageBox(getWindow(),{type:'warning',title:power?'Изменить план питания?':'Применить профиль?',
       message:power?'':gamePath?'Применить игровой профиль?':'Изменений: '+plan.ids.length,items:power?[{title:power.name,detail:power.detail}]:plan.ids.map(id=>{const step=catalog.steps.find(s=>s.id===id);const description={...step,...step.variants?.[actual.version]};return {title:description.name,detail:description.attention?.consequence||''}}),
-      detail:gamePath?gamePath+'\nПриоритет Windows действует на все процессы с именем '+path.win32.basename(gamePath)+'. '+(plan.ids.includes('game-gpu')?'Видеокарта выбирается только для указанного пути. ':'')+'Для сохранения профиля потребуется подтверждение Windows.':'Исходные значения будут сохранены до изменений. Windows запросит права администратора. При ошибке программа попытается выполнить откат; результат будет показан в отчёте.',buttons:['Отмена','Применить'],defaultId:0,cancelId:0});
+      detail:gamePath?gamePath+'\n'+
+        (plan.ids.includes('game-priority')?'Приоритет Windows действует на все процессы с именем '+path.win32.basename(gamePath)+'. ':'')+
+        (plan.ids.includes('game-gpu')?'Видеокарта выбирается только для указанного пути. ':'')+
+        (!plan.ids.length?'Только наблюдение. Добавим EXE в статистику FPS без включения сбора, если он выключен. ':'')+
+        (status.savedGames?.some(game=>game.id===plan.game)?'Снятые настройки вернутся к прежним значениям, если они не изменялись вручную. Общий приоритет сохранится, пока его использует другая игра. ':'')+
+        'Для сохранения профиля потребуется подтверждение Windows.':'Исходные значения будут сохранены до изменений. Windows запросит права администратора. При ошибке программа попытается выполнить откат; результат будет показан в отчёте.',buttons:['Отмена','Применить'],defaultId:0,cancelId:0});
     if(choice.response!==1){const result={ok:true,cancelled:true,report:[]};await activities.add(optimizationEvents('apply',input,result));return result;}
     }
     setPhase('windows');
     const result=await run('apply',plan,true);
-    if(plan.scope==='game')cachedGameStatus=null;
+    if(plan.scope==='game'){
+      cachedGameStatus=null;
+      if(result.ok&&!result.cancelled&&!plan.ids.length&&fps){
+        try{await fps.init();await fps.addGame(gamePath)}
+        catch{result.watchWarning='Игра сохранена. Не удалось добавить EXE в статистику FPS.'}
+      }
+    }
     if(restart&&!plan.scope&&!result.cancelled)result.restart=await restart.afterApply({...plan,profile:result.profile||plan.profile},result,actual.version);
     await activities.add(optimizationEvents('apply',plan,result));return result;
     } catch(error){await activities.add([{target:input?.scope==='game'?{page:'gaming',game:input.game}:input?.scope==='power'?{page:'tweaks',section:'power'}:{page:'tweaks'},kind:'apply',status:'error',title:'Ошибка применения настроек',detail:error.message}]);throw error}
@@ -218,6 +285,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     await activities.add(optimizationEvents('restore',null,result));return result;
     } catch(error){await activities.add([{kind:'restore',status:'error',title:'Ошибка восстановления настроек',detail:error.message}]);throw error}
   });});
-  return {isRunning:()=>session.isRunning(),isMutating:()=>session.isRunning()&&session.current().mode!=='restart',status:inspectStatus,exclusive:(mode,task)=>session.exclusive(mode,task)};
+  return {startGamePower:gamePower.start,gamePowerActive:gamePower.active,stopGamePower:gamePower.stop,
+    isRunning:()=>session.isRunning(),isMutating:()=>session.isRunning()&&session.current().mode!=='restart',status:inspectStatus,exclusive:(mode,task)=>session.exclusive(mode,task)};
 }
 module.exports={registerOptimizer};

@@ -85,3 +85,20 @@ test('store exports up to 30 completed summaries per game in the last seven cale
  store.finish();
  assert.equal(store.snapshot().games[0].history[0].id,'game-4');
 });
+
+test('scene medians separate labels, controls, repeated conditions and excluded runs',async()=>{
+ const {compareScene}=await import('../shared/benchmark.mjs');
+ const context={driver:'x',power:'plan',graphics:'1080p',settings:['a','b']};
+ const run=(average,profile='До',params={})=>({average,profile,scene:'Dust',seconds:60,gameId:'cs2',low1:60,low01:null,context,...params});
+ const after=[101,102,108].map(n=>run(n,'После',{low01:n/2,context:{...context,driver:'y',graphics:'1440p'}}));
+ const rows=[run(98),run(100),run(104,'До',{context:{...context,settings:['b','a']}}),run(999,'До',{reason:'bad'}),run(12,'До',{seconds:120}),run(11,'До',{gameId:'dota2'}),...after,run(190,'После'),run(170,'Вариант 2',{low01:65})];
+ const groups=compareScene(rows,'cs2','Dust',60);
+ assert.deepEqual(groups.map(g=>g.count),[3,3,1]);
+ assert.equal(groups[0].average.median,100);assert.equal(groups[1].average.median,102);
+ assert.equal(groups[1].average.result,'unclear');assert.equal(groups[1].average.percent,2);
+ assert.equal(groups[1].excluded,1);assert.deepEqual(groups[1].changes,['видеодрайвер','графика']);
+ assert.equal(groups[0].low01,null);assert.equal(groups[1].low01.percent,undefined);
+ assert.equal(groups[2].average.result,undefined);
+ assert.equal(compareScene(rows,'cs2','Dust',60,'low01')[0].profile,'Вариант 2');
+ assert.deepEqual(compareScene(rows,'cs2','Mirage',60),[]);
+});

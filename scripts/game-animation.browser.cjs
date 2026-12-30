@@ -62,6 +62,15 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  if(!sessionStorage.getItem('theme-migration-checked')){localStorage.setItem('lagophone-theme','purple');sessionStorage.setItem('theme-migration-checked','1')}
  window.__testSettings=async()=>{document.querySelector('[aria-label="Общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testCloseSettings=async()=>{document.querySelector('[aria-label="Закрыть общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testTheme=async theme=>{await window.__testSettings();const select=document.querySelector('[aria-label="Цветовая тема"]');select.value=theme;select.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()};window.__testToggleEffects=async()=>{await window.__testSettings();document.querySelector('[aria-label="Анимации приложения"]').click();await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()}
  window.lagophone={fpsStatus:async()=>JSON.parse(JSON.stringify(window.__fps)),setFpsEnabled:async enabled=>{window.__fpsToggles.push(enabled);window.__fps.enabled=enabled;return JSON.parse(JSON.stringify(window.__fps))},addFpsGame:async()=>{window.__fpsAdded=true;return JSON.parse(JSON.stringify(window.__fps))},windowChrome:sessionStorage.getItem('test-window-chrome')==='true',setWindowTheme:async theme=>{window.__windowTheme=theme},onAppDialog:callback=>{window.__dialogListener=callback;return()=>{window.__dialogListener=null}},respondAppDialog:async(id,response)=>{if(window.__dialogReplyError){window.__dialogReplyError=false;throw Error('IPC unavailable')}window.__dialogReplies.push({id,response});window.__dialogListener({closed:id});return true},system:async()=>JSON.parse(JSON.stringify(window.__testHardware)),securityStatus:async()=>{window.__securityCalls++;if(window.__securityError)throw Error('Access denied');return JSON.parse(JSON.stringify(window.__security))},openRecoverySettings:async()=>{window.__recoveryOpened++},onProgress:()=>()=>{},activities:async()=>({items:window.__activityItems||[],warning:''}),restartStatus:async()=>({pending:false}),optimizationStatus:async()=>({ok:true,active:true,needsRecovery:true,remaining:1,checks:[],windows:{version:'11',build:26100}}),powerOptimizationStatus:async()=>({...${JSON.stringify(empty)},power:'381b4222-f694-41f0-9685-ff5bb260df2e',plans:{balanced:true,lagophone:true}}),gameOptimizationStatus:async()=>{window.__inspections=(window.__inspections||0)+1;return structuredClone(window.__game)},
+ diagnostics:async(mode,option)=>{
+  if(mode==='overview')return {at:Date.now(),displays:[{label:'Primary',primary:true,width:1920,height:1080,hz:60,rates:[60,144],higher:144},{label:'Backup',width:1280,height:720,hz:null,rates:[]}],memory:{mode:'auto',volumes:[]},link:{kind:'wifi',mbps:300},peak:null};
+  if(mode==='network'){window.__network=option;return {router:{address:'gateway',received:0},remote:{address:'public',received:10,median:18,jitter:2,loss:0}}}
+  if(mode==='background')return {seconds:30,cpu:[{name:'obs64',cpu:5}],io:[],indexer:1.75,obs:true};
+  if(mode==='extras')return {downloads:1,restart:false,rgb:['iCUE','OpenRGB']};
+  return null;
+ },
+ settingsPage:async(route,version)=>{window.__page=[route,version]},
+ supportReport:async(action,option)=>{window.__report=[action,option];return action==='preview'?{id:'sample',text:'GTM PC · preview'}:{saved:true}},
  gameDriver:async(action,id,version)=>{
    (window.__driverActions??=[]).push([action,id,version]);
    if(action==='apply'&&window.__cancelProfile)return {cancelled:true};
@@ -485,16 +494,43 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   assert.ok(await evaluate(`document.documentElement.scrollWidth<=document.documentElement.clientWidth`),'Choice fits the minimum window');
   console.log('PASS: OS choice, silent particle gathering, matching and mismatched colours, captions, audio, mute, travel, title, reveal and dismissal, reduced motion and minimum window');return;
  }
+ await click('Система');
+ await waitFor("!!document.querySelector('.pc-check-tabs i')",'Recommendation for monitor');
+ await evaluate("document.querySelectorAll('.pc-check-tabs button')[1].click()");
+ await waitFor("document.querySelector('.pc-check').textContent.includes('144 Гц')&&document.querySelector('.pc-check').textContent.includes('частота неизвестна')",'Separate monitor modes');
+ assert.equal(await evaluate("window.__network"),undefined);
+ await evaluate("document.querySelectorAll('.pc-check-tabs button')[2].click()");
+ await waitFor("!!document.querySelector('.pc-network button:not(:disabled)')",'Network panel');
+ await evaluate("document.querySelector('.pc-network button').click()");
+ await waitFor("window.__network==='cloudflare'&&document.querySelector('.pc-network').textContent.includes('18 мс')&&document.querySelector('.pc-network').textContent.includes('ICMP')",'Network response and unavailable gateway');
+ await evaluate("document.querySelectorAll('.pc-check-tabs button')[2].click();document.querySelector('.activity-wrap button').click()");
+ await waitFor("!!document.querySelector('.diag-report-link')",'Support report entry');
+ await evaluate("document.querySelector('.diag-report-link').click()");
+ await waitFor("!!document.querySelector('.pc-report[open] .primary')",'Support report dialog');
+ await evaluate("document.querySelector('.pc-report .primary').click()");
+ await waitFor("document.querySelector('.pc-report pre')?.textContent.includes('preview')",'Preview before saving');
+ await evaluate("document.querySelectorAll('.pc-report .primary')[1].click()");
+ await waitFor("document.querySelector('.pc-report').textContent.includes('Отчёт сохранён')",'Report saved');
+ assert.deepEqual(await evaluate('window.__report'),['save','sample']);
+ await key('Escape',27);await waitFor("!document.querySelector('.pc-report')",'Report dismissed');
  await checkDriverRecommendations('black-driver-windows-11');
  const shot=choiceShot;
  await click('Оптимизация игр');await checkNavigation('Оптимизация игр');
  await waitFor(`!!document.querySelector('.library-empty')`,'Empty game library');
  await shot('library-empty');
+ await evaluate("document.querySelector('.pc-drawer:not(.pc-extras) summary').click()");
+ await evaluate("document.querySelector('.pc-drawer:not(.pc-extras) button').click()");
+ await waitFor("document.querySelector('.pc-ranks')?.textContent.includes('obs64')",'Background CPU');
+ await evaluate("document.querySelector('.pc-drawer:not(.pc-extras) summary').click()");
  const gameCount=()=>evaluate(`document.querySelectorAll('.library-game').length`);
  const applyGame=async(action,id,outcome='')=>{
    const before=await evaluate(`window.__requests.length`);
    await evaluate(`window.__finish=null;window.__choice=${JSON.stringify(id)};window.__outcome=${JSON.stringify(outcome)}`);
    await click(action);
+   if(action==='Добавить игру'){
+     await waitFor(`!!document.querySelector('.game-profile-editor [data-save-profile]')`,'Choose per-game settings');
+     await evaluate(`document.querySelector('.game-profile-editor [data-save-profile]').click()`);
+   }
    await waitFor(`typeof window.__finish==='function'`,'Native game confirmation');
    assert.equal(await evaluate(`window.__requests.length`),before+1);
    const request=await evaluate(`window.__requests.at(-1)`);
@@ -599,6 +635,47 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  }
  await key('Escape',27);await waitFor(`!document.querySelector('dialog.tw-dialog[open]')`,'Escape closes previews');
  assert.equal(await evaluate(`window.__requests.length`),previousApplies,'No mutation from profile choice');
+ {
+  // Favorites don't select an action. Filters compose with the full library.
+  const facet=async name=>{
+   await evaluate(`document.querySelector('.tw-facets [data-facet="${name}"]').click()`);
+   await waitFor(`!!document.querySelector('.tw-facets [data-facet="${name}"][aria-pressed=true]')`,'Tweak filter '+name);
+  };
+  await evaluate(`document.querySelector('.tw-card:has([data-step=transparency]) .tw-star').click()`);
+  await waitFor(`JSON.parse(localStorage.getItem('gtm.tweaks.favorites')||'[]').includes('transparency')`,'Favorites persisted');
+  await facet('favorites');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-library .tw-option')].map(e=>e.dataset.step)`),['transparency']);
+  assert.equal(await evaluate(`!!document.querySelector('.tw-tray')`),false);
+  await evaluate(`document.querySelector('.tw-library .tw-star').click()`);
+  await waitFor(`!!document.querySelector('.tw-empty')`,'Removing the last favorite');
+  await facet('applied');
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('.tw-library .tw-option')].map(e=>e.dataset.step)`),['game-mode']);
+  assert.equal(await evaluate(`!!document.querySelector('.tw-undo')`),false,'Do not undo Windows defaults without an actual journal');
+  await facet('available');
+  assert.equal(await evaluate(`document.querySelectorAll('.tw-library .tw-option').length`),twCount-1);
+  await facet('restart');
+  assert.ok(await evaluate(`!!document.querySelector('.tw-library [data-step=hags]')&&!document.querySelector('.tw-library [data-step=transparency]')`));
+  await facet('all');
+  // A checkpoint is a distinct, optional job. Never apply on failure or on success.
+  await evaluate(`window.__points=[];window.lagophone.createRestorePoint=(...args)=>new Promise(resolve=>{window.__points.push(args);window.__finishPoint=resolve})`);
+  await chooseProfiles();
+  await evaluate(`document.querySelector('.tw-preset[data-profile=balanced]').click()`);
+  await waitFor(`!!document.querySelector('.tw-checkpoint button:not(:disabled)')`,'Checkpoint offered before applying');
+  await evaluate(`document.querySelector('.tw-checkpoint button').click()`);
+  await waitFor(`document.querySelector('.tw-apply').disabled&&document.querySelector('.tw-checkpoint button').disabled`,'No concurrent application');
+  await key('Escape',27);
+  assert.ok(await evaluate(`!!document.querySelector('dialog.tw-dialog[open]')`));
+  await evaluate(`window.__finishPoint({ok:false,error:'Защита отключена.',report:[]})`);
+  await waitFor(`document.querySelector('.tw-checkpoint').textContent.includes('Защита отключена')&&!document.querySelector('.tw-checkpoint button').disabled`,'Failure shown with retry');
+  await evaluate(`document.querySelector('.tw-checkpoint button').click()`);
+  await waitFor(`window.__points.length===2`,'Checkpoint retried');
+  await evaluate(`window.__finishPoint({ok:true,checkpoint:'GTM PC · Средний · 19.07.2026',report:[]})`);
+  await waitFor(`document.querySelector('.tw-checkpoint').textContent.includes('GTM PC · Средний · 19.07.2026')&&!document.querySelector('.tw-checkpoint button')`,'Only a verified point is confirmed');
+  assert.deepEqual(await evaluate(`window.__points`),[['balanced','11'],['balanced','11']]);
+  assert.equal(await evaluate(`window.__requests.length`),previousApplies);
+  await key('Escape',27);await waitFor(`!document.querySelector('dialog.tw-dialog[open]')`,'Review closed');
+  await evaluate(`delete window.lagophone.createRestorePoint;delete window.__finishPoint;delete window.__points`);
+ }
  const findTweak=async text=>{
   await evaluate(`(()=>{const e=document.querySelector('[aria-label="Поиск твиков"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSON.stringify(text)});e.dispatchEvent(new Event('input',{bubbles:true}))})()`);
   await delay(65);
@@ -734,6 +811,35 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   assert.deepEqual(await evaluate('([window.__twJob.calls,window.__twJob.now,window.__twJob.later])'),[4,1,1]);
   await evaluate(`window.lagophone=window.__twJob.saved;delete window.__twJob`);
  }
+ {
+  // Separate an external change from a parameter managed by a second action.
+  await evaluate(`(()=>{
+    const api=window.lagophone;
+    window.__priorTweakStatus=api.optimizationStatus;window.__undoRequests=[];
+    const row=(id,conflict=false,related=[])=>({id,items:[{name:id,current:conflict?'3':'0',before:'1',conflict,original:false}],conflict,related});
+    let records=[row('transparency'),row('animations'),row('capture',true),row('game-mode',false,['animations'])];
+    api.optimizationStatus=async()=>({ok:true,active:true,needsRecovery:false,remaining:records.length,
+     checks:records.map(r=>({id:r.id,enabled:!r.conflict})),windows:{version:'11',build:26100},tweakRecords:records});
+    api.restoreTweak=async(id,version)=>{
+      window.__undoRequests.push([id,version]);records=records.filter(r=>r.id!==id);
+      return {ok:true,restored:true,report:[{id,status:'restored',message:'OK'}]};
+    };
+    window.dispatchEvent(new Event('focus'));
+  })()`);
+  await waitFor(`document.querySelectorAll('.tw-undo').length===4`,'Rollback details loaded');
+  await evaluate(`document.querySelector('[data-facet=applied]').click()`);
+  await waitFor(`document.querySelectorAll('.tw-library .tw-option').length===4`,'Changed and shared settings stay visible');
+  assert.equal(await evaluate(`document.querySelectorAll('.tw-undo-body button:disabled').length`),2);
+  assert.ok(await evaluate(`document.querySelector('.tw-card:has([data-step=capture]) .tw-undo').textContent.includes('Изменено вне')`));
+  await evaluate(`document.querySelector('.tw-card:has([data-step=transparency]) summary').click()`);
+  assert.ok(await evaluate(`document.querySelector('.tw-undo[open]').textContent.includes('Было 1 · Сейчас 0')`));
+  await evaluate(`document.querySelector('.tw-undo[open] button').click()`);
+  await waitFor(`!document.querySelector('.tw-library [data-step=transparency]')&&document.querySelectorAll('.tw-undo').length===3`,'Undo only the selected journal entry');
+  assert.deepEqual(await evaluate(`window.__undoRequests`),[['transparency','11']]);
+  await evaluate(`document.querySelector('[data-facet=all]').click();window.lagophone.optimizationStatus=window.__priorTweakStatus;
+    delete window.__priorTweakStatus;delete window.__undoRequests;delete window.lagophone.restoreTweak;window.dispatchEvent(new Event('focus'))`);
+  await waitFor(`!document.querySelector('.tw-undo')&&document.querySelectorAll('.tw-library .tw-option').length===${twCount}`,'Restore original fixture');
+ }
  assert.equal(await evaluate(`document.querySelector('.power-first').textContent.includes('агрессивн')`),false);
  assert.equal(await evaluate(`[...document.querySelectorAll('.power-first option')].some(option=>option.textContent==='GTM PC Performance')`),true);
  // White theme, desktop chrome and empty end-of-page spacing.
@@ -847,7 +953,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await click('Оптимизация игр');
  await waitFor(`!!document.querySelector('[data-game-id=cs2] .driver-toggle:not(:disabled)')`,'Windows 10 game profile');
  await evaluate(`document.querySelector('[data-game-id=cs2] .driver-toggle').click();document.querySelector('.game-settings summary').click()`);
- assert.equal(await evaluate(`document.querySelectorAll('.game-settings button').length`),1);
+ assert.equal(await evaluate(`document.querySelectorAll('.game-settings button').length`),2);
+ await click('Уведомления');
+ assert.deepEqual(await evaluate('window.__page'),['quiet','10']);
  await click('Автозагрузка');
  assert.deepEqual(await evaluate('window.__lastTool'),['startup',null,'10']);
  await click('Скопировать путь');
