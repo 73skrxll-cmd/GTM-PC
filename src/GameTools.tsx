@@ -102,7 +102,7 @@ export function GameDriver({system,game,name,version,locked,opened,onToggle,onBu
     <div className="driver-actions">
      {manual&&available&&copyPath('nvidia')}
      {data?.state==='available'&&available&&<button className="button secondary" disabled={controls} onClick={()=>void change('apply')}><Zap size={14}/>Макс. производительность</button>}
-     {data?.managed&&data.state!=='unsupported'&&<button className="button secondary" disabled={controls} onClick={()=>void change('restore')}><Undo2 size={14}/>Вернуть настройки NVIDIA</button>}
+     {data?.managed&&data.state!=='unsupported'&&data.state!=='conflict'&&<button className="button secondary" disabled={controls} onClick={()=>void change('restore')}><Undo2 size={14}/>Вернуть настройки NVIDIA</button>}
      {data?.managed&&data.state==='unsupported'&&<button className="button secondary" disabled={controls} onClick={()=>void change('forget')}>Удалить запись без отката</button>}
      {(error||data?.state!=='available')&&!busy&&<button className="driver-recheck" disabled={controls} onClick={()=>void change('inspect')}>Проверить ещё раз</button>}
     </div>

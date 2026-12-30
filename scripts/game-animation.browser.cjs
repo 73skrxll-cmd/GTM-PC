@@ -75,6 +75,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
    (window.__driverActions??=[]).push([action,id,version]);
    if(action==='apply'&&window.__cancelProfile)return {cancelled:true};
    const row=window.__game.savedGames.find(item=>item.id===id);
+   if(action==='inspect'&&window.__driverConflict==='partial')return {managed:true,state:'conflict',message:'Не удалось прочитать все файлы профиля. Код NVAPI -7. Проверено 2 из 7. Изменения заблокированы. Запись для отката сохранена.'};
    if(action==='inspect'&&window.__driverConflict)return {managed:false,state:'conflict',message:'Драйвер нашёл несколько совпадений для этого EXE.'};
    if(action!=='inspect')row.driverManaged=action==='apply';
    return {profileName:'Counter-Strike 2',applications:['cs2.exe','cs2_launcher.exe'],managed:!!row.driverManaged,state:row.driverManaged?'active':'available',message:row.driverManaged?'Максимальная производительность NVIDIA включена. Перезапустите игру.':'Удерживает высокие частоты видеокарты в игре. Могут вырасти нагрев и расход энергии.'};
@@ -581,6 +582,11 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  assert.deepEqual(await evaluate('window.__lastTool'),['copy','cs2','11']);
  assert.match(await evaluate(`document.querySelector('${csDriver}').innerText`),/Путь скопирован/);
  await shot('nvidia-conflict');
+ await evaluate("window.__driverConflict='partial'");
+ await click('Проверить ещё раз');
+ await waitFor(`document.querySelector('${csDriver}').textContent.includes('Проверено 2 из 7')`,'Incomplete profile diagnostic');
+ assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('${csDriver} .driver-actions button'), b=>b.innerText.trim())`),['Скопировать путь','Проверить ещё раз']);
+ await shot('nvidia-partial');
  await evaluate('window.__driverConflict=false');
  await click('Проверить ещё раз');
  await waitFor(`document.querySelector('${csDriver}').textContent.includes('Макс. производительность')`,'NVIDIA profile available after recheck');

@@ -27,10 +27,27 @@ const conflicts = {
   ambiguous:'Драйвер нашёл несколько совпадений для этого EXE.',
   global:'Драйвер вернул глобальный профиль. Его изменение затронуло бы все игры.',
   path:'Путь в профиле NVIDIA не совпадает с файлом игры в библиотеке.',
-  incomplete:'Драйвер не передал полный список файлов профиля. Повторите проверку.',
   large:'В профиле больше 64 приложений. GTM PC не изменяет такие профили.',
   special:'Профиль содержит приложение с особыми условиями запуска. Выберите его в панели NVIDIA.'
 };
+
+function incompleteList(row) {
+  const count = Number.isInteger(row.Expected) && row.Expected > 0 && row.Expected <= 64 &&
+    Number.isInteger(row.Received) && row.Received >= 0 && row.Received < row.Expected
+    ? ' Проверено '+row.Received+' из '+row.Expected+'.' : '';
+  const reason = {
+    name:'Драйвер вернул профиль без имени.',
+    empty:'Драйвер нашёл игру, но сообщил о пустом профиле.',
+    count:'Драйвер вернул неверное число файлов.',
+    blank:'В профиле есть запись без имени файла.',
+    notExe:'В профиле есть запись без расширения EXE.',
+    duplicate:'Драйвер повторил одну и ту же запись при чтении профиля.',
+    api:'Не удалось прочитать все файлы профиля.'+
+      (Number.isSafeInteger(row.Code) && row.Code < 0 ? ' Код NVAPI '+row.Code+'.' : '')
+  };
+  return (Object.hasOwn(reason, row.Issue) ? reason[row.Issue] : 'Не удалось проверить все файлы профиля.')+
+    count+' Изменения заблокированы.';
+}
 
 function summary(entry) {
   if (!entry || entry.created) return {};
@@ -100,6 +117,8 @@ function createNvidia(directory, execute = worker) {
   function status(row, record) {
     if (unavailableCode(row)) return result('unsupported', unavailable, !!record);
     if (row.State === 'error') throw Error(queryFailed);
+    if (row.State === 'conflict' && row.Reason === 'incomplete')
+      return result('conflict', incompleteList(row)+(record?' Запись для отката сохранена.':''), !!record);
     if (record) {
       if (owns(row,record))
         return result('active', 'Максимальная производительность NVIDIA включена. Перезапустите игру.', true);
@@ -159,6 +178,7 @@ function createNvidia(directory, execute = worker) {
     // retain the recovery record unless a separate session confirms rollback.
     if (row.State === 'error' && row.Saving === false) {
       await fs.unlink(file);
+      if (row.Reason === 'incomplete') throw Error(incompleteList(row));
       if (row.Code === -1001) throw Error('Профиль NVIDIA изменился после проверки. Настройки не применены. Проверьте список файлов ещё раз.');
       throw Error('Драйвер NVIDIA не принял изменение. Проверьте профиль и права доступа в панели NVIDIA.');
     }
@@ -175,6 +195,7 @@ function createNvidia(directory, execute = worker) {
     const {file, record, run} = await context(saved);
     if (!record) return result('external', 'Сохранённых изменений NVIDIA нет.');
     const row = await run('restore');
+    if (row.Reason === 'incomplete') throw Error(incompleteList(row)+' Запись для отката сохранена.');
     if (!['available','missing','changed'].includes(row.State) && row.Reason !== 'alreadyMax')
       throw Error(unavailableCode(row) ? unavailable : 'Не удалось подтвердить восстановление NVIDIA. Закройте панель NVIDIA и повторите.');
     await fs.unlink(file);

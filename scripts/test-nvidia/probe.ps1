@@ -42,6 +42,8 @@ $games = @{
     pubg = @('/игра/TslGame/Binaries/Win64/TslGame.exe', 'PUBG', 'TslGame_BE.exe')
     dota = @('/игра/game/bin/win64/dota2.exe', 'Dota 2', 'dota2launcher.exe')
 }
+$fortnite = @('/игра/FortniteGame/Binaries/Win64/FortniteClient-Win64-Shipping.exe', 'Fortnite', 'fortnitelauncher.exe')
+foreach ($key in 'fortnite', 'paged', 'legacyEnum', 'stalled') { $games[$key] = $fortnite }
 $blocked = @{
     ambiguous = 'ambiguous'
     global = 'global'
@@ -49,6 +51,11 @@ $blocked = @{
     special = 'special'
     path = 'path'
     incomplete = 'incomplete'
+    blank = 'incomplete'
+    notExe = 'incomplete'
+    duplicate = 'incomplete'
+    stalled = 'incomplete'
+    overrun = 'incomplete'
     large = 'large'
     manual = ''
     globalMax = 'alreadyMax'
@@ -64,7 +71,7 @@ foreach ($version in 4, 3) {
     $null = Test-Step restore missing 2 4
     if (![DrsTest]::Restored()) { throw 'Orphan profile after restore' }
 
-    foreach ($case in 'single', 'cs2', 'pubg', 'dota', 'preset') {
+    foreach ($case in 'single', 'cs2', 'pubg', 'dota', 'preset', 'fortnite', 'paged', 'legacyEnum', 'oneAtATime', 'transient') {
         [DrsTest]::Setup($case, $version)
         $fixture = if ($games.ContainsKey($case)) { $games[$case] } else { $games.cs2 }
         $game, $name, $other = $fixture
@@ -75,7 +82,8 @@ foreach ($version in 4, 3) {
             throw "$case failed to identify the selected game"
         }
         if ($case -ne 'single') {
-            if ($before.Applications.Count -ne 2 -or $before.Applications -notcontains $other) {
+            $expected = if ($name -eq 'Fortnite') { 7 } else { 2 }
+            if ($before.Applications.Count -ne $expected -or $before.Applications -notcontains $other) {
                 throw "$case missing shared EXE"
             }
             $null = Test-Step apply error 0 0
@@ -100,11 +108,18 @@ foreach ($version in 4, 3) {
         Write-Host "DRS V$version applied and restored $case"
     }
 
-    $game, $name, $other = $games.cs2
+    if ($version -eq 4) { $blocked.command = 'special' } else { $blocked.Remove('command') }
     foreach ($case in $blocked.Keys) {
+        $game, $name, $other = if ($games.ContainsKey($case)) { $games[$case] } else { $games.cs2 }
         [DrsTest]::Setup($case, $version)
         $state = if ($case -in 'manual','globalMax') { 'external' } else { 'conflict' }
         $result = Test-Step inspect $state 0 0 '' $blocked[$case]
+        if ($case -eq 'incomplete' -and ($result.Code -ne -7 -or $result.Expected -ne 2 -or $result.Received -ne 1)) {
+            throw 'Missing NVAPI status or progress'
+        }
+        if ($case -eq 'stalled' -and ($result.Issue -ne 'count' -or $result.Received -ne 2 -or $result.Expected -ne 7)) {
+            throw 'Incorrect partial page diagnostic'
+        }
         $null = Test-Step apply error 0 0 $result.Scope
     }
     Write-Host "DRS V$version passed new profile and $($blocked.Count) protected cases"

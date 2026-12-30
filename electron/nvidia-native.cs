@@ -43,7 +43,7 @@ public static class GtmNvidia
     }
 
     const uint Power = 0x1057EB71, PreferMax = 1;
-    const int AppNotFound = -166, SettingNotFound = -160, Ambiguous = -182, IncompatibleVersion = -9;
+    const int InvalidArgument = -5, AppNotFound = -166, SettingNotFound = -160, Ambiguous = -182, IncompatibleVersion = -9;
     // V3 is the prefix of V4 through the Metro / command line flags.
     const uint AppV3 = 0x30000 | 16396, AppV4 = 0x40000 | 20492;
     const uint LoadLibrarySearchSystem32 = 0x800;
@@ -73,7 +73,7 @@ public static class GtmNvidia
     delegate int CreateSession(out IntPtr session);
     delegate int SessionOp(IntPtr session);
     delegate int Find(IntPtr session, [MarshalAs(UnmanagedType.LPWStr)] string path, out IntPtr profile, ref Application app);
-    delegate int EnumApps(IntPtr session, IntPtr profile, uint start, ref uint count, ref Application app);
+    delegate int EnumApps(IntPtr session, IntPtr profile, uint start, ref uint count, IntPtr applications);
     delegate int ReadProfile(IntPtr session, IntPtr profile, ref Profile info);
     delegate int SpecialProfile(IntPtr session, out IntPtr profile);
     delegate int MakeProfile(IntPtr session, ref Profile info, out IntPtr profile);
@@ -99,6 +99,8 @@ public static class GtmNvidia
         public string[] Applications;
         public string Scope;
         public int Code;
+        public string Issue;
+        public uint Expected, Received;
         public bool Saving;
     }
 
@@ -202,37 +204,112 @@ public static class GtmNvidia
             return new Result { State = "conflict", Reason = reason, Name = info.Name };
         }
 
+        Result Incomplete(string issue, uint received, int code = 0)
+        {
+            Result row = Conflict("incomplete");
+            row.Issue = issue;
+            row.Expected = info.Apps;
+            row.Received = received;
+            row.Code = code;
+            return row;
+        }
+
+        // NvAPI_DRS_EnumApplications takes a contiguous array. A one-element
+        // buffer and a new call at every index can stop mid-profile. Always
+        // start at zero and advance only by the number actually returned.
+        Result EnumerateApplications(Application[] items, uint version, bool single)
+        {
+            EnumApps enumerate = Api<EnumApps>(0x7fa2173a);
+            int stride = (int)(version & 0xffff), size = Marshal.SizeOf(typeof(Application));
+            int end = items.Length * stride;
+            // Each V3 item lacks the command-line field. Reserve one zero-padded
+            // V4 slot so marshaling cannot consume the next item's header.
+            byte[] buffer = new byte[end + (version == AppV3 ? size : 0)];
+            GCHandle pin = GCHandle.Alloc(buffer, GCHandleType.Pinned);
+            try
+            {
+                IntPtr start = pin.AddrOfPinnedObject();
+                uint read = 0;
+                while (read < info.Apps)
+                {
+                    uint capacity = single ? 1u : info.Apps - read, count = capacity;
+                    if (read != 0) Array.Clear(buffer, 0, (int)capacity * stride);
+                    for (int i = 0; i < capacity; i++)
+                        Marshal.WriteInt32(start, i * stride, (int)version);
+                    int status = enumerate(session, profile, read, ref count, start);
+                    if (status != 0) return Incomplete("api", read, status);
+                    if (count == 0 || count > capacity) return Incomplete("count", read);
+                    for (int i = 0; i < count; i++)
+                    {
+                        int offset = i * stride;
+                        if (version == AppV3)
+                        {
+                            Buffer.BlockCopy(buffer, offset, buffer, end, stride);
+                            offset = end;
+                        }
+                        items[read++] = (Application)Marshal.PtrToStructure(IntPtr.Add(start, offset), typeof(Application));
+                    }
+                }
+                return null;
+            }
+            finally { pin.Free(); }
+        }
+
         Result ReadApplications(string path, Application match)
         {
-            if (String.IsNullOrWhiteSpace(info.Name) || info.Apps == 0) return Conflict("incomplete");
+            if (String.IsNullOrWhiteSpace(info.Name)) return Incomplete("name", 0);
+            if (info.Apps == 0) return Incomplete("empty", 0);
             if (info.Apps > 64) return Conflict("large");
             if (match.Flags != 0 || !String.IsNullOrEmpty(match.CommandLine)) return Conflict("special");
             if (!Matches(path, match.Name)) return Conflict("path");
 
+            Application[] members = new Application[info.Apps];
+            if (info.Apps == 1) members[0] = match;
+            else
+            {
+                // Find and Enum can accept different structure versions.
+                // Restart the whole enumeration on a compatibility fallback.
+                uint version = appVersion;
+                Result error = EnumerateApplications(members, version, false);
+                if (error != null && error.Code == IncompatibleVersion && version == AppV4)
+                {
+                    version = AppV3;
+                    error = EnumerateApplications(members, version, false);
+                }
+                if (error != null && error.Code == InvalidArgument && error.Received == 0)
+                    error = EnumerateApplications(members, version, true);
+                if (error != null) return error;
+            }
+
             string[] names = new string[info.Apps], bindings = new string[info.Apps];
-            EnumApps enumerate = info.Apps == 1 ? null : Api<EnumApps>(0x7fa2173a);
             bool matched = false;
             for (uint i = 0; i < info.Apps; i++)
             {
-                Application member = match;
-                if (enumerate != null)
-                {
-                    // A single item per call also works on older drivers with V3 stride.
-                    uint count = 1;
-                    member = new Application { Version = appVersion };
-                    if (enumerate(session, profile, i, ref count, ref member) != 0 || count != 1)
-                        return Conflict("incomplete");
-                }
+                Application member = members[i];
                 if (member.Flags != 0 || !String.IsNullOrEmpty(member.CommandLine)) return Conflict("special");
-                if (String.IsNullOrEmpty(member.Name) || !member.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
-                    return Conflict("incomplete");
+                if (String.IsNullOrWhiteSpace(member.Name)) return Incomplete("blank", i);
+                if (!member.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return Incomplete("notExe", i);
                 string file = member.Name.Replace('/', '\\');
                 names[i] = file.Substring(file.LastIndexOf('\\') + 1);
-                bindings[i] = Identity(member);
+                string identity = Identity(member);
+                if (Array.IndexOf(bindings, identity, 0, (int)i) >= 0) return Incomplete("duplicate", i);
+                bindings[i] = identity;
                 if (Matches(path, member.Name)) matched = true;
             }
             if (!matched) return Conflict("path");
             return new Result { State = "available", Name = info.Name, Applications = names, Scope = Fingerprint(bindings) };
+        }
+
+        // Retry only from a clean session, never while a new profile is staged.
+        // Disappearance or replacement must not turn a failed read into consent.
+        Result ReadSnapshot(string path)
+        {
+            Result row = Read(path);
+            if (row.Reason != "incomplete" || (row.Issue != "api" && row.Issue != "count" && row.Issue != "empty"))
+                return row;
+            Reload();
+            Result fresh = Read(path);
+            return fresh.Name == row.Name && fresh.State != "missing" ? fresh : row;
         }
 
         Result Read(string path)
@@ -280,8 +357,15 @@ public static class GtmNvidia
 
         internal Result Run(string mode, string path, string name, bool created, string scope, ref bool saving)
         {
-            Result before = Read(path);
+            Result before = ReadSnapshot(path);
             if (mode == "inspect") return before;
+            if (before.Reason == "incomplete")
+            {
+                // A failed read is not proof of an external change. Keep the
+                // recovery journal and the precise diagnostic for the caller.
+                before.State = "error";
+                return before;
+            }
             bool apply = mode == "apply";
             if (apply)
             {
@@ -304,7 +388,6 @@ public static class GtmNvidia
             else
             {
                 if (mode != "restore") throw new Failure(-1001);
-                if (before.State == "conflict" && before.Reason == "incomplete") throw new Failure(-1002);
                 if (before.State != "max" || before.Name != name || !SameScope(before, scope))
                     return new Result { State = "changed" };
                 // Remove only a pristine, newly created single-setting profile. Any other
@@ -318,7 +401,7 @@ public static class GtmNvidia
             saving = true;
             Check(Api<SessionOp>(0xfcbc7e14)(session));
             Reload();
-            Result after = Read(path);
+            Result after = ReadSnapshot(path);
             bool same = after.Name == name && SameScope(after, scope);
             if (apply ? !(same && after.State == "max")
                       : !((created && after.State == "missing") ||
