@@ -7,6 +7,7 @@ import {WindowsLogo, type WindowsChoice} from './WindowsSelection';
 type Version = WindowsChoice['version'];
 type WelcomeProps = {
   detected?: Version;
+  wrongChoice?: boolean;
   demo: boolean;
   selecting?: Version;
   disabled: boolean;
@@ -14,7 +15,7 @@ type WelcomeProps = {
   settings: ReactNode;
 };
 
-export function Welcome({detected, demo, selecting, disabled, onChoose, settings}: WelcomeProps) {
+export function Welcome({wrongChoice,detected, demo, selecting, disabled, onChoose, settings}: WelcomeProps) {
   return <>
     <div className="welcome-strip">
       <div className="welcome-brand">
@@ -26,7 +27,7 @@ export function Welcome({detected, demo, selecting, disabled, onChoose, settings
     <div className="welcome-content">
       <div className="welcome-setup">
         <h1>Выберите версию <br/>Windows</h1>
-        <p>От версии системы зависят доступные настройки и рекомендации по драйверам.</p>
+        {wrongChoice&&detected?<p role="alert">Установлена Windows {detected}. Выберите её для первого запуска.</p>:<p>От версии системы зависят доступные настройки и рекомендации по драйверам.</p>}
         <div className="os-options">
           {(['10','11'] as const).map(v => {
             const found = detected === v;

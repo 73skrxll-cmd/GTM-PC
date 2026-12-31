@@ -241,7 +241,8 @@
       "kind": "DWord",
       "hive": "machine",
       "minBuild": 22000,
-      "tier": 1
+      "tier": 1,
+      "restart": true
     },
     {
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Feeds",
@@ -250,7 +251,7 @@
       "kind": "DWord",
       "minBuild": 19041,
       "maxBuild": 21999,
-      "requireExisting": true
+      "restart": true
     }
   ],
   "web-search": [
@@ -1327,6 +1328,122 @@
       "tier": 2,
       "restart": true,
       "hive": "machine"
+    }
+  ],
+  "startup-steam": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+      "name": "Steam",
+      "kind": "Binary",
+      "value": [
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "autorun": "steam.exe",
+      "arguments": "-silent",
+      "tier": 1,
+      "minBuild": 10240,
+      "restart": true
+    }
+  ],
+  "startup-epic": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+      "name": "EpicGamesLauncher",
+      "kind": "Binary",
+      "value": [
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "autorun": "EpicGamesLauncher.exe",
+      "arguments": "-silent",
+      "tier": 1,
+      "minBuild": 10240,
+      "restart": true
+    }
+  ],
+  "startup-discord": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+      "name": "Discord",
+      "kind": "Binary",
+      "value": [
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "autorun": "Discord\\Update.exe",
+      "arguments": "--processStart Discord.exe",
+      "tier": 1,
+      "minBuild": 10240,
+      "restart": true
+    }
+  ],
+  "startup-spotify": [
+    {
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run",
+      "name": "Spotify",
+      "kind": "Binary",
+      "value": [
+        3,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "autorun": "Spotify.exe",
+      "arguments": "--autostart",
+      "tier": 1,
+      "minBuild": 10240,
+      "restart": true
+    }
+  ],
+  "legacy-copilot": [
+    {
+      "path": "Software\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+      "name": "TurnOffWindowsCopilot",
+      "kind": "DWord",
+      "value": 1,
+      "legacyCopilot": true,
+      "tier": 1,
+      "minBuild": 19045,
+      "restart": true
     }
   ]
 }

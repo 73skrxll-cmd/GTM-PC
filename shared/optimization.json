@@ -2969,6 +2969,106 @@
       "variants": {},
       "source": "debloat",
       "sensitive": true
+    },
+    {
+      "id": "startup-steam",
+      "name": "Отключить автозапуск Steam",
+      "label": "Отключить автозапуск Steam",
+      "summary": "Steam можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "detail": "Steam можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "benefit": "Отключить автозапуск Steam",
+      "tradeoff": "Steam можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "level": 1,
+      "category": "Автозагрузка",
+      "windows": [
+        "10",
+        "11"
+      ],
+      "minBuild": 10240,
+      "defaultSelected": false,
+      "attention": null,
+      "variants": {},
+      "restart": "Изменение вступит в силу после следующего входа в Windows."
+    },
+    {
+      "id": "startup-epic",
+      "name": "Отключить автозапуск Epic Games Launcher",
+      "label": "Отключить автозапуск Epic Games Launcher",
+      "summary": "Epic Games Launcher можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "detail": "Epic Games Launcher можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "benefit": "Отключить автозапуск Epic Games Launcher",
+      "tradeoff": "Epic Games Launcher можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "level": 1,
+      "category": "Автозагрузка",
+      "windows": [
+        "10",
+        "11"
+      ],
+      "minBuild": 10240,
+      "defaultSelected": false,
+      "attention": null,
+      "variants": {},
+      "restart": "Изменение вступит в силу после следующего входа в Windows."
+    },
+    {
+      "id": "startup-discord",
+      "name": "Отключить автозапуск Discord",
+      "label": "Отключить автозапуск Discord",
+      "summary": "Discord можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "detail": "Discord можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "benefit": "Отключить автозапуск Discord",
+      "tradeoff": "Discord можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "level": 1,
+      "category": "Автозагрузка",
+      "windows": [
+        "10",
+        "11"
+      ],
+      "minBuild": 10240,
+      "defaultSelected": false,
+      "attention": null,
+      "variants": {},
+      "restart": "Изменение вступит в силу после следующего входа в Windows."
+    },
+    {
+      "id": "startup-spotify",
+      "name": "Отключить автозапуск Spotify",
+      "label": "Отключить автозапуск Spotify",
+      "summary": "Spotify можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "detail": "Spotify можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "benefit": "Отключить автозапуск Spotify",
+      "tradeoff": "Spotify можно будет открыть вручную. При входе в Windows приложение не запустится.",
+      "level": 1,
+      "category": "Автозагрузка",
+      "windows": [
+        "10",
+        "11"
+      ],
+      "minBuild": 10240,
+      "defaultSelected": false,
+      "attention": null,
+      "variants": {},
+      "restart": "Изменение вступит в силу после следующего входа в Windows."
+    },
+    {
+      "id": "legacy-copilot",
+      "name": "Отключить встроенный Copilot",
+      "label": "Отключить встроенный Copilot",
+      "summary": "Старая боковая панель Copilot станет недоступна после повторного входа. Приложение из Store удаляется отдельно.",
+      "detail": "Старая боковая панель Copilot станет недоступна после повторного входа. Приложение из Store удаляется отдельно.",
+      "benefit": "Отключить встроенный Copilot",
+      "tradeoff": "Старая боковая панель Copilot станет недоступна после повторного входа. Приложение из Store удаляется отдельно.",
+      "level": 1,
+      "category": "Панель задач",
+      "windows": [
+        "10",
+        "11"
+      ],
+      "minBuild": 19045,
+      "defaultSelected": false,
+      "attention": null,
+      "variants": {},
+      "restart": "Изменение вступит в силу после следующего входа в Windows."
     }
   ],
   "games": [

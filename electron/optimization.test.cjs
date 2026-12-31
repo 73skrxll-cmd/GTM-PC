@@ -67,7 +67,11 @@ test('every registry tweak is scoped and independently reversible without duplic
  for(const [id,items] of Object.entries(specs)){
   assert.ok(catalog.steps.some(s=>s.id===id)||id==='power-throttling'&&items.every(s=>s.legacy===true));
   for(const spec of items){
-   assert.ok(['DWord','String'].includes(spec.kind));
+   if(spec.autorun){
+     assert.equal(spec.kind,'Binary');assert.ok(/^startup-(steam|epic|discord|spotify)$/.test(id));
+     assert.equal(spec.path,'Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run');
+     assert.deepEqual(spec.value,[3,...Array(11).fill(0)]);
+   }else assert.ok(['DWord','String'].includes(spec.kind));
    assert.ok(!spec.hive||spec.hive==='machine');
    assert.ok(!spec.path.includes('..')&&!spec.path.startsWith('Registry:'));
    const target=[spec.hive||'user',spec.path,spec.name].join('|').toLowerCase();

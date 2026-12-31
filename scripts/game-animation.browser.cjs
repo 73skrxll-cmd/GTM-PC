@@ -981,18 +981,24 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await send('Page.addScriptToEvaluateOnNewDocument',{source:`
    localStorage.setItem('lagophone-effects','off');
    if(!sessionStorage.getItem('first-tested')){
-     localStorage.removeItem('lagophone-windows-version');
+     localStorage.setItem('lagophone-windows-version','11');
      localStorage.removeItem('gtm-first-run-seen');
      sessionStorage.setItem('first-tested','1')
    }
-   window.__firstApplied=[];
+   window.__firstApplied=[];window.__reviews=[];
    window.lagophone.firstRunReview=async version=>{
+     window.__reviews.push(version);
      if(version!=='10')throw Error('Выберите установленную версию Windows.');
-     return {token:'preview',options:[
+     const options=[
        {id:'Microsoft.Copilot',group:'widgets',label:'Microsoft Copilot',remove:true},
        {id:'widgets',group:'widgets',label:'Отключить «Новости и интересы»',remove:false},
        {id:'game-background',group:'clips',label:'Фоновая запись клипов',remove:false}
-     ],cloud:'protected',unavailable:false}
+     ].map(o=>({...o,state:'ready',reason:''}));
+     window.__firstRows=[...options,
+       {id:'OneDrive',group:'drive',label:'OneDrive',state:'protected',reason:'Есть признаки синхронизации'},
+       {id:'Microsoft.BingNews',group:'apps',label:'Новости',state:'absent',reason:'Не установлено'},
+       ...['ads','startup','effects'].map(group=>({id:group,group,label:group,state:'done',reason:'Уже настроено'}))];
+     return {token:'preview',options,rows:window.__firstRows,build:19045,cloud:'protected',unavailable:false}
    };
    window.lagophone.onFirstRunProgress=listener=>{window.__frprogress=listener;return ()=>{window.__frprogress=null}};
    window.lagophone.firstRunApply=async(token,ids)=>{
@@ -1011,8 +1017,14 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});
  await relaunchFirst();
  await waitFor("document.querySelector('.os-card[data-detected=true]')?.textContent.includes('10')",'Windows picker before setup');
+ assert.deepEqual(await evaluate('window.__reviews'),[]);
+ await evaluate("document.querySelector('.os-card[data-detected=false]').click()");
+ await waitFor("!!document.querySelector('.welcome [role=alert]')&&!document.querySelector('.first-run')",'Wrong Windows stays at picker');
+ assert.deepEqual(await evaluate('window.__reviews'),[]);
  await evaluate("document.querySelector('.os-card[data-detected=true]').click()");
  await waitFor("!!document.querySelector('.first-run .fr-go:not(:disabled)')",'One-click first launch');
+ assert.deepEqual(await evaluate('window.__reviews'),['10']);
+ assert.equal(await evaluate("document.querySelectorAll('.fr-checks details').length"),7);
  assert.ok(await evaluate("document.querySelector('.first-run').textContent.includes('Microsoft Copilot')&&document.querySelector('.first-run').textContent.includes('OneDrive')"));
  assert.ok(await evaluate("document.querySelector('.fr-go').getBoundingClientRect().bottom<innerHeight&&document.documentElement.scrollWidth<=innerWidth"));
  await evaluate("document.querySelector('.fr-x').click()");
@@ -1028,12 +1040,17 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  assert.deepEqual(await evaluate('window.__firstApplied'),[]);
  await click('Первый запуск');
  await evaluate("document.querySelector('.fr-review summary').click();document.querySelector('.fr-options input').click()");
- await waitFor("!document.querySelector('.fr-review>p')?.textContent.includes('Удалим')&&document.querySelectorAll('.fr-options input:checked').length===2",'Exclude optional application');
+ await waitFor("!document.querySelector('.fr-review>p')?.textContent.includes('Microsoft Copilot')&&document.querySelectorAll('.fr-options input:checked').length===2",'Exclude optional application');
  await evaluate("document.querySelector('.fr-go').click();document.querySelector('.fr-go')?.click()");
  await waitFor("document.querySelector('.fr-process [role=progressbar]')?.ariaValueNow==='47'&&document.querySelector('.fr-x').disabled",'Progress and lock');
  assert.deepEqual(await evaluate('window.__firstApplied'),[['preview',['widgets','game-background']]]);
- await evaluate("window.__frfinish({cancelled:false,applied:['Виджеты'],removed:[],skipped:['Фоновая запись — уже настроено'],notes:[]})");
- await waitFor("document.querySelector('.fr-process [role=progressbar]')?.ariaValueNow==='100'&&document.querySelector('.fr-done')?.textContent.includes('уже настроено')",'Verified 100 percent result');
+ await evaluate(`window.__frfinish({cancelled:false,applied:['Новости'],removed:[],skipped:[],notes:[],incomplete:false,
+  rows:window.__firstRows.map((row,i)=>i===0?{...row,state:'excluded',reason:'Исключено из списка'}:i===1?{...row,state:'changed',reason:'Применено и проверено'}:i===2?{...row,state:'done',reason:'Уже настроено'}:row)})`);
+ await waitFor("document.querySelector('.fr-process [role=progressbar]')?.ariaValueNow==='100'&&document.querySelectorAll('.fr-done summary').length===7",'Verified 100 percent result');
+ assert.ok(await evaluate(`document.querySelector('.fr-done [data-group=widgets] summary').innerText.includes('Изменено — 1')&&
+   document.querySelector('.fr-done [data-group=drive] summary').innerText.includes('синхронизации')&&
+   document.querySelector('.fr-done [data-group=clips] summary').innerText.includes('Уже настроено')&&
+   document.querySelector('.fr-done [data-group=apps] summary').innerText.includes('приложений нет')`));
  await click('Перейти в «Систему»');
  await relaunchFirst();
  await waitFor("!!document.querySelector('.fr-reopen')&&!document.querySelector('.first-run')",'Dismissal after completion');

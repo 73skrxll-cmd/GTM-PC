@@ -97,10 +97,38 @@ function Get-Registry($path,$name) {
 }
 function Equal-Value($a,$b) { return (($a | ConvertTo-Json -Compress -Depth 8) -ceq ($b | ConvertTo-Json -Compress -Depth 8)) }
 function Same-Registry($a,$b) { return ($a.exists -eq $b.exists -and (!$a.exists -or ($a.kind -eq $b.kind -and (Equal-Value $a.value $b.value)))) }
+# StartupApproved is a switch, not a command. Keep the original Run value
+# untouched and refuse unknown formats, commands and policy-managed states.
+function Get-OptionalStartup($spec) {
+  $run=Get-Registry "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Run" $spec.name
+  if(!$run.exists -or $run.kind -notin @('String','ExpandString')){return 'missing'}
+  $text=([string]$run.value).Trim()
+  $target=[regex]::Escape([string]$spec.autorun)
+  $argsPattern=[regex]::Escape([string]$spec.arguments)
+  if($spec.name -eq 'Discord'){$argsPattern='--processStart\s+(?:"Discord\.exe"|Discord\.exe)(?:\s+--process-start-args\s+"?--start-minimized"?)?'}
+  $pattern='^(?:"[a-z]:\\[^"\r\n]*\\'+$target+'"|[a-z]:\\[^"\s]*\\'+$target+')\s+'+$argsPattern+'$'
+  if($text -notmatch $pattern){return 'unknown'}
+  $flag=Get-Registry (Resolve-RegistryPath $spec) $spec.name
+  if(!$flag.exists){return 'enabled'}
+  if($flag.kind -ne 'Binary' -or $flag.value.Length -ne 12){return 'unknown'}
+  $status=[BitConverter]::ToInt32([byte[]]$flag.value,0)
+  if($status -eq 3){return 'disabled'}
+  if($status -eq 2){return 'enabled'}
+  return 'unknown'
+}
+function Test-LegacyCopilot($build){
+  if($build -ne 19045 -and ($build -lt 22621 -or $build -ge 26100)){return $false}
+  $base="Registry::HKEY_USERS\$sid\Software\Microsoft\Windows"
+  $eligible=Get-Registry "$base\Shell\Copilot\BingChat" 'IsUserEligible'
+  $button=Get-Registry "$base\CurrentVersion\Explorer\Advanced" 'ShowCopilotButton'
+  return (($eligible.exists -and $eligible.value -eq 1) -or ($button.exists -and $button.value -eq 1))
+}
 function Write-Registry($path,$name,$value) {
   if($value.exists) {
     if(!(Test-Path -LiteralPath $path)){ New-Item -Path $path -Force | Out-Null }
-    New-ItemProperty -LiteralPath $path -Name $name -Value $value.value -PropertyType $value.kind -Force | Out-Null
+    $data=$value.value
+    if($value.kind -eq 'Binary'){$data=[byte[]]$data}
+    New-ItemProperty -LiteralPath $path -Name $name -Value $data -PropertyType $value.kind -Force | Out-Null
   } else { Remove-ItemProperty -LiteralPath $path -Name $name -ErrorAction SilentlyContinue }
 }
 function Active-Plan {
@@ -706,6 +734,13 @@ function Inspect {
       if($spec.requireExisting -and !(Get-Registry (Resolve-RegistryPath $spec) $spec.name).exists){continue}
       $available=$true
     }
+    $target=$registry[$id][0]
+    if($target.autorun){
+      $startup=Get-OptionalStartup $target
+      $availability[$id]=@{available=($available -and $startup -eq 'enabled');startup=$startup}
+      continue
+    }
+    if($target.legacyCopilot){$available=$available -and (Test-LegacyCopilot $build)}
     $availability[$id]=@{available=$available;reason=$(if(!$available){'Не поддерживается сборкой Windows или нужная настройка отсутствует.'}else{$null})}
   }
   foreach($id in $services.Keys){
@@ -721,6 +756,10 @@ function Inspect {
   # Read every compatible registry action, not only the two old summary checks.
   foreach($id in $registry.Keys){
     if($registry[$id][0].legacy){continue}
+    if($registry[$id][0].autorun){
+      $checks+=@{id=$id;enabled=($availability[$id].startup -eq 'disabled')}
+      continue
+    }
     $supported=@($registry[$id] | Where-Object {(!$_.minBuild -or $build -ge $_.minBuild) -and (!$_.maxBuild -or $build -le $_.maxBuild)})
     if(!$supported.Count){continue}
     $enabled=$true
@@ -880,6 +919,8 @@ try {
           foreach($spec in $specs){
             $path=Resolve-RegistryPath $spec
             if(($spec.minBuild -and $build -lt $spec.minBuild) -or ($spec.maxBuild -and $build -gt $spec.maxBuild)){Note $id 'skipped' 'Настройка не поддерживается этой сборкой Windows.';continue}
+            if($spec.autorun -and (Get-OptionalStartup $spec) -ne 'enabled'){Note $id 'skipped' 'Запись автозагрузки изменилась.';continue}
+            if($spec.legacyCopilot -and !(Test-LegacyCopilot $build)){Note $id 'skipped' 'Встроенная панель Copilot не обнаружена.';continue}
             $before=Get-Registry $path $spec.name
             $after=@{exists=(!$spec.afterAbsent);value=$spec.value;kind=$spec.kind}
             if($spec.requireExisting -and !$before.exists){Note $id 'skipped' 'Настройка отсутствует на этом ПК; не создавалась принудительно.';continue}
@@ -936,6 +977,9 @@ try {
               continue
             }
             if($entry.kind -eq 'registry'){
+              if($registry.ContainsKey($entry.id) -and $registry[$entry.id][0].autorun){
+                if((Get-OptionalStartup $registry[$entry.id][0]) -ne 'enabled' -or !(Same-Registry (Get-Registry $entry.path $entry.name) $entry.before)){throw 'Запись автозагрузки изменилась.'}
+              }
               Write-Registry $entry.path $entry.name $entry.after
               if(!(Same-Registry (Get-Registry $entry.path $entry.name) $entry.after)){throw 'Registry verification failed'}
             } elseif($entry.kind -eq 'process'){

@@ -5,7 +5,7 @@ test('selected Windows changes actual actions, feature names and library compati
  const ten=forWindows(catalog.steps,'10',19045),eleven=forWindows(catalog.steps,'11',26100);
  assert.ok(ten.some(s=>s.id==='activity-sync'));assert.ok(ten.some(s=>s.id==='desktop-peek'));assert.ok(!eleven.some(s=>['activity-sync','desktop-peek'].includes(s.id)));
  assert.match(ten.find(s=>s.id==='widgets').name,/Новости и интересы/);assert.match(eleven.find(s=>s.id==='widgets').name,/виджетов/);
- assert.deepEqual(catalog.profiles.map(p=>ten.filter(s=>!s.special&&s.level<=p.level).length),[18,88,104]);assert.deepEqual(catalog.profiles.map(p=>eleven.filter(s=>!s.special&&s.level<=p.level).length),[18,100,116]);
+ assert.deepEqual(catalog.profiles.map(p=>ten.filter(s=>!s.special&&s.level<=p.level).length),[18,93,109]);assert.deepEqual(catalog.profiles.map(p=>eleven.filter(s=>!s.special&&s.level<=p.level).length),[18,105,121]);
  assert.ok(!forWindows(catalog.features,'11').some(f=>['activitySync','peek'].includes(f.id)));
 });
 test('builder refuses incompatible Windows IDs and build-specific features even if a renderer sends them',()=>{

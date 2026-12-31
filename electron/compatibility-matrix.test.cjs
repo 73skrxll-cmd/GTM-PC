@@ -16,10 +16,10 @@ const plans=require('../shared/power-plans.json');
 // Simulated OS identifiers. Windows 11 also reports a 10.0 kernel version.
 // Counts are upper bounds before the per-PC availability checks.
 const versions=[
- {version:'10',build:19045,library:104,windowed:false},
- {version:'11',build:22000,library:106,windowed:false},
- {version:'11',build:22621,library:107,windowed:true},
- {version:'11',build:26100,library:116,windowed:true}
+ {version:'10',build:19045,library:109,windowed:false},
+ {version:'11',build:22000,library:111,windowed:false},
+ {version:'11',build:22621,library:112,windowed:true},
+ {version:'11',build:26100,library:121,windowed:true}
 ];
 const game={id:'cs2',gamePath:'D:\\Games\\cs2.exe'};
 const base={profile:'basic',uses:Object.fromEntries(catalog.features.map(f=>[f.id,true])),sysmain:false};

@@ -15,11 +15,11 @@ const status=(build=26200)=>({
 });
 const inventory=()=>({edge:true,cloud:'unused',apps:['Microsoft.BingNews','Microsoft.Copilot','OneDrive','Microsoft.WindowsStore','unknown'].map(id=>({id,stamp:id+'-stamp'}))});
 function fixture(params={}){
- const calls=[],session=createOptimizerSession();
+ const calls=[],session=createOptimizerSession(),done=new Set();
  const service=createFirstRun({session,
-  inspect:async()=>status(),scan:async()=>inventory(),
+  inspect:async()=>{const info=status();for(const id of done)info.checks.push({id,enabled:true});return info},scan:async()=>inventory(),
   run:async(mode,payload)=>{
-    calls.push({mode,payload});
+    calls.push({mode,payload});for(const id of payload.ids||[])done.add(id);
     return {ok:true,report:payload.ids?.map(id=>({id,status:'applied'}))||[],provisioned:['Microsoft.BingNews']};
   },
   progress:()=>{},activities:{add:async()=>true},
@@ -85,7 +85,9 @@ test('UAC refusal and rollback stop before any removal',async()=>{
  }
 });
 test('never remove unconfirmed inbox apps, report partial results separately and only write selected tweaks',async()=>{
- const f=fixture({run:async()=>({ok:true,report:[{id:'animations',status:'applied'}],provisioned:[]})});
+ let applied=false;
+ const f=fixture({inspect:async()=>{const state=status();if(applied)state.checks.push({id:'animations',enabled:true});return state},
+  run:async()=>{applied=true;return {ok:true,report:[{id:'animations',status:'applied'}],provisioned:[]}}});
  const p=await f.review('11');
  const r=await f.apply(p.token,['Microsoft.BingNews','animations','OneDrive']);
  assert.equal(r.skipped.length,1);assert.equal(r.applied.length,1);
@@ -131,4 +133,52 @@ test('production user worker filters system apps, checks identity immediately be
  `;
  const output=execFileSync(shell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{encoding:'utf8',timeout:30000,windowsHide:true,env:process.platform==='win32'?windowsPowerShellEnvironment():process.env});
  assert.match(output,/PASS/);
+});
+test('one changed notification still accounts for all seven groups, with no writes to already configured settings',async()=>{
+ const state=status(19045);
+ state.tweakRecords=[];
+ state.availability['legacy-copilot'].available=false;
+ for(const id of ['startup-steam','startup-epic','startup-discord','startup-spotify'])state.availability[id]={available:false,startup:'missing'};
+ state.checks=catalog.steps.filter(s=>s.id!=='suggested-toasts').map(s=>({id:s.id,enabled:true}));
+ const service=fixture({inspect:async()=>state,scan:async()=>({apps:[],edge:true,cloud:'absent'}),
+   run:async(mode,payload)=>{
+    assert.deepEqual(payload.ids,['suggested-toasts']);
+    state.checks.push({id:'suggested-toasts',enabled:true});
+    return {ok:true,report:[{id:'suggested-toasts',status:'applied'}]};
+   }});
+ const review=await service.review('10');
+ assert.deepEqual(review.options.map(r=>r.id),['suggested-toasts']);
+ const result=await service.apply(review.token,['suggested-toasts']);
+ assert.equal(result.applied.length,1);
+ for(const rows of [review.rows,result.rows]){
+   assert.equal(new Set(rows.map(r=>r.group)).size,7);
+   for(const id of ['widgets','game-background','animations','restart-apps'])assert.equal(rows.find(r=>r.id===id).state,'done');
+   for(const id of ['Microsoft.Copilot','OneDrive','Microsoft.BingNews'])assert.equal(rows.find(r=>r.id===id).state,'absent');
+ }
+ assert.equal(result.rows.find(r=>r.id==='suggested-toasts').state,'changed');
+ assert.equal((await service.review('10')).options.length,0);
+});
+test('a write without a verified target is not a successful change',async()=>{
+ for(const failure of [false,true]){
+   let changed=false;
+   const f=fixture({inspect:async()=>{if(changed&&failure)throw Error('offline');return status()},
+    run:async()=>{changed=true;return {ok:true,report:[{id:'start-promos',status:'applied'}]}}});
+   const plan=await f.review('11');
+   const r=await f.apply(plan.token,['start-promos',...(failure?['Microsoft.Copilot']:[])]);
+   assert.deepEqual(r.applied,[]);assert.equal(r.incomplete,true);
+   assert.equal(r.rows.find(i=>i.id==='start-promos').state,'unknown');
+   assert.equal(r.rows.find(i=>i.id==='widgets').state,'excluded');
+   assert.deepEqual(f.calls,[]);
+ }
+});
+test('a full clean install changes the supported groups and preserves Steam or OneDrive when excluded',async()=>{
+ const f=fixture();
+ const plan=await f.review('11');
+ const r=await f.apply(plan.token,plan.options.map(i=>i.id).filter(id=>id!=='startup-steam'&&id!=='OneDrive'));
+ assert.deepEqual(r.removed,['Microsoft Copilot','Новости Microsoft']);
+ const ids=f.calls[0].payload.ids;
+ assert.ok(ids.includes('startup-discord')&&ids.includes('widgets')&&ids.includes('game-background')&&ids.includes('selection-effects'));
+ assert.ok(!ids.includes('startup-steam')&&!ids.includes('onedrive-startup'));
+ assert.equal(r.applied.length,ids.length);
+ assert.equal(r.rows.filter(row=>row.state==='excluded').length,2);
 });

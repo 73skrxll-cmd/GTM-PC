@@ -316,3 +316,46 @@ test('Windows launch options: hidden PowerShell child exits with the real result
   exit 10`);
  assert.equal(code,10);
 });
+
+test('first run on a disposable Windows user verifies the actual seven-group review, Run approval and exact rollback',
+ {skip:skip||process.env.LAGOPHONE_WINDOWS_INTEGRATION!=='1'},async()=>{
+ const {createFirstRun}=require('./first-run.cjs');
+ const {createOptimizerSession}=require('./optimizer-session.cjs');
+ const sid=ps('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value');
+ const run=async(mode,payload={})=>{
+  const data=Buffer.from(JSON.stringify({sid,...payload})).toString('base64');
+  return JSON.parse(ps(`& ${quote(worker)} -Mode '${mode}' -PayloadBase64 '${data}'`));
+ };
+ const root='HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion';
+ const keys=`$launch='${root}\\Run';$approved='${root}\\Explorer\\StartupApproved\\Run';`;
+ const initial=await run('inspect');
+ assert.equal(initial.active,false);
+ const available=ps(keys+`$free=$true;foreach($p in @($launch,$approved)){
+   $key=Get-Item -LiteralPath $p -ErrorAction SilentlyContinue
+   if($key -and $key.GetValueNames() -contains 'Steam'){$free=$false}
+ };$free`);
+ assert.equal(available,'True','Never overwrite an existing startup entry');
+ const scan=async()=>JSON.parse(ps(`& ${quote(path.join(__dirname,'first-run.ps1'))} -Mode scan`));
+ const service=createFirstRun({inspect:()=>run('inspect'),scan,run,
+   remove:async()=>assert.fail('App removal not requested'),session:createOptimizerSession(),
+   activities:{add:async()=>true},progress:()=>{}});
+ try{
+   ps(keys+`if(!(Test-Path -LiteralPath $launch)){New-Item $launch -Force|Out-Null}
+    New-ItemProperty -LiteralPath $launch -Name Steam -PropertyType String -Value '"C:\\GtmTest\\Steam\\steam.exe" -silent'|Out-Null`);
+   const preview=await service.review(initial.windows.version);
+   assert.equal(new Set(preview.rows.map(row=>row.group)).size,7);
+   assert.ok(preview.options.some(row=>row.id==='startup-steam'));
+   const selected=preview.options.filter(row=>['startup-steam','game-background','animations','suggested-toasts'].includes(row.id)).map(row=>row.id);
+   const result=await service.apply(preview.token,selected);
+   assert.deepEqual(result.skipped,[]);
+   assert.equal(result.applied.length,selected.length);
+   assert.equal(result.removed.length,0);
+   assert.equal(ps(keys+"(Get-Item -LiteralPath $approved).GetValue('Steam')[0]"),'3');
+   assert.equal(ps(keys+"(Get-Item -LiteralPath $launch).GetValue('Steam')"),'"C:\\GtmTest\\Steam\\steam.exe" -silent');
+   assert.equal((await run('restore')).ok,true);
+   assert.equal(ps(keys+"(Get-Item -LiteralPath $approved).GetValueNames() -contains 'Steam'"),'False');
+ }finally{
+   try{if((await run('inspect')).active)await run('restore')}
+   finally{ps(keys+"foreach($p in @($launch,$approved)){Remove-ItemProperty -LiteralPath $p -Name Steam -ErrorAction SilentlyContinue}")}
+ }
+});

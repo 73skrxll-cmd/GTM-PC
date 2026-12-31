@@ -86,8 +86,9 @@ function App(){
  const optimizationRequest=useRef<Promise<void>|null>(null);
  const [checkingOptimization,setCheckingOptimization]=useState(false);
  const [optState,setOptState]=useState<OptimizationStatus|null>(null),[optError,setOptError]=useState('');
- const [version,setVersion]=useState<Version|null>(()=>{try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>(sample),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
  const [firstRun,setFirstRun]=useState(shouldOfferFirstRun);
+ const [wrongChoice,setWrongChoice]=useState(false);
+ const [version,setVersion]=useState<Version|null>(()=>{if(firstRun)return null;try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>(sample),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
  const overview=useOverview(!firstRun&&!introActive&&!!version&&page==='system'&&!system.demo,securityRefresh);
  useEffect(()=>{
   if(!activityRoute)return;
@@ -111,6 +112,10 @@ function App(){
  }
  function chooseVersion(next:Version|null,source?:HTMLElement){
   if(screenTransition.current||next===version)return;
+  setWrongChoice(false);
+  if(firstRun&&next&&native&&system.version&&next!==system.version&&!effects.enabled){
+    setWrongChoice(true);return;
+  }
   if(!effects.enabled){if(next){setPage('system');setQuery('')}showVersion(next);return}
   screenTransition.current=true;
   if(!next){setLeavingScreen(true);screenTimers.current.push(setTimeout(()=>showVersion(null),effects.reduced?80:140));return}
@@ -128,6 +133,9 @@ function App(){
   if(!osSelection||!advanceChoice('title','hold'))return;
   const next=osSelection.version,time=windowsChoiceTiming(!!osSelection.installed&&osSelection.installed!==next);
   screenTimers.current.push(setTimeout(()=>{
+   if(firstRun&&osSelection.installed&&osSelection.installed!==next){
+    setWrongChoice(true);advanceChoice('hold','dismiss');return;
+   }
    if(!advanceChoice('hold','reveal'))return;
    setPage('system');setQuery('');setOsEntrance(time.reveal);setVersion(next);persistVersion(next);window.scrollTo(0,0);
   },time.hold));
@@ -196,7 +204,7 @@ function App(){
  const settings=<><GeneralSettings open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!firstRun&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
  const restartFlow=!firstRun&&!tweakProgressOpen&&<RestartFlow native={native&&!introActive} revision={activityRevision} onVersion={showVersion}/>;
  if(!version)return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className="welcome screen-stage" data-screen-phase={osSelection?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
-   <Welcome settings={settingsButton} detected={native?system.version:undefined} demo={system.demo}
+   <Welcome wrongChoice={wrongChoice} settings={settingsButton} detected={native?system.version:undefined} demo={system.demo}
      disabled={leavingScreen||!!osSelection} selecting={osSelection?.version} onChoose={chooseVersion}/>
   </div></>;
  return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className={'app-shell screen-stage'+(firstRun?' fr-shell':'')} data-os-reveal={osEntrance!==null} data-selection-active={!!osSelection} onAnimationEnd={e=>{if(e.target===e.currentTarget&&e.animationName==='os-workspace-reveal')advanceChoice('reveal','dismiss')}} style={{'--os-reveal-duration':`${osEntrance??240}ms`} as React.CSSProperties} data-screen-phase={osSelection&&['travel','title','hold'].includes(osSelection.stage)?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
@@ -239,7 +247,7 @@ function App(){
    {page==='tweaks'&&<button className="button secondary" onClick={()=>{const target=document.querySelector<HTMLElement>('.power-first');target?.scrollIntoView({block:'center'});target?.querySelector('select')?.focus({preventScroll:true})}}><Zap size={15}/>План питания</button>}
    {(page==='system'||page==='drivers')&&<div className="fr-actions">
     {page==='system'&&window.lagophone?.firstRunReview&&<button className="fr-reopen" disabled={!!optState?.running||!!busy}
-      onClick={()=>{window.scrollTo(0,0);setFirstRun(true)}}><Zap size={14}/>Первый запуск</button>}
+      onClick={()=>{window.scrollTo(0,0);setFirstRun(true);if(mismatch)showVersion(null)}}><Zap size={14}/>Первый запуск</button>}
     <button className="button secondary" onClick={()=>{void refresh();if(page==='system')void refreshOptimization()}} disabled={loading} aria-label="Обновить данные">
     <RefreshCw size={15} className={loading?'spin':''}/>{loading?'Обновление…':'Обновить данные'}</button></div>}
  </div>

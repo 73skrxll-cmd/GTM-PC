@@ -9,11 +9,14 @@ $WarningPreference='SilentlyContinue'
 
 # Single-user actions. Never use an uninstall string, wildcard, or package
 # identity supplied by the renderer. Never remove the provisioned image.
-$optional=@('Microsoft.Copilot','Microsoft.BingNews','Microsoft.BingWeather','Microsoft.Getstarted','Microsoft.WindowsFeedbackHub')
+$optional=@('Microsoft.Copilot','Microsoft.BingNews','Microsoft.BingWeather','Microsoft.Getstarted','Microsoft.WindowsFeedbackHub','Microsoft.MicrosoftSolitaireCollection','Microsoft.BingSports','Microsoft.BingFinance','Microsoft.BingTravel','Microsoft.BingFoodAndDrink','Microsoft.BingHealthAndFitness')
 function Read-OptionalApps {
   foreach($app in (Get-AppxPackage -PackageTypeFilter Main -ErrorAction Stop)){
     if($app.Name -notin $optional -or $app.PackageFamilyName -ne ($app.Name+'_8wekyb3d8bbwe')){continue}
-    if($app.IsFramework -or $app.IsResourcePackage -or $app.NonRemovable -or $app.IsDevelopmentMode){continue}
+    if($app.IsFramework -or $app.IsResourcePackage -or $app.NonRemovable -or $app.IsDevelopmentMode){
+      if($null -ne $script:protectedApps){[void]$script:protectedApps.Add($app.Name)}
+      continue
+    }
     if([string]$app.SignatureKind -notin @('Store','System') -or !$app.PackageFullName){continue}
     @{id=$app.Name;stamp=$app.PackageFullName}
   }
@@ -27,14 +30,14 @@ function Get-CloudState {
     $uninstall='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\OneDriveSetup.exe'
     if(!(Test-Path -LiteralPath $uninstall)){
       if((Test-Path -LiteralPath (Join-Path $base 'OneDrive.exe')) -or
-         (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Microsoft OneDrive\OneDrive.exe'))){return @{status='protected'}}
+         (Test-Path -LiteralPath (Join-Path $env:ProgramFiles 'Microsoft OneDrive\OneDrive.exe'))){return @{status='protected';reason='shared'}}
       return @{status='absent'}
     }
-    $protected=@{status='protected'}
-    if($env:OneDrive -or $env:OneDriveConsumer -or $env:OneDriveCommercial){return $protected}
-    if(@(Get-Process -ErrorAction Stop | Where-Object {$_.ProcessName -eq 'OneDrive'}).Count){return $protected}
+    $protected=@{status='protected';reason='unknown'}
+    if($env:OneDrive -or $env:OneDriveConsumer -or $env:OneDriveCommercial){return @{status='protected';reason='sync'}}
+    if(@(Get-Process -ErrorAction Stop | Where-Object {$_.ProcessName -eq 'OneDrive'}).Count){return @{status='protected';reason='running'}}
     foreach($key in @('HKCU:\Software\Microsoft\OneDrive\Accounts','HKCU:\Software\SyncEngines\Providers\OneDrive')){
-      if((Test-Path -LiteralPath $key) -and @(Get-ChildItem -LiteralPath $key).Count){return $protected}
+      if((Test-Path -LiteralPath $key) -and @(Get-ChildItem -LiteralPath $key).Count){return @{status='protected';reason='sync'}}
     }
     $cloud='HKCU:\Software\Microsoft\OneDrive'
     if(Test-Path -LiteralPath $cloud){
@@ -44,7 +47,7 @@ function Get-CloudState {
     $folders=Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
     foreach($pair in @(@('Desktop','Desktop'),@('Personal','Documents'),@('My Pictures','Pictures'))){
       $actual=[Environment]::ExpandEnvironmentVariables([string]$folders.($pair[0]))
-      if($actual -ne (Join-Path $env:USERPROFILE $pair[1])){return $protected}
+      if($actual -ne (Join-Path $env:USERPROFILE $pair[1])){return @{status='protected';reason='folder'}}
       if((Test-Path -LiteralPath $actual) -and ((Get-Item -LiteralPath $actual -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)){return $protected}
     }
     if(@(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Force -Filter 'OneDrive*').Count){return $protected}
@@ -89,6 +92,7 @@ function Remove-Optional($request) {
 $build=[int](Get-CimInstance Win32_OperatingSystem -Property BuildNumber).BuildNumber
 if($build -lt 10240){throw 'Unknown Windows version'}
 if($Mode -eq 'scan'){
+  $script:protectedApps=New-Object Collections.ArrayList
   $failed=$false
   try{$apps=@(Read-OptionalApps)}catch{$apps=@();$failed=$true}
   $drive=Get-CloudState
@@ -98,7 +102,7 @@ if($Mode -eq 'scan'){
     $edge=Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe'
     if(!$edge -and ${env:ProgramFiles(x86)}){$edge=Test-Path -LiteralPath (Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe')}
   }catch{}
-  @{build=$build;apps=$apps;cloud=$drive.status;unavailable=$failed;edge=$edge} | ConvertTo-Json -Depth 4 -Compress
+  @{build=$build;apps=$apps;cloud=$drive.status;cloudReason=$drive.reason;unavailable=$failed;edge=$edge;protectedApps=@($script:protectedApps)} | ConvertTo-Json -Depth 4 -Compress
 }else{
   $request=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($PayloadBase64)) | ConvertFrom-Json
   if($request.build -ne $build){throw 'Windows build changed'}

@@ -717,5 +717,54 @@ try {
  }
  Assert ($tested.Count -eq @($catalog.steps | Where-Object {$_.source}).Count) 'No library target left untested'
  Write-Output ('PASS: '+$tested.Count+' new library actions, exact round-trip across two Windows build fixtures')
+ # First-run startup cleanup keeps the executable string intact. Exercise
+ # the same plan, save, verify and restore code with an in-memory registry.
+ $script:values=@{}
+ $startupPath="Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Run"
+ $launches=@{
+  'startup-steam'='"C:\Game Apps\Steam\steam.exe" -silent'
+  'startup-epic'='"C:\Launcher\Portal\Win64\EpicGamesLauncher.exe" -silent'
+  'startup-discord'='"C:\Local\Discord\Update.exe" --processStart Discord.exe'
+  'startup-spotify'='"C:\Apps\Spotify\Spotify.exe" --autostart'
+ }
+ foreach($id in $launches.Keys){
+  $build=19045
+  $specs=$registry[$id];$target=$specs[0]
+  $switchPath=Resolve-RegistryPath $target
+  Assert ((Get-OptionalStartup $target) -eq 'missing') 'Absent startup command must be ignored'
+  Write-Registry $startupPath $target.name @{exists=$true;kind='String';value='"C:\Other\other.exe" -silent'}
+  Assert ((Get-OptionalStartup $target) -eq 'unknown') 'Do not trust the value name on its own'
+  $command=@{exists=$true;kind='String';value=$launches[$id]}
+  Write-Registry $startupPath $target.name $command
+  foreach($original in @($absent,@{exists=$true;kind='Binary';value=[byte[]]@(2,0,0,0,0,0,0,0,0,0,0,0)})){
+   Write-Registry $switchPath $target.name $original
+   Assert ((Get-OptionalStartup $target) -eq 'enabled') ('Recognize exact startup command '+$id)
+   $payload=@{profile='balanced';game='none';ids=@($id)}
+   $previousState=$null;$entries=New-Object Collections.ArrayList
+   Invoke-Expression $prepareRegistry.Extent.Text
+   Assert ($entries.Count -eq 1) 'Capture one approval switch only'
+   $state=New-ApplyState $null $payload $entries;Save-State $state
+   Invoke-Expression $batch.Extent.Text
+   Assert ($result.ok -and (Get-OptionalStartup $target) -eq 'disabled') 'Startup switch was not disabled'
+   Assert (Same-Registry (Get-Registry $startupPath $target.name) $command) 'Startup command was modified'
+   Assert (Restore-State (Read-State)) 'Restore approval switch'
+   Assert (Same-Registry (Get-Registry $switchPath $target.name) $original) 'Restore exact original approval'
+  }
+  Write-Registry $switchPath $target.name @{exists=$true;kind='Binary';value=[byte[]]@(3,0,0,0,1,2,3,4,5,6,7,8)}
+  Assert ((Get-OptionalStartup $target) -eq 'disabled') 'Respect existing disabled timestamp'
+  Write-Registry $switchPath $target.name @{exists=$true;kind='Binary';value=[byte[]]@(6,0,0,0)}
+  Assert ((Get-OptionalStartup $target) -eq 'unknown') 'Protect unknown approval values'
+ }
+ $script:values=@{}
+ $id='widgets';$specs=$registry[$id]
+ foreach($build in @(19045,26100)){
+   $entries=New-Object Collections.ArrayList
+   Invoke-Expression $prepareRegistry.Extent.Text
+   Assert ($entries.Count -eq 1) 'First-run widget target must work on an empty registry'
+   Assert ($entries[0].name -eq $(if($build -eq 19045){'ShellFeedsTaskbarViewMode'}else{'AllowNewsAndInterests'})) 'Version-specific widget policy'
+ }
+ Write-Registry "Registry::HKEY_USERS\$sid\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced" 'ShowCopilotButton' @{exists=$true;kind='DWord';value=1}
+ Assert ((Test-LegacyCopilot 19045) -and (Test-LegacyCopilot 22631) -and !(Test-LegacyCopilot 22000) -and !(Test-LegacyCopilot 26100)) 'Only compatible shell versions get legacy Copilot settings'
+ Write-Output 'PASS: four startup switches, exact restoration, old and new Windows shell targets'
  Write-Output 'PASS: production rollback logic: absent values, interrupted apply, conflict protection, retry journal, tamper rejection, delayed services, power restore, automatic batch rollback, autorun type, owned scheme lifecycle/failure, per-game flag preservation, optional privacy/Explorer build gating and exact rollback, applied profile audits and game verification'
 } finally {Close-TweakProgress;Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue}

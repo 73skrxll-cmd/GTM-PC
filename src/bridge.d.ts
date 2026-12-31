@@ -17,8 +17,9 @@ import type { DriverCategory } from '../shared/drivers.mjs';
 import type { System } from './main';
 import type { OptimizationInput, OptimizationStatus, OptimizationResult } from './Optimization';
 export type FirstRunItem={id:string;group:'widgets'|'drive'|'ads'|'apps'|'startup'|'clips'|'effects';label:string;remove:boolean};
-export type FirstRunPlan={token:string;options:FirstRunItem[];cloud:'absent'|'unused'|'protected';unavailable:boolean};
-export type FirstRunResult={cancelled:true}|{cancelled:false;applied:string[];removed:string[];skipped:string[];notes:string[]};
+export type FirstRunRow=FirstRunItem & {state:'ready'|'done'|'absent'|'protected'|'unknown'|'excluded'|'skipped'|'changed'|'removed';reason:string};
+export type FirstRunPlan={token:string;build:number;rows:FirstRunRow[];options:FirstRunItem[];cloud:'absent'|'unused'|'protected';unavailable:boolean};
+export type FirstRunResult={cancelled:true}|{cancelled:false;applied:string[];removed:string[];skipped:string[];notes:string[];rows:FirstRunRow[];incomplete:boolean};
 declare global {
  interface Window {
   lagophone?: {
