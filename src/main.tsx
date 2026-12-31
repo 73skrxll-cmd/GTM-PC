@@ -7,6 +7,7 @@ import './visual-effects.css';
 import {Computer} from './Computer';
 import {useVisualEffects} from './useVisualEffects';
 import {Welcome} from './Welcome';
+import {FirstRun,shouldOfferFirstRun} from './FirstRun';
 import {ApplicationCatalog} from './ApplicationCatalog';
 import {listenToActions,operationCue,playCue,prepareBurst} from './sounds';
 import {BrandIntro} from './BrandIntro';
@@ -86,7 +87,8 @@ function App(){
  const [checkingOptimization,setCheckingOptimization]=useState(false);
  const [optState,setOptState]=useState<OptimizationStatus|null>(null),[optError,setOptError]=useState('');
  const [version,setVersion]=useState<Version|null>(()=>{try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>(sample),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
- const overview=useOverview(!introActive&&!!version&&page==='system'&&!system.demo,securityRefresh);
+ const [firstRun,setFirstRun]=useState(shouldOfferFirstRun);
+ const overview=useOverview(!firstRun&&!introActive&&!!version&&page==='system'&&!system.demo,securityRefresh);
  useEffect(()=>{
   if(!activityRoute)return;
   if(page!==activityRoute.page){setActivityRoute(null);return}
@@ -157,7 +159,7 @@ function App(){
    return ()=>reveal.cancel();
  },[page,version,effects.enabled,effects.reduced,introActive]);
  const refreshOptimization=()=>{
-   if(!native)return Promise.resolve();
+   if(!native||firstRun)return Promise.resolve();
    if(optimizationRequest.current)return optimizationRequest.current;
    setCheckingOptimization(true);
    const request:Promise<void>=withTimeout(Promise.resolve().then(()=>window.lagophone!.optimizationStatus()),40000,'Проверка состояния не ответила за 40 секунд. Повторите проверку; новые настройки этой проверкой не применялись.')
@@ -166,7 +168,7 @@ function App(){
      .finally(()=>{setCheckingOptimization(false);if(optimizationRequest.current===request)optimizationRequest.current=null;});
    optimizationRequest.current=request;return request;
  };
- useEffect(()=>{if(!['tweaks','system'].includes(page))return;void refreshOptimization();const check=()=>{if(!document.hidden)void refreshOptimization()};window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);return()=>{window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)}},[native,page]);
+ useEffect(()=>{if(!['tweaks','system'].includes(page))return;void refreshOptimization();const check=()=>{if(!document.hidden)void refreshOptimization()};window.addEventListener('focus',check);document.addEventListener('visibilitychange',check);return()=>{window.removeEventListener('focus',check);document.removeEventListener('visibilitychange',check)}},[native,page,firstRun]);
  useEffect(()=>{if(optState?.running&&!optError){const timer=setTimeout(()=>void refreshOptimization(),2000);return()=>clearTimeout(timer)}},[optState,optError]);
  useEffect(()=>{
   if(!native||!['apps','drivers'].includes(page))return;
@@ -191,13 +193,20 @@ function App(){
  const selectionOverlay=osSelection&&<WindowsSelection choice={osSelection} onArrived={()=>advanceChoice('travel','title')} onTitleShown={titleShown} onDismissed={choiceDismissed}/>;
  const settingsButton=<button className="general-settings-button" aria-label="Общие настройки" title="Общие настройки" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button>;
  const intro=introActive&&<BrandIntro onFinish={finishIntro}/>;
- const settings=<><GeneralSettings open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
- const restartFlow=!tweakProgressOpen&&<RestartFlow native={native&&!introActive} revision={activityRevision} onVersion={showVersion}/>;
+ const settings=<><GeneralSettings open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!firstRun&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
+ const restartFlow=!firstRun&&!tweakProgressOpen&&<RestartFlow native={native&&!introActive} revision={activityRevision} onVersion={showVersion}/>;
  if(!version)return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className="welcome screen-stage" data-screen-phase={osSelection?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
    <Welcome settings={settingsButton} detected={native?system.version:undefined} demo={system.demo}
      disabled={leavingScreen||!!osSelection} selecting={osSelection?.version} onChoose={chooseVersion}/>
   </div></>;
- return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className="app-shell screen-stage" data-os-reveal={osEntrance!==null} data-selection-active={!!osSelection} onAnimationEnd={e=>{if(e.target===e.currentTarget&&e.animationName==='os-workspace-reveal')advanceChoice('reveal','dismiss')}} style={{'--os-reveal-duration':`${osEntrance??240}ms`} as React.CSSProperties} data-screen-phase={osSelection&&['travel','title','hold'].includes(osSelection.stage)?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
+ return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className={'app-shell screen-stage'+(firstRun?' fr-shell':'')} data-os-reveal={osEntrance!==null} data-selection-active={!!osSelection} onAnimationEnd={e=>{if(e.target===e.currentTarget&&e.animationName==='os-workspace-reveal')advanceChoice('reveal','dismiss')}} style={{'--os-reveal-duration':`${osEntrance??240}ms`} as React.CSSProperties} data-screen-phase={osSelection&&['travel','title','hold'].includes(osSelection.stage)?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
+ {firstRun?<FirstRun version={version} visible={!introActive&&!osSelection&&!leavingScreen}
+    onChoose={()=>chooseVersion(null)}
+    onClose={changed=>{
+      setFirstRun(false);window.scrollTo(0,0);
+      if(changed){setActivityRevision(value=>value+1);setSecurityRefresh(value=>value+1)}
+      requestAnimationFrame(()=>document.querySelector<HTMLButtonElement>('.fr-reopen')?.focus({preventScroll:true}));
+    }}/>:<>
  <aside>
   <a className="brand" aria-label="GTM PC" href="#" onClick={e=>{e.preventDefault();setPage('system');window.scrollTo(0,0)}}>
    <BrandMark/><span>GTM PC<small>Get The Most of PC</small></span>
@@ -228,8 +237,11 @@ function App(){
  <div className="page-title">
    <div><h1>{headings[page][0]}</h1>{headings[page][1]&&<p>{headings[page][1]}</p>}</div>
    {page==='tweaks'&&<button className="button secondary" onClick={()=>{const target=document.querySelector<HTMLElement>('.power-first');target?.scrollIntoView({block:'center'});target?.querySelector('select')?.focus({preventScroll:true})}}><Zap size={15}/>План питания</button>}
-   {(page==='system'||page==='drivers')&&<button className="button secondary" onClick={()=>{void refresh();if(page==='system')void refreshOptimization()}} disabled={loading} aria-label="Обновить данные">
-    <RefreshCw size={15} className={loading?'spin':''}/>{loading?'Обновление…':'Обновить данные'}</button>}
+   {(page==='system'||page==='drivers')&&<div className="fr-actions">
+    {page==='system'&&window.lagophone?.firstRunReview&&<button className="fr-reopen" disabled={!!optState?.running||!!busy}
+      onClick={()=>{window.scrollTo(0,0);setFirstRun(true)}}><Zap size={14}/>Первый запуск</button>}
+    <button className="button secondary" onClick={()=>{void refresh();if(page==='system')void refreshOptimization()}} disabled={loading} aria-label="Обновить данные">
+    <RefreshCw size={15} className={loading?'spin':''}/>{loading?'Обновление…':'Обновить данные'}</button></div>}
  </div>
  {system.demo&&<div className="demo-bar"><Info size={15}/><span>Демонстрационный режим. Характеристики приведены для примера.</span></div>}
  {mismatch&&<div className="warning"><Info size={17}/> Обнаружена Windows {system.version}. Для изменений выберите установленную систему.<button data-quiet onClick={()=>chooseVersion(system.version!)}>Выбрать Windows {system.version}</button></div>}
@@ -273,6 +285,7 @@ function App(){
  {toast&&<div className="toast" role="status"><Info size={21}/><span>{toast}</span><button aria-label="Закрыть сообщение" onClick={()=>setToast('')}><X size={17}/></button></div>}
  {help&&<div className="modal-backdrop" onClick={()=>setHelp(false)}><div className="modal" role="dialog" aria-modal="true" aria-labelledby="help-title" onClick={e=>e.stopPropagation()}><button className="modal-close" aria-label="Закрыть" onClick={()=>setHelp(false)}><X/></button><ShieldCheck size={32} className="green-text"/><h2 id="help-title">Как работает GTM PC</h2><p>GTM PC подбирает драйверы по оборудованию, применяет системные твики и сохраняет профили игр для следующих запусков.</p><p>Профиль применяется после просмотра списка изменений и подтверждения Windows. Исходные параметры сохраняются для отката, а выполненные действия проверяются. Очистка временных файлов вне профиля необратима.</p><p>Приложение не обещает прирост FPS и не отключает защиту Windows. В браузере доступен только демонстрационный интерфейс.</p><button className="button primary" onClick={()=>setHelp(false)}>Понятно <Check size={16}/></button></div></div>}
  {confirm&&<div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-labelledby="action-title"><Settings2 size={30} className="green-text"/><h2 id="action-title">{tweaks.find(t=>t.id===confirm)?.name}</h2><p>{tweaks.find(t=>t.id===confirm)?.desc}</p><p>{tweaks.find(t=>t.id===confirm)?.risk||'Откроется инструмент Windows или будет применена выбранная настройка.'} Рекомендуем предварительно создать точку восстановления.</p><div className="modal-actions"><button className="button secondary" onClick={()=>setConfirm(null)}>Отмена</button><button className="button primary" disabled={!!busy} onClick={()=>void act(confirm)}>Продолжить <ArrowRight size={15}/></button></div></div></div>}
+ </>}
  </div></>;
 }
 function Hardware({icon:Icon,label,name,detail,brands=[],platform,component,onSelect,selected}:{icon:typeof Cpu;label:string;name:string;detail:string;brands?:HardwareBrand[];platform?:Version;component:string;onSelect:(component:string)=>void;selected:boolean}){return <button type="button" className="hardware-card" data-component={component} aria-controls="hardware-details" aria-pressed={selected} onClick={()=>onSelect(component)}><div className="hardware-top"><span className="tile-icon"><Icon size={23}/></span><span className="hardware-label">{label}</span><ArrowUpRight className="hardware-link" size={16}/></div><h3>{name}</h3><div className="hardware-detail"><span>{detail}</span><div className="hardware-brand-marks">{brands.map(brand=><HardwareLogo key={brand.key} brand={brand} compact/>)}{platform&&<span className="hardware-windows-mark" role="img" aria-label={'Windows '+platform} title={'Windows '+platform}><WindowsLogo eleven={platform==='11'}/></span>}</div></div></button>}

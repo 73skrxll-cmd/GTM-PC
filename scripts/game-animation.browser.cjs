@@ -108,6 +108,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await send('Storage.clearDataForOrigin',{origin,storageTypes:'local_storage'});
  await send('Emulation.setDeviceMetricsOverride',{width:1440,height:960,deviceScaleFactor:1,mobile:false});
  await send('Page.navigate',{url:origin+'/'});
+ if(!process.env.GTM_TEST_FIRST_ONLY){
  const choiceShot=async name=>fs.writeFileSync(path.join(output,name+'.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
  // On first launch the Windows picker is mounted behind a single, finite introduction.
  await waitFor(`document.querySelector('.brand-intro')?.dataset.phase==='light'&&!!document.querySelector('.welcome')`,'First-launch light over the Windows picker');
@@ -970,5 +971,72 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await chooseProfiles();
  assert.match(await evaluate(`document.querySelector('[data-profile=balanced]').textContent`),/новости/);
  await shot('windows-10-profiles');
+ } else {
+   await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+     Object.assign(window.__testHardware,{version:'10',build:'19045'});
+   `});
+ }
+ // The entry screen is gated by a separate local flag, independent of OS
+ // preference and intro animation. Run the new bridge in a fresh profile.
+ await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+   localStorage.setItem('lagophone-effects','off');
+   if(!sessionStorage.getItem('first-tested')){
+     localStorage.removeItem('lagophone-windows-version');
+     localStorage.removeItem('gtm-first-run-seen');
+     sessionStorage.setItem('first-tested','1')
+   }
+   window.__firstApplied=[];
+   window.lagophone.firstRunReview=async version=>{
+     if(version!=='10')throw Error('Выберите установленную версию Windows.');
+     return {token:'preview',options:[
+       {id:'Microsoft.Copilot',group:'widgets',label:'Microsoft Copilot',remove:true},
+       {id:'widgets',group:'widgets',label:'Отключить «Новости и интересы»',remove:false},
+       {id:'game-background',group:'clips',label:'Фоновая запись клипов',remove:false}
+     ],cloud:'protected',unavailable:false}
+   };
+   window.lagophone.onFirstRunProgress=listener=>{window.__frprogress=listener;return ()=>{window.__frprogress=null}};
+   window.lagophone.firstRunApply=async(token,ids)=>{
+     window.__firstApplied.push([token,ids]);
+     window.__frprogress({percent:47,label:'Проверяем настройки'});
+     return new Promise(resolve=>{window.__frfinish=resolve});
+   };
+ `});
+ async function relaunchFirst(){
+   const stamp=await evaluate('performance.timeOrigin');
+   await send('Page.reload');
+   await waitFor(`performance.timeOrigin!==${stamp}&&!!document.querySelector('.brand-intro')`,'First-run intro');
+   await evaluate("document.querySelector('.brand-intro').click()");
+   await waitFor("!document.querySelector('.brand-intro')",'Intro dismissed');
+ }
+ await send('Emulation.setDeviceMetricsOverride',{width:960,height:680,deviceScaleFactor:1,mobile:false});
+ await relaunchFirst();
+ await waitFor("document.querySelector('.os-card[data-detected=true]')?.textContent.includes('10')",'Windows picker before setup');
+ await evaluate("document.querySelector('.os-card[data-detected=true]').click()");
+ await waitFor("!!document.querySelector('.first-run .fr-go:not(:disabled)')",'One-click first launch');
+ assert.ok(await evaluate("document.querySelector('.first-run').textContent.includes('Microsoft Copilot')&&document.querySelector('.first-run').textContent.includes('OneDrive')"));
+ assert.ok(await evaluate("document.querySelector('.fr-go').getBoundingClientRect().bottom<innerHeight&&document.documentElement.scrollWidth<=innerWidth"));
+ await evaluate("document.querySelector('.fr-x').click()");
+ await waitFor("!!document.querySelector('.fr-reopen')&&!document.querySelector('.first-run')",'Dismiss without mutation');
+ assert.deepEqual(await evaluate('window.__firstApplied'),[]);
+ await relaunchFirst();
+ await waitFor("!!document.querySelector('.fr-reopen')&&!document.querySelector('.first-run')",'Do not show on restart');
+ await click('Первый запуск');
+ await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+ await waitFor("!!document.querySelector('.fr-reopen')",'Dismiss via Escape');
+ await click('Первый запуск');
+ await click('Пропустить');
+ assert.deepEqual(await evaluate('window.__firstApplied'),[]);
+ await click('Первый запуск');
+ await evaluate("document.querySelector('.fr-review summary').click();document.querySelector('.fr-options input').click()");
+ await waitFor("!document.querySelector('.fr-review>p')?.textContent.includes('Удалим')&&document.querySelectorAll('.fr-options input:checked').length===2",'Exclude optional application');
+ await evaluate("document.querySelector('.fr-go').click();document.querySelector('.fr-go')?.click()");
+ await waitFor("document.querySelector('.fr-process [role=progressbar]')?.ariaValueNow==='47'&&document.querySelector('.fr-x').disabled",'Progress and lock');
+ assert.deepEqual(await evaluate('window.__firstApplied'),[['preview',['widgets','game-background']]]);
+ await evaluate("window.__frfinish({cancelled:false,applied:['Виджеты'],removed:[],skipped:['Фоновая запись — уже настроено'],notes:[]})");
+ await waitFor("document.querySelector('.fr-process [role=progressbar]')?.ariaValueNow==='100'&&document.querySelector('.fr-done')?.textContent.includes('уже настроено')",'Verified 100 percent result');
+ await click('Перейти в «Систему»');
+ await relaunchFirst();
+ await waitFor("!!document.querySelector('.fr-reopen')&&!document.querySelector('.first-run')",'Dismissal after completion');
+ console.log('PASS: first run, close, Esc, skip, reopen, exclusions, double click, progress and reload');
  console.log('PASS: intro, artwork, quiet sounds, navigation, persistent game profiles, targeted repair and removal, FPS, driver recommendations, tweaks, activity, themes and OS selection');
 })().catch(e=>{console.error(e);if(process.env.GITHUB_ACTIONS)console.log('::error title=Browser assertion details::'+String(e.stack||e).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A'));process.exitCode=1}).finally(()=>{clearTimeout(deadline);ws?.close();browser.kill('SIGKILL');server.kill();console.log('Browser snapshots: '+output)});

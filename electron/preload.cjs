@@ -42,6 +42,13 @@ contextBridge.exposeInMainWorld('lagophone', {
     ipcRenderer.on('optimization:progress',listener);
     return () => ipcRenderer.removeListener('optimization:progress',listener);
   },
+  firstRunReview: version=>ipcRenderer.invoke('first-run:review',version),
+  firstRunApply: (token,ids)=>ipcRenderer.invoke('first-run:apply',token,ids),
+  onFirstRunProgress: callback=>{
+    const listener=(_,value)=>callback(value);
+    ipcRenderer.on('first-run:progress',listener);
+    return ()=>ipcRenderer.removeListener('first-run:progress',listener);
+  },
   optimizationStatus: () => ipcRenderer.invoke('optimization:status'),
   optimize: (input, version) => ipcRenderer.invoke('optimization:apply', input, version),
   restoreOptimization: () => ipcRenderer.invoke('optimization:restore'),

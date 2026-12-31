@@ -16,6 +16,9 @@ export type DriverInstall={ok:boolean;code?:number;message:string;restart?:boole
 import type { DriverCategory } from '../shared/drivers.mjs';
 import type { System } from './main';
 import type { OptimizationInput, OptimizationStatus, OptimizationResult } from './Optimization';
+export type FirstRunItem={id:string;group:'widgets'|'drive'|'ads'|'apps'|'startup'|'clips'|'effects';label:string;remove:boolean};
+export type FirstRunPlan={token:string;options:FirstRunItem[];cloud:'absent'|'unused'|'protected';unavailable:boolean};
+export type FirstRunResult={cancelled:true}|{cancelled:false;applied:string[];removed:string[];skipped:string[];notes:string[]};
 declare global {
  interface Window {
   lagophone?: {
@@ -61,6 +64,9 @@ declare global {
    powerOptimizationStatus:()=>Promise<OptimizationStatus & {plans?:Record<string,boolean>}>;
    restorePowerOptimization:()=>Promise<OptimizationResult>;
    onOptimizationProgress?:(callback:(progress:TweakProgressEvent)=>void)=>()=>void;
+   firstRunReview?:(version:'10'|'11')=>Promise<FirstRunPlan>;
+   firstRunApply?:(token:string,ids:string[])=>Promise<FirstRunResult>;
+   onFirstRunProgress?:(callback:(progress:{percent:number;label:string})=>void)=>()=>void;
    optimizationStatus:()=>Promise<OptimizationStatus>;
    optimize:(input:OptimizationInput,version:'10'|'11')=>Promise<OptimizationResult>;
    restoreOptimization:()=>Promise<OptimizationResult>;

@@ -1,5 +1,5 @@
 ﻿param(
-  [ValidateSet('apply','restore','inspect','restore-tweak','checkpoint')][string]$Mode,
+  [ValidateSet('apply','restore','inspect','restore-tweak','checkpoint','provisioned')][string]$Mode,
   [string]$PayloadBase64,
   [string]$ResultPath
 )
@@ -776,7 +776,8 @@ function Inspect {
 }
 $mutex=$null;$locked=$false
 try {
-  if($Mode -eq 'inspect') { $result=if($payload.scope -eq 'power'){Power-Inspect}elseif($payload.scope -eq 'game'){Game-Inspect}else{Inspect} }
+  if($Mode -eq 'provisioned'){ $result=@{ok=$true;report=@()} }
+  elseif($Mode -eq 'inspect') { $result=if($payload.scope -eq 'power'){Power-Inspect}elseif($payload.scope -eq 'game'){Game-Inspect}else{Inspect} }
   else {
     Import-Module Microsoft.PowerShell.Security -ErrorAction Stop
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -993,5 +994,14 @@ try {
   }
 } catch { $result=@{ok=$false;error=$_.Exception.Message;report=@($script:report)} }
 finally {Close-TweakProgress;if($locked){$mutex.ReleaseMutex()};if($mutex){$mutex.Dispose()}}
+# Read the image catalog in the same UAC session. Package removal is a
+# separate current-user operation. Failure here cannot invalidate a saved tweak.
+if($result.ok -and ($Mode -eq 'provisioned' -or ($Mode -eq 'apply' -and $payload.checkProvisioned))){
+  try {
+    $result.provisioned=@(Get-AppxProvisionedPackage -Online -ErrorAction Stop -WarningAction SilentlyContinue |
+      Where-Object {$_.DisplayName -in $payload.checkProvisioned -and $_.PackageName -like '*_8wekyb3d8bbwe'} |
+      ForEach-Object {$_.DisplayName})
+  }catch{$result.provisioned=$null}
+}
 $json=$result | ConvertTo-Json -Depth 20 -Compress
 if($ResultPath){[IO.File]::WriteAllText($ResultPath,$json,[Text.UTF8Encoding]::new($false))}else{Write-Output $json}

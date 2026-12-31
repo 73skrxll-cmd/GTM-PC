@@ -44,7 +44,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
       if(code===27)return {ok:true,cancelled:true,report:[]};
       if(code!==0)throw new Error('Операция Windows не завершилась. Обновите состояние и проверьте журнал.');
       const result=JSON.parse(await fs.readFile(output,'utf8'));
-      if(mode!=='checkpoint'&&result.ok&&!result.cancelled){
+      if(mode!=='checkpoint'&&mode!=='provisioned'&&result.ok&&!result.cancelled){
         const paths=payload.scope==='game'&&payload.gamePath?[payload.gamePath]:undefined;
         if(paths&&mode==='apply'&&fps){
           try{await fps.init();await fps.addGame(payload.gamePath)}
@@ -52,9 +52,9 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
         }
         if(require('./fps-stats.cjs').changedSettings(result))await record(paths);
       }
-      if(mode!=='checkpoint')await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2));
+      if(mode!=='checkpoint'&&mode!=='provisioned')await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2)).catch(()=>{result.reportWarning=true});
       return result;
-    }finally{await fs.rm(directory,{recursive:true,force:true});}
+    }finally{await fs.rm(directory,{recursive:true,force:true}).catch(()=>{});}
   }
   async function inspectStatus(){
     assertWindows();
@@ -70,6 +70,30 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     return {...inspected,running:session.isRunning(),operation:session.current()};
   }
   ipcMain.handle('optimization:status',inspectStatus);
+  const firstWorker=app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','first-run.ps1'):path.join(__dirname,'first-run.ps1');
+  const first=require('./first-run.cjs').createFirstRun({
+    session,activities,run,
+    inspect:()=>session.isRunning()?run('inspect',{},false):inspectStatus(),
+    scan:async()=>JSON.parse(await ps(`& ${quote(firstWorker)} -Mode scan`,30000)),
+    remove:async(build,row)=>{
+      // Only a reviewed, allow-listed ID and an opaque native identity travel
+      // to the current-user worker. Never pass a renderer command or EXE path.
+      const data=Buffer.from(JSON.stringify({build,apps:[row]})).toString('base64');
+      const [outcome]=JSON.parse(await ps(`& ${quote(firstWorker)} -Mode remove -PayloadBase64 ${quote(data)}`,120000));
+      return outcome;
+    },
+    progress:value=>{
+      const win=getWindow();
+      if(win&&!win.isDestroyed())win.webContents.send('first-run:progress',value);
+    }
+  });
+  for(const action of ['review','apply']){
+    ipcMain.handle('first-run:'+action,(event,...args)=>{
+      assertWindows();
+      if(!trusted(event))throw Error('Недоступное окно.');
+      return first[action](...args);
+    });
+  }
   ipcMain.handle('optimization:checkpoint',(event,profile,version)=>{
     assertWindows();
     if(!trusted(event)||!['10','11'].includes(version)||!(profile==='custom'||catalog.profiles.some(row=>row.id===profile)))

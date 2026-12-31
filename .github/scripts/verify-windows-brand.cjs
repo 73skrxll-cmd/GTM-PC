@@ -25,7 +25,7 @@ if(!process.argv[2]){
  const crypto=require('node:crypto'),resources=path.join(path.dirname(executable),'resources');
  const spec=require('../../shared/presentmon.json');
  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(resources,'presentmon','PresentMon.exe'))).digest('hex'),spec.sha256,'Official pinned PresentMon is included');
- for(const worker of ['diagnostics.ps1','displays.cs','fps-worker.ps1','fps-native.cs','nvidia-native.cs','driver-updates.ps1','optimizer.ps1','registry-specs.json'])assert.ok(fs.readFileSync(path.join(resources,'app.asar.unpacked','electron',worker)).equals(fs.readFileSync(path.join('electron',worker))),worker+' is shipped outside ASAR');
+ for(const worker of ['first-run.ps1','diagnostics.ps1','displays.cs','fps-worker.ps1','fps-native.cs','nvidia-native.cs','driver-updates.ps1','optimizer.ps1','registry-specs.json'])assert.ok(fs.readFileSync(path.join(resources,'app.asar.unpacked','electron',worker)).equals(fs.readFileSync(path.join('electron',worker))),worker+' is shipped outside ASAR');
  assert.ok(fs.readFileSync(path.join(resources,'presentmon','LICENSE.txt'),'utf8').includes('Permission is hereby granted'),'PresentMon MIT license included');
  console.log('Verified packaged PresentMon SHA-256, MIT license and Windows workers');
 }
@@ -42,7 +42,7 @@ if(!process.argv[2]){
  }
  assert.ok(!names.some(file=>/\/(?:jet|gtm)(?:-[^/]+)?\.png$/i.test(file)), 'Retired 3D images are excluded');
  assert.ok(!names.some(file=>/^\/(?:dist\/)?assets\/(?:apps\/)?(?:vscode|wind)[.-]/i.test(file)),'Retired catalog and sound assets are excluded');
- for(const file of ['shared/applications.json','electron/app-installer.cjs','electron/optimizer-progress.cjs','electron/optimizer-ipc.cjs','electron/diagnostics.cjs','electron/game-power.cjs','electron/fps-benchmark.cjs','shared/benchmark.mjs','electron/game-tools.cjs','electron/nvidia-profile.cjs','shared/power-plans.json','electron/preload.cjs']){
+ for(const file of ['electron/first-run.cjs','shared/applications.json','electron/app-installer.cjs','electron/optimizer-progress.cjs','electron/optimizer-ipc.cjs','electron/diagnostics.cjs','electron/game-power.cjs','electron/fps-benchmark.cjs','shared/benchmark.mjs','electron/game-tools.cjs','electron/nvidia-profile.cjs','shared/power-plans.json','electron/preload.cjs']){
    assert.ok(fs.readFileSync(file).equals(asar.extractFile(archive,path.normalize(file))),file+' matches the tested catalog');
  }
  for(const sound of ['startup','tap','confirm','notification','error','selection','mismatch']){
