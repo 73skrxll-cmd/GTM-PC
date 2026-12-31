@@ -356,6 +356,15 @@ test('first run on a disposable Windows user verifies the actual seven-group rev
    assert.equal(ps(keys+"(Get-Item -LiteralPath $approved).GetValueNames() -contains 'Steam'"),'False');
  }finally{
    try{if((await run('inspect')).active)await run('restore')}
-   finally{ps(keys+"foreach($p in @($launch,$approved)){Remove-ItemProperty -LiteralPath $p -Name Steam -ErrorAction SilentlyContinue}")}
+   finally{
+     // A successful restore already removed the approval. A second delete
+     // produces exit code 1 on PowerShell 5.1 and masks earlier assertions.
+     ps(keys+`foreach($p in @($launch,$approved)){
+       $key=Get-Item -LiteralPath $p -ErrorAction SilentlyContinue
+       if($key -and $key.GetValueNames() -contains 'Steam'){
+         Remove-ItemProperty -LiteralPath $p -Name Steam -ErrorAction Stop
+       }
+     }; Write-Output 'clean'`);
+   }
  }
 });
