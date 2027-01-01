@@ -23,12 +23,13 @@ function oemLink(system){
 export function buildDriverCatalog(system,version){
  if(!['10','11'].includes(version))throw new Error('Unsupported Windows version');
  if(!system.demo&&['10','11'].includes(system.version))version=system.version;
+ if(system.readState==='error'||system.readState==='loading'||system.unavailable?.includes('os'))return [];
  const gpu=(system.gpu||[]).join(', ');
  const gpuVendors=system.gpuVendors||[];
  const network=(system.network||[]).filter(n=>!/zerotier|sing[- ]?tun|wintun|wireguard|tap-windows|virtual|hyper-v|loopback|vpn|vmware|virtualbox|miniport/i.test(n.name));
  const audio=(system.audio||[]).filter(n=>!/voicemeeter|VB[- ]audio|waves soundgrid|virtual audio|steam streaming|audio cable/i.test(n.name));
  const arch=system.architecture??'x64';
- const oem=oemLink(system);
+ const oem=system.deviceConflict?null:oemLink(system);
  const oemLinks=()=>oem?[{...oem,id:'category-oem'}]:[];
  const categories=[];
  const graphics=[];
@@ -65,7 +66,8 @@ export function buildDriverCatalog(system,version){
  runtimes.push(link('directx-runtime','DirectX End-User Runtime','https://www.microsoft.com/en-us/download/details.aspx?id=35','category','Дополнительные библиотеки для старых игр.'),
   link('dotnet-desktop','.NET Desktop Runtime','https://dotnet.microsoft.com/en-us/download/dotnet','selector','Выберите версию, которую запрашивает игра или приложение.'));
  categories.push({id:'components',name:'Библиотеки для игр',device:'Системные библиотеки',description:'Нужны только по запросу конкретной игры или программы.',links:runtimes});
- return categories.map(c=>({...c,links:c.links.map(l=>({...l,id:c.id+':'+l.id})),windows:version,installedDrivers:c.id==='gpu'?(system.gpuDrivers||[]):[],boardRevision:system.boardVersion||null}));
+ const source={gpu:'gpu',storage:'disks',bluetooth:'pnp',audio:'audio',network:'network',chipset:'board'};
+ return categories.filter(c=>!system.unavailable?.includes(source[c.id])&&!(c.id==='chipset'&&system.deviceConflict)).map(c=>({...c,links:c.links.map(l=>({...l,id:c.id+':'+l.id})),windows:version,installedDrivers:c.id==='gpu'?(system.gpuDrivers||[]):[],boardRevision:system.boardVersion||null}));
 }
 
 // One supported source per driver, merged by destination rather than category ID.

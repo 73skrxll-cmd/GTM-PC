@@ -1047,5 +1047,14 @@ if($result.ok -and ($Mode -eq 'provisioned' -or ($Mode -eq 'apply' -and $payload
       ForEach-Object {$_.DisplayName})
   }catch{$result.provisioned=$null}
 }
-$json=$result | ConvertTo-Json -Depth 20 -Compress
-if($ResultPath){[IO.File]::WriteAllText($ResultPath,$json,[Text.UTF8Encoding]::new($false))}else{Write-Output $json}
+try {
+  $json=$result | ConvertTo-Json -Depth 20 -Compress
+  if($ResultPath){[IO.File]::WriteAllText($ResultPath,$json,[Text.UTF8Encoding]::new($false))}else{Write-Output $json}
+} catch {
+  # Only after the independent, protected undo journal was committed.
+  if($ResultPath -and $result.ok -and $Mode -eq 'apply' -and !$payload.scope){
+    if($result.noChanges){exit 32}
+    exit 31
+  }
+  throw
+}

@@ -76,7 +76,7 @@ function DeviceScreen({system}:{system:System}){
    <i className="device-indicator studio-led" aria-hidden="true"/>
   </div>
   {type==='laptop'&&<Keyboard/>}
-  {type==='desktop'&&<svg className="monitor-stand" viewBox="0 0 160 49" stroke="currentColor" fill="var(--accent-panel)" aria-hidden="true">
+  {['desktop','mini-pc','all-in-one'].includes(type)&&<svg className="monitor-stand" viewBox="0 0 160 49" stroke="currentColor" fill="var(--accent-panel)" aria-hidden="true">
    <path d="M66 0h28l5 40H61z"/><path d="M8 40h144l7 6v2H1v-2z"/><path d="M66 7h28" fill="none"/>
   </svg>}
  </div>;
@@ -84,7 +84,7 @@ function DeviceScreen({system}:{system:System}){
 
 export function Computer({system,onTweaks,animated,onResume}:{system:System;onTweaks:()=>void;animated:boolean;onResume:()=>void}){
  const {demo,deviceType='unknown'}=system,brands=hardwareBrands(system).slice(0,8);
- const title={laptop:'Ноутбук',desktop:'Настольный ПК',unknown:'Тип устройства не определён'}[deviceType];
+ const title={'all-in-one':'Моноблок','mini-pc':'Мини-ПК',laptop:'Ноутбук',desktop:'Настольный ПК',unknown:'Тип устройства не определён'}[deviceType];
  const [paused,setPaused]=useState(()=>{try{return localStorage.getItem('lagophone-pc-animation')==='off'}catch{return false}});
  useEffect(()=>{try{localStorage.setItem('lagophone-pc-animation',paused?'off':'on')}catch{}},[paused]);
  const stopped=paused||!animated;

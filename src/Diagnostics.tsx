@@ -98,7 +98,8 @@ function Connection({link,disabled}:{link:Link|null;disabled:boolean}){
 }
 type Props={system:System;opt:OptimizationStatus|null;overview:ReturnType<typeof useOverview>;selectRam:()=>void;navigate:(target:ActivityTarget)=>void;disabled:boolean};
 export function Diagnostics({system,opt,overview,selectRam,navigate,disabled}:Props){
- const {data,busy,error,load}=overview;
+ const {busy,error,load}=overview;
+ const data=error?null:overview.data;
  const [tab,setTab]=useState<'tips'|'screens'|'net'|null>(null);
  const screens=data?.displays||[],faster=screens.filter(s=>s.higher);
  const version=system.version;
@@ -107,10 +108,10 @@ export function Diagnostics({system,opt,overview,selectRam,navigate,disabled}:Pr
  const tips:{name:string;detail:string;button?:string;action?:()=>void;route?:string}[]=[];
  if(opt?.needsRecovery)tips.push({name:'Прерванное применение',detail:'Верните сохранённые значения до следующего изменения.',button:'Восстановление',action:()=>navigate({page:'tweaks'})});
  if(faster.length)tips.push({name:'Частота монитора',detail:faster.map(s=>s.hz+' Гц, доступно '+s.higher+' Гц').join(' · '),button:'Мониторы',action:()=>setTab('screens')});
- if(memoryReport(system).slower)tips.push({name:'Скорость памяти',detail:'Один из модулей работает ниже указанной скорости. Сверьте данные прошивки.',button:'Проверить память',action:selectRam});
+ if(!system.deviceConflict&&!system.unavailable?.includes('memory')&&memoryReport(system).slower)tips.push({name:'Скорость памяти',detail:'Один из модулей работает ниже указанной скорости. Сверьте данные прошивки.',button:'Проверить память',action:selectRam});
  if(data?.memory?.mode==='off'||(data?.peak?.ratio||0)>=.9)tips.push({name:'Виртуальная память',detail:data?.memory.mode==='off'?'Файл подкачки отключён. Проверьте запас памяти в игре.':'Во время игры занято не менее 90% лимита.',button:'Нагрузка в игре',action:selectRam});
  if(data?.restart)tips.push({name:'Обновление Windows',detail:'Система ожидает перезагрузки. Сохраните работу перед перезапуском.',route:'updates',button:'Обновления'});
- if(system.gpu?.length&&!system.gpuDrivers?.length)tips.push({name:'Видеодрайвер',detail:'Версия драйвера не определена. Проверьте доступные обновления.',button:'К драйверам',action:()=>navigate({page:'drivers'})});
+ if(!system.unavailable?.includes('gpu')&&system.gpu?.some(g=>/Basic Display|базовый видеоадаптер/i.test(g)))tips.push({name:'Видеодрайвер',detail:'Обнаружен базовый видеоадаптер Windows. Проверьте доступные драйверы.',button:'К драйверам',action:()=>navigate({page:'drivers'})});
  if(check('game-mode')===false)tips.push({name:'Игровой режим',detail:'Проверьте, включён ли игровой режим Windows.',button:'Игровой режим',route:'game'});
  if(check('capture')===false)tips.push({name:'Запись клипов',detail:'Если не записываете клипы, проверьте фоновую запись Windows.',button:'Запись',route:'clips'});
  const tabs=[['tips','Рекомендации',Lightbulb],['screens','Мониторы',Monitor],['net','Сеть',Network]] as const;
@@ -119,7 +120,7 @@ export function Diagnostics({system,opt,overview,selectRam,navigate,disabled}:Pr
     <Icon size={16}/>{text}{id==='tips'&&tips.length>0&&<em>{tips.length}</em>}{id==='screens'&&faster.length>0&&<i/>}<ChevronDown size={14}/>
    </button>)}</div>
    {tab&&<div className="pc-body">
-    <div className="pc-between"><p>{busy?'Проверяем параметры Windows…':error?'Не удалось обновить сведения.':data?'Последняя проверка · '+localTime(data.at):'Данные недоступны'}</p>
+    <div className="pc-between"><p>{busy?'Проверяем параметры Windows…':error?'Не удалось обновить сведения.'+(overview.data?' Последняя проверка · '+localTime(overview.data.at):''):data?'Последняя проверка · '+localTime(data.at):'Данные недоступны'}</p>
      <button className="button secondary" disabled={busy} onClick={()=>void load()}><RefreshCw size={13} className={busy?'spin':''}/>Проверить снова</button></div>
     {tab==='tips'&&<>
      {tips.map(t=><div className="pc-line" key={t.name}><div><b>{t.name}</b><p>{t.detail}</p></div>

@@ -4,6 +4,7 @@ import { Activity, ArrowRight, ArrowUpRight, Box, Check, ChevronDown, ChevronRig
 import './style.css';
 import '@fontsource-variable/inter';
 import './visual-effects.css';
+import {LocalHistory,ReadingNotice} from './SystemReadings';
 import {Computer} from './Computer';
 import {useVisualEffects} from './useVisualEffects';
 import {Welcome} from './Welcome';
@@ -36,7 +37,9 @@ import './interface.css';
 
 const GameLibrary=React.lazy(()=>import('./GameLibrary').then(module=>({default:module.GameLibrary})));
 type Version = '10'|'11';
-export type System = { demo: boolean; deviceType?:'desktop'|'laptop'|'unknown'; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:MemoryModule[]; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
+export type System = { demo: boolean; deviceType?:'desktop'|'laptop'|'unknown'|'all-in-one'|'mini-pc';
+ deviceConflict?:boolean;unavailable?:string[];checkedAt?:number;readState?:'preview'|'loading'|'ready'|'partial'|'error';
+ previous?:Record<string,{at:number;text:string}>; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:MemoryModule[]; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
 type Progress = {id:string;percent:number|null;bytes:number};
 const sample:System={demo:true,deviceType:'desktop',architecture:'x64',version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,memory:[{capacityGiB:16,configuredSpeed:3200,speed:3200},{capacityGiB:16,configuredSpeed:3200,speed:3200}],slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
 const navigation=[
@@ -88,8 +91,9 @@ function App(){
  const [optState,setOptState]=useState<OptimizationStatus|null>(null),[optError,setOptError]=useState('');
  const [firstRun,setFirstRun]=useState(shouldOfferFirstRun);
  const [wrongChoice,setWrongChoice]=useState(false);
- const [version,setVersion]=useState<Version|null>(()=>{if(firstRun)return null;try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>(sample),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
- const overview=useOverview(!firstRun&&!introActive&&!!version&&page==='system'&&!system.demo,securityRefresh);
+ const [version,setVersion]=useState<Version|null>(()=>{if(firstRun)return null;try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>({demo:false,readState:window.lagophone?'loading':'preview'}),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
+ const native=!!window.lagophone&&!system.demo&&system.readState!=='loading'&&system.readState!=='error'&&!!system.version;
+ const overview=useOverview(!firstRun&&!introActive&&!!version&&page==='system'&&native,securityRefresh);
  useEffect(()=>{
   if(!activityRoute)return;
   if(page!==activityRoute.page){setActivityRoute(null);return}
@@ -155,7 +159,7 @@ function App(){
   return ()=>clearTimeout(timeout);
  },[osSelection?.stage]);
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if(e.key==='Escape'){setHelp(false);setConfirm(null)}};document.addEventListener('keydown',onKey);return()=>document.removeEventListener('keydown',onKey)},[]);
- const native=!!window.lagophone&&!system.demo;
+
  // The game library and driver UI remain mounted while switching sections.
  // Replaying the short reveal here avoids reloading their native data just to animate.
  React.useLayoutEffect(()=>{
@@ -185,7 +189,17 @@ function App(){
   void check();const timer=setInterval(()=>void check(),15000);window.addEventListener('focus',check);
   return()=>{disposed=true;clearInterval(timer);window.removeEventListener('focus',check)};
  },[native,page]);
- const refresh=async()=>{setLoading(true);try {const s=await window.lagophone?.system();setSystem(s&&!s.demo?s:sample);}catch{setToast('Не удалось прочитать оборудование. Показаны демонстрационные данные.');setSystem(sample);}finally{setLoading(false);setSecurityRefresh(value=>value+1)}};
+ const refresh=async()=>{
+   setLoading(true);
+   try {
+     if(!window.lagophone)return;
+     const data=await window.lagophone.system();
+     if(!data||data.demo)throw Error();
+     setSystem(data);
+   }catch{
+     setSystem({demo:false,readState:'error',deviceType:'unknown'});
+   }finally{setLoading(false);setSecurityRefresh(value=>value+1)}
+ };
  useEffect(()=>{void refresh();return window.lagophone?.onProgress(p=>setProgress(p));},[]);
  useEffect(()=>{if(toast){const t=setTimeout(()=>setToast(''),8000);return()=>clearTimeout(t)}},[toast]);
  async function act(id:string){
@@ -197,15 +211,19 @@ function App(){
  async function download(id:string){if(!native){setToast('Загрузка установщиков доступна в настольном приложении Windows.');return;}setBusy(id);setProgress(null);try{const note=await window.lagophone!.download(id);setToast(note);if(!note.includes('отменено'))playCue('confirm')}catch(e){playCue('error');setToast((e as Error).message.replace(/^Error invoking remote method 'download': (?:Error: )?/,''))}finally{setBusy('');setProgress(null);setActivityRevision(value=>value+1)}}
  const gpu=system.gpu?.join(', ')||'Не определена',disk=system.disks?.[0],componentBrands=hardwareBrands(system);
  const brandsFor=(category:string)=>componentBrands.filter(brand=>brand.category===category);
- const mismatch=native&&version!==system.version;
+ const mismatch=!!window.lagophone&&(!native||version!==system.version);
  const selectionOverlay=osSelection&&<WindowsSelection choice={osSelection} onArrived={()=>advanceChoice('travel','title')} onTitleShown={titleShown} onDismissed={choiceDismissed}/>;
  const settingsButton=<button className="general-settings-button" aria-label="Общие настройки" title="Общие настройки" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button>;
  const intro=introActive&&<BrandIntro onFinish={finishIntro}/>;
  const settings=<><GeneralSettings open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!firstRun&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
  const restartFlow=!firstRun&&!tweakProgressOpen&&<RestartFlow native={native&&!introActive} revision={activityRevision} onVersion={showVersion}/>;
+ if(system.readState==='preview')return <>{intro}<main className="preview-choice">
+   <h1>GTM PC</h1><p>Для чтения данных компьютера запустите GTM PC в Windows.</p>
+   <button className="button primary" disabled={introActive} onClick={()=>setSystem(sample)}>Открыть демоверсию</button>
+ </main></>;
  if(!version)return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className="welcome screen-stage" data-screen-phase={osSelection?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
-   <Welcome wrongChoice={wrongChoice} settings={settingsButton} detected={native?system.version:undefined} demo={system.demo}
-     disabled={leavingScreen||!!osSelection} selecting={osSelection?.version} onChoose={chooseVersion}/>
+   <Welcome wrongChoice={wrongChoice} settings={settingsButton} detected={native?system.version:undefined} demo={system.demo} readError={!!window.lagophone&&!loading&&!native} onRetry={()=>void refresh()}
+     disabled={leavingScreen||!!osSelection||!!window.lagophone&&!native} selecting={osSelection?.version} onChoose={chooseVersion}/>
   </div></>;
  return <><WindowBar/>{intro}{selectionOverlay}{restartFlow}{settings}<div ref={node=>{if(node)node.inert=introActive||leavingScreen||!!osSelection}} className={'app-shell screen-stage'+(firstRun?' fr-shell':'')} data-os-reveal={osEntrance!==null} data-selection-active={!!osSelection} onAnimationEnd={e=>{if(e.target===e.currentTarget&&e.animationName==='os-workspace-reveal')advanceChoice('reveal','dismiss')}} style={{'--os-reveal-duration':`${osEntrance??240}ms`} as React.CSSProperties} data-screen-phase={osSelection&&['travel','title','hold'].includes(osSelection.stage)?'selecting':leavingScreen?'leaving':'idle'} data-transitions={effects.enabled} data-reduced-motion={effects.reduced} aria-busy={leavingScreen||!!osSelection}>
  {firstRun?<FirstRun version={version} visible={!introActive&&!osSelection&&!leavingScreen}
@@ -251,8 +269,10 @@ function App(){
     <button className="button secondary" onClick={()=>{void refresh();if(page==='system')void refreshOptimization()}} disabled={loading} aria-label="Обновить данные">
     <RefreshCw size={15} className={loading?'spin':''}/>{loading?'Обновление…':'Обновить данные'}</button></div>}
  </div>
+ {!native&&window.lagophone&&system.readState!=='loading'&&<div className="demo-bar" role="status">Не удалось подтвердить версию Windows. Изменения недоступны.<button className="button secondary" onClick={()=>void refresh()} disabled={loading}>Проверить снова</button></div>}
  {system.demo&&<div className="demo-bar"><Info size={15}/><span>Демонстрационный режим. Характеристики приведены для примера.</span></div>}
- {mismatch&&<div className="warning"><Info size={17}/> Обнаружена Windows {system.version}. Для изменений выберите установленную систему.<button data-quiet onClick={()=>chooseVersion(system.version!)}>Выбрать Windows {system.version}</button></div>}
+ {(page==='system'||page==='drivers')&&<ReadingNotice system={system}/>}
+ {mismatch&&native&&<div className="warning"><Info size={17}/> Обнаружена Windows {system.version}. Для изменений выберите установленную систему.<button data-quiet onClick={()=>chooseVersion(system.version!)}>Выбрать Windows {system.version}</button></div>}
  {page==='system'&&<>
  <section className={'system-start'+(optState?.needsRecovery?' needs-recovery':'')} aria-label="Быстрая настройка">
    <div className="setup-actions">
@@ -266,6 +286,7 @@ function App(){
    </div>
    <BrandArtwork/>
  </section>
+  {native&&<LocalHistory revision={securityRefresh+activityRevision}/>}
   {native&&<Diagnostics system={system} opt={optState} overview={overview} selectRam={()=>selectHardware('ram')} navigate={visitActivity} disabled={mismatch}/>}
   <div className="section-heading"><h2><Cpu size={18}/> Комплектующие</h2><span className="muted">Выберите компонент для просмотра</span></div>
   <div className="hardware-grid">
@@ -273,10 +294,10 @@ function App(){
    <Hardware component="gpu" onSelect={selectHardware} selected={hardwareSelection?.component==='gpu'} icon={Monitor} label="ВИДЕОКАРТА" name={gpu} detail="Графический адаптер" brands={brandsFor('Видеокарта')}/>
    <Hardware component="ram" onSelect={selectHardware} selected={hardwareSelection?.component==='ram'} icon={MemoryStick} label="ОПЕРАТИВНАЯ ПАМЯТЬ" name={`${system.ram||'—'} ГБ RAM`} detail={memoryReport(system).detail} brands={brandsFor('Память')}/>
    <Hardware component="board" onSelect={selectHardware} selected={hardwareSelection?.component==='board'} icon={Layers3} label="МАТЕРИНСКАЯ ПЛАТА" name={system.board||'Не определена'} detail={system.vendor||'Производитель не определён'} brands={brandsFor('Материнская плата')}/>
-   <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>`${d.size} ГБ · ${d.type}`).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
-   <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'x64'}`} platform={system.version}/>
+   <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>[d.size?d.size+' ГБ':null,d.type].filter(Boolean).join(' · ')).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
+   <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'—'}`} platform={system.version}/>
   </div>
-  <HardwareDetails overview={overview.data} system={system} selection={hardwareSelection}/>
+  <HardwareDetails overview={overview.error?null:overview.data} system={system} selection={hardwareSelection}/>
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
   <SystemSecurity refreshKey={securityRefresh}/>
   <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>

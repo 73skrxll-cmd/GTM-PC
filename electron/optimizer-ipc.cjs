@@ -14,9 +14,10 @@ function readOnlyPowerShell(script,timeout,signal){
   signal?.throwIfAborted();
   return new Promise((resolve,reject)=>execFile(windowsPowerShellExecutable(),[...workerArgs,'-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[Text.Encoding]::UTF8; "+script,'utf16le').toString('base64')],{env:windowsPowerShellEnvironment(),windowsHide:true,timeout,signal,maxBuffer:4*1024*1024},(e,out)=>e?reject(new Error(e.killed||e.code==='ETIMEDOUT'?`Windows не ответила за ${Math.round(timeout/1000)} секунд. Повторите проверку состояния.`:'Windows не выполнила запрос. Если появлялся запрос прав администратора, он мог быть отменён. Повторите проверку состояния.')):resolve(out.trim())));
 }
-function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trusted,system,fps,beforeChange}){
+function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trusted,system,fps,recordChange,beforeChange}){
   const ps=(script,timeout=600000)=>readOnlyPowerShell(script,timeout,readSignal);
-  const record=paths=>fps?.markChange?.(paths).catch(()=>{});
+  const record=paths=>recordChange({kind:'nvidia',mode:'profile',effect:'game'},paths);
+  const {confirmedChange,saveReport,recoverReport}=require('./change-effects.cjs');
   const {optimizationEvents}=require('./activity.cjs');
   const session=require('./optimizer-session.cjs').createOptimizerSession();
   let cachedStatus=null,cachedGameStatus=null,cachedPowerStatus=null,cachedLast=null,sidRequest=null;
@@ -42,17 +43,30 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
         },launch)
         :await launch();
       if(code===27)return {ok:true,cancelled:true,report:[]};
-      if(code!==0)throw new Error('Операция Windows не завершилась. Обновите состояние и проверьте журнал.');
-      const result=JSON.parse(await fs.readFile(output,'utf8'));
+      const missingReport=mode==='apply'&&!payload.scope&&[31,32].includes(code);
+      if(code!==0&&!missingReport)throw new Error('Операция Windows не завершилась. Обновите состояние и проверьте журнал.');
+      const result=missingReport?await recoverReport(code,payload,()=>run('inspect',{},false)):JSON.parse(await fs.readFile(output,'utf8'));
+      if(code===31&&!result.report.length){
+        // No per-setting claims without evidence. Hold comparison until a fresh boot.
+        result.effect='reboot';
+        await recordChange({kind:'system',mode,effect:'reboot'});
+      }
       if(mode!=='checkpoint'&&mode!=='provisioned'&&result.ok&&!result.cancelled){
         const paths=payload.scope==='game'&&payload.gamePath?[payload.gamePath]:undefined;
         if(paths&&mode==='apply'&&fps){
           try{await fps.init();await fps.addGame(payload.gamePath)}
           catch{result.watchWarning='Игра сохранена. Не удалось добавить EXE в статистику FPS.'}
         }
-        if(require('./fps-stats.cjs').changedSettings(result))await record(paths);
+        const change=confirmedChange(mode,payload,result);
+        if(change){
+          result.effect=change.effect;
+          await recordChange(change,paths);
+        }
       }
-      if(mode!=='checkpoint'&&mode!=='provisioned')await fs.writeFile(path.join(app.getPath('userData'),payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json'),JSON.stringify({date:new Date().toISOString(),mode,...result},null,2)).catch(()=>{result.reportWarning=true});
+      if(mode!=='checkpoint'&&mode!=='provisioned'){
+        const reportName=payload.scope==='power'?'last-power-optimization.json':payload.scope==='game'?'last-game-optimization.json':'last-optimization.json';
+        await saveReport(path.join(app.getPath('userData'),reportName),mode,result);
+      }
       return result;
     }finally{await fs.rm(directory,{recursive:true,force:true}).catch(()=>{});}
   }
@@ -91,7 +105,9 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     ipcMain.handle('first-run:'+action,(event,...args)=>{
       assertWindows();
       if(!trusted(event))throw Error('Недоступное окно.');
-      return first[action](...args);
+      const result=await first[action](...args);
+      if(action==='apply'&&result.removed?.length)await recordChange({kind:'apps',mode:'remove',effect:'none'});
+      return result;
     });
   }
   ipcMain.handle('optimization:checkpoint',(event,profile,version)=>{
@@ -300,7 +316,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     if(plan.scope==='game'){
       cachedGameStatus=null;
     }
-    if(restart&&!plan.scope&&!result.cancelled)result.restart=await restart.afterApply({...plan,profile:result.profile||plan.profile},result,actual.version);
+    if(restart&&!plan.scope&&result.effect==='reboot')result.restart=await restart.afterApply({...plan,profile:result.profile||plan.profile},result,actual.version);
     await activities.add(optimizationEvents('apply',plan,result));return result;
     } catch(error){await activities.add([{target:input?.scope==='game'?{page:'gaming',game:input.game}:input?.scope==='power'?{page:'tweaks',section:'power'}:{page:'tweaks'},kind:'apply',status:'error',title:'Ошибка применения настроек',detail:error.message}]);throw error}
   });});

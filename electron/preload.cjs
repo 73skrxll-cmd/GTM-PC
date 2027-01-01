@@ -1,5 +1,12 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('lagophone', {
+  updateApp:action=>ipcRenderer.invoke('update:request',action),
+  onAppUpdate:callback=>{
+    const listener=(_,value)=>callback(value);
+    ipcRenderer.on('update:state',listener);
+    return ()=>ipcRenderer.removeListener('update:state',listener);
+  },
+  systemHistory:()=>ipcRenderer.invoke('system:history'),
   whenWindowShown:()=>ipcRenderer.invoke('window:shown'),
   windowChrome: process.platform==='win32',
   gamePower:(action,id,version,guid)=>ipcRenderer.invoke('game-tools:power',action,id,version,guid),

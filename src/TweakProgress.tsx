@@ -46,6 +46,7 @@ export function TweakProgress({session:{event,profile,names,result},onClose}:{se
  const total=event?.total||names.size;
  const summary=result?.cancelled?'Применение отменено.':
   !success?result?.error||'Проверьте состояние настроек и отчёт об операции.':
+  result?.rechecked&&!result.noChanges?'Windows завершила применение настроек. Подробный отчёт недоступен.':
   result?.noChanges||!applied?'Изменений нет. Настройки уже применены или недоступны.':
   'Применено '+applied+' из '+names.size+'.'+(applied<names.size?' Пропущенные пункты указаны в отчёте.':'');
  const Icon=success?CheckCircle2:phase==='error'?TriangleAlert:Info;
@@ -117,6 +118,8 @@ export function TweakProgress({session:{event,profile,names,result},onClose}:{se
       {phase==='error'&&<p>{result.restored===true?'Исходные значения восстановлены.':result.restored===false?'Часть изменений осталась. Выберите «Восстановить настройки» в разделе «Твики».':'Проверьте состояние настроек перед повторной попыткой.'}</p>}
      </div></>}
    </div>
+   {success&&result?.reportWarning&&<p className="tw-progress-warning">Не удалось сохранить копию отчёта. Повторно применять настройки не нужно.</p>}
+   {success&&result?.effect==='game'&&<p>Для применения настроек перезапустите игру.</p>}
    {restart?.warning&&<p className="tw-progress-warning">{restart.warning}</p>}
    {error&&<p role="alert" className="tw-progress-warning">{error}</p>}
    {result&&<div className="tw-progress-actions">

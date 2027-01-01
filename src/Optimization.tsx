@@ -13,7 +13,7 @@ import {playCue} from './sounds';
 import './tweak-library.css';
 
 type TweakRecord={id:string;items:{name:string;current:string;before:string;original:boolean;conflict:boolean}[];related:string[];conflict:boolean};
-export type OptimizationResult={checkpoint?:string;driverRestored?:boolean;restart?:RestartRequest|null;ok:boolean;error?:string;cancelled?:boolean;restored?:boolean;noChanges?:boolean;report:{id:string;status:string;message:string}[]};
+export type OptimizationResult={rechecked?:boolean;reportWarning?:boolean;effect?:'reboot'|'game'|'now';checkpoint?:string;driverRestored?:boolean;restart?:RestartRequest|null;ok:boolean;error?:string;cancelled?:boolean;restored?:boolean;noChanges?:boolean;report:{id:string;status:string;message:string}[]};
 export type OptimizationStatus={tweakRecords?:TweakRecord[];savedGames?:{id:string;gamePath:string;available?:boolean;driverManaged?:boolean}[];removingGame?:string;pendingGame?:boolean;appliedTargets?:{id:string;gamePath?:string;power?:string;enabled:boolean}[];windows?:{version:'10'|'11';build:number};audit?:OptimizationAudit;profileAudit?:ProfileAudit;ok:boolean;error?:string;active:boolean;needsRecovery?:boolean;profile?:string;remaining:number;availability?:Record<string,{available:boolean;reason?:string}>;created?:string;power?:string;checks:{id:string;enabled:boolean}[];last?:OptimizationResult & {date:string;mode:string};running?:boolean;operation?:{mode:string;phase:string;startedAt:number}|null};
 export type OptimizationInput={scope?:'game'|'power';profile:string;uses:Record<string,boolean>;power:string;game:string;sysmain:boolean;selected:string[]};
 type Step=typeof catalog.steps[number];
@@ -215,7 +215,7 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
    setResult(response);
    const count=new Set(response.report.filter(row=>row.status==='applied').map(row=>row.id)).size;
    setMessage(response.cancelled?'Действие отменено.':!response.ok?response.error||'Не все изменения выполнены. Проверьте отчёт.':
-    tweakId?'Твик возвращён. Другие настройки сохранены.':action==='restore'?'Исходные настройки восстановлены.':response.noChanges||!count?'Изменений нет. Настройки уже применены или недоступны.':
+    response.rechecked&&!response.noChanges?'Windows завершила применение настроек. Состояние проверено по доступным данным.':tweakId?'Твик возвращён. Другие настройки сохранены.':action==='restore'?'Исходные настройки восстановлены.':response.noChanges||!count?'Изменений нет. Настройки уже применены или недоступны.':
     'Применено '+count+' из '+ids.length+'. '+(count<ids.length?'Подробности в отчёте.':'Исходные значения можно восстановить.'));
    if(action==='apply'&&response.ok&&!response.cancelled){
     setSelection(previous=>new Set([...previous].filter(id=>!ids.includes(id))));
@@ -292,6 +292,9 @@ export function OptimizationPanel({active=true,native,version,mismatch,status,er
   </section>
   <PowerPlan native={native&&active} version={version} mismatch={mismatch} value={power} onChange={setPower} onCompleted={()=>void onRefresh()}/>
   {active&&<WindowsExtras version={version}/>}
+  {result?.reportWarning&&<p role="status">{result.ok?'Windows завершила операцию. Повторять её не нужно. ':''}Не удалось сохранить копию отчёта.</p>}
+  {result?.effect==='game'&&<p>Настройки вступят в силу при следующем запуске игры.</p>}
+  {result?.effect==='reboot'&&!result.restart&&<p>Для применения настроек перезагрузите компьютер.</p>}
   {(result||status?.last)&&<ResultReport result={(result||status?.last)!}/>}
   <dialog className="tw-dialog" data-screen={review?'review':'profiles'} aria-labelledby="tw-dialog-title" ref={confirmRef}
    onKeyDownCapture={event=>{if(event.key==='Escape'&&busy==='checkpoint'){event.preventDefault();event.stopPropagation()}}}

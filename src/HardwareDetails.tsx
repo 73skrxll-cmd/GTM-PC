@@ -13,7 +13,8 @@ const descriptions:Record<string,{title:string;text:string}>={
  os:{title:'Windows',text:'Версия и сборка определены средствами Windows. Secure Boot и TPM проверяются отдельно в блоке безопасности системы.'}
 };
 function MemoryDetails({system}:{system:System}){
- const {modules,slower}=memoryReport(system);
+ const {modules,slower:detected}=memoryReport(system);
+ const slower=detected&&!system.deviceConflict&&!system.unavailable?.includes('memory');
  if(!modules.length)return <p>Windows не передала сведения о модулях. Скорость памяти можно проверить в диспетчере задач в разделе «Производительность» → «Память».</p>;
  const incomplete=modules.some(module=>!module.configured||!module.speed);
  return <>

@@ -145,6 +145,7 @@ export function GameLibrary({system,native,active,version,mismatch,onCompleted,a
             appliedTargets:previous.appliedTargets?.filter(target=>target.gamePath!==removed.gamePath)};
         });
         setNote(result.report.some(row=>row.status==='skipped')?'Игра убрана. Ручные изменения сохранены.':'Игра убрана из библиотеки. Файлы остались на диске.');
+        if(result.reportWarning)setNote(s=>s+' Не удалось сохранить копию отчёта.');
         operationCue(result);return;
       }
       setBusy('Проверяем сохранённые настройки…');
@@ -160,6 +161,7 @@ export function GameLibrary({system,native,active,version,mismatch,onCompleted,a
         }
         setNote('watchWarning' in result&&typeof result.watchWarning==='string'?result.watchWarning:profileState(saved,current).watch?'Наблюдение без игровых твиков. Для замеров включите статистику FPS.':action==='edit'?'Профиль сохранён. Перезапустите игру.':title(saved)+(action==='add'?' добавлена. Профиль будет действовать при следующих запусках.':' — настройки восстановлены.'));
       }else setNote('Восстановление завершено.');
+      if(result.reportWarning)setNote(s=>s+' Не удалось сохранить копию отчёта.');
       operationCue(result);
     } catch(e){
       if(modified)await refresh();

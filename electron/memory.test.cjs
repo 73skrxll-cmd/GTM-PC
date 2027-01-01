@@ -82,7 +82,9 @@ test('Windows enclosure classification ignores power, docking stations and seria
  foreach($fixture in @(
    @{types=@(3);pc=2},@{types=@(12,10);pc=1},@{types=@(31)},@{types=@(32)},
    @{types=@(13)},@{types=@(35)},@{types=@(2);pc=2},@{pc=1;fail=1},@{pc=0},
-   @{types=@(30);pc=2},@{types=@(9,7)},@{types=@(3);model='Virtual Machine'}
+   @{types=@(30);pc=2},@{types=@(9,7)},@{types=@(3);model='Virtual Machine'},
+   @{types=@(3);pc=1;model='Computer All-in-One'},@{pc=1;model='NUC12WSKi7'},
+   @{types=@(3);model='ThinkPad T14'},@{types=@(12,10);pc=2},@{types=@(3);pc=1},@{types=@(13,35)}
  )){
   & '${path.join(__dirname,'hardware.ps1').replaceAll("'","''")}'
  }
@@ -92,6 +94,7 @@ test('Windows enclosure classification ignores power, docking stations and seria
  });
  assert.doesNotMatch(raw,/private-serial/);
  assert.deepEqual(raw.trim().split(/\r?\n/).map(line=>JSON.parse(line).deviceType),[
-  'desktop','laptop','laptop','laptop','desktop','desktop','laptop','desktop','unknown','unknown','unknown','unknown'
+  'unknown','unknown','laptop','laptop','all-in-one','mini-pc','laptop','desktop','unknown','unknown','unknown','unknown',
+  'all-in-one','mini-pc','unknown','laptop','desktop','unknown'
  ]);
 });

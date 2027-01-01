@@ -40,6 +40,7 @@ export function PowerPlan({native,version,mismatch,value,onChange,onCompleted}:{
    else if(result.ok){
     if(restore){setMessage('Исходный план питания восстановлен.');onChange('keep')}
     else if(result.noChanges)setMessage(result.report.find(row=>row.id==='power')?.message||'План не изменён.');
+    if(result.reportWarning)setMessage('План проверен. Копию отчёта сохранить не удалось. Повторять действие не нужно.');
    }else setFailure(result.error||result.report.find(row=>row.status==='error')?.message||(restore?'Не удалось вернуть исходный план питания.':'Не удалось применить план питания.'));
   }catch(e){playCue('error');setFailure((e as Error).message)}finally{
    if(reading.current)await reading.current;

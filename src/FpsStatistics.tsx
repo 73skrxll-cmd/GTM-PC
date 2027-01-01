@@ -50,6 +50,10 @@ function SessionComparison({game}:{game:FpsGame}){
  const sample=game.comparison;
  if(!sample)return null;
  const {before,after,changedAt,elapsed,requiredMs}=sample;
+ if(sample.pending)return <div className="fps-compare-empty">
+   <b>{before?'До оптимизации · '+fps(before.average)+' FPS':'Ожидаем применения настроек'}</b>
+   <p>{sample.pending==='reboot'?'Замер «После» начнётся после перезагрузки Windows.':'Замер «После» начнётся при следующем запуске игры.'}</p>
+ </div>;
  if(!before||!after){
   const progress=Math.min(requiredMs,elapsed);
   return <div className="fps-compare-empty">

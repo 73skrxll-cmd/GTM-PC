@@ -86,7 +86,7 @@ function createDriverUpdates({worker,optimizer,confirm,activities,readSignal,exe
   }
   return {search,install};
 }
-function registerDriverUpdates({app,ipcMain,shell,trusted,optimizer,confirm,activities,readSignal,fps}){
+function registerDriverUpdates({app,ipcMain,shell,trusted,optimizer,confirm,activities,readSignal,recordChange}){
   const worker=app.isPackaged?path.join(process.resourcesPath,'app.asar.unpacked','electron','driver-updates.ps1'):path.join(__dirname,'driver-updates.ps1');
   const service=createDriverUpdates({worker,optimizer,confirm,activities,readSignal});
   const handle=(key,action)=>ipcMain.handle(key,(event,...args)=>{
@@ -96,7 +96,7 @@ function registerDriverUpdates({app,ipcMain,shell,trusted,optimizer,confirm,acti
   handle('drivers:updates',(version,refresh)=>service.search(version,refresh===true));
   handle('drivers:install',async(...args)=>{
     const result=await service.install(...args);
-    if(result.ok&&!result.cancelled)await fps?.markChange?.().catch(()=>{});
+    if(result.ok&&!result.cancelled)await recordChange?.({kind:'driver',mode:'install',effect:result.restart?'reboot':'now'});
     return result;
   });
   handle('drivers:settings',()=>shell.openExternal(Number(os.release().split('.')[2])>=19041?'ms-settings:windowsupdate-optionalupdates':'ms-settings:windowsupdate'));

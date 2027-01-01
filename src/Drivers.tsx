@@ -106,12 +106,12 @@ export function Drivers({active,system,version,installed={},onCompleted}:Props){
  }
  const status=scanning?'Ищем совместимые драйверы…':!search?'Проверить наличие драйверов':!search.ok?'Поиск недоступен. Можно воспользоваться сайтами ниже.':
   !search.updates.length?'Подходящих обновлений не найдено.':`Подходящих драйверов — ${search.updates.length}`;
- if(system.demo&&window.lagophone)return <div className="driver-browser">
+ if(window.lagophone&&(system.demo||!system.version))return <div className="driver-browser">
   <p className="driver-guide" role="status">Для подбора нужны сведения об устройствах. Дождитесь окончания проверки или нажмите «Обновить данные».</p>
  </div>;
  return <div className="driver-browser">
   <details className="driver-devices">
-   <summary><ShieldCheck size={23}/><b>{system.demo?'Пример подбора драйверов':'Драйверы подобраны конкретно для вашего ПК'}</b><span>Устройства</span><ChevronDown size={16}/></summary>
+   <summary><ShieldCheck size={23}/><b>{system.demo?'Пример подбора драйверов':system.deviceConflict?'Устройства с подтверждёнными данными':'Драйверы подобраны конкретно для вашего ПК'}</b><span>Устройства</span><ChevronDown size={16}/></summary>
    <div className="driver-hardware" aria-label="Обнаруженное оборудование">
     {system.cpu&&<div><DriverDiagram kind="cpu"/><div><h3>Процессор</h3><p>{system.cpu}</p></div></div>}
     {system.board&&<div><DriverDiagram kind="board"/><div><h3>Материнская плата</h3><p>{system.board}</p></div></div>}

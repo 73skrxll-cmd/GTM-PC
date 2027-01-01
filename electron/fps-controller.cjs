@@ -81,13 +81,13 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
      }
    }finally{polling=false}
  }
- async function markChange(paths){
+ async function markChange(paths,effect){
    if(shutdown||!supported)return;
    await init();
    const targets=paths?new Set(paths.filter(Boolean).map(p=>path.win32.basename(p).toLowerCase())):null;
    const ids=targets?[...new Set(games.filter(g=>targets.has(g.exe)).map(g=>g.id))]:['*'];
    if(!ids.length)return;
-   store.mark(ids);
+   store.mark(ids,Date.now(),effect);
    if(directory&&!captureStopping){
      const file=path.join(directory,'split.json');
      try{
@@ -182,6 +182,7 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
   shutdownTask=serial(stopAll);
   return shutdownTask;
  }
- return {init,markChange:paths=>serial(()=>markChange(paths)),gameNames:async()=>{await init();return games.map(g=>g.exe)},start:()=>serial(arm),stop,isCapturing:()=>!!(directory||launching||stopping),setEnabled:value=>serial(()=>setEnabled(value)),addGame:location=>serial(()=>addGame(location)),status:async()=>{await init();return status()}};
+ return {init,markChange:(paths,effect)=>serial(()=>markChange(paths,effect)),
+   observeBoot:iso=>serial(async()=>{await init();if(store.observeBoot(iso))await store.save()}),gameNames:async()=>{await init();return games.map(g=>g.exe)},start:()=>serial(arm),stop,isCapturing:()=>!!(directory||launching||stopping),setEnabled:value=>serial(()=>setEnabled(value)),addGame:location=>serial(()=>addGame(location)),status:async()=>{await init();return status()}};
 }
 module.exports={createFpsController,detectGames};

@@ -104,6 +104,24 @@ function createFpsStore(file){
       /^data:image\/png;base64,iVBORw0KGgo[a-zA-Z0-9+/]*={0,2}$/.test(image))icons.set(id,image);
  }
  let loaded=false,saveTask=Promise.resolve();
+ let rebootAt=0,bootAt=0;
+ const relaunch=new Map();
+ function observeBoot(iso){
+   const at=Date.parse(iso);
+   if(!Number.isFinite(at)||at>Date.now()+60000)return false;
+   bootAt=at;
+   if(!rebootAt||at<=rebootAt)return false;
+   changes.set('*',Math.max(changes.get('*')||0,at));
+   rebootAt=0;
+   return true;
+ }
+ function gate(id){
+   const waiting=rebootAt>0&&bootAt<=rebootAt;
+   const start=Math.max(relaunch.get('*')||0,relaunch.get(id)||0);
+   const cut=boundary(id);
+   return {waiting,start,accept:s=>!waiting&&Date.parse(s.startedAt)>=cut&&
+     (!start||Date.parse(s.gameStartedAt)>start)};
+ }
  function boundary(id){return Math.max(changes.get('*')||0,changes.get(id)||0)}
  async function load(){
    if(loaded)return;
@@ -113,6 +131,10 @@ function createFpsStore(file){
      // Old histograms cannot distinguish a real 30 FPS from a minimized window.
      // The controller uses a separate file so legacy data stays untouched.
      if(data.version!==3)return;
+     if(Number.isSafeInteger(data.rebootAt)&&data.rebootAt>0)rebootAt=data.rebootAt;
+     for(const [id,time] of Object.entries(data.relaunch||{})){
+       if((id==='*'||idPattern.test(id))&&Number.isSafeInteger(time)&&time>0)relaunch.set(id,time);
+     }
      for(const [id,time] of Object.entries(data.changes||{})){
        if((id==='*'||idPattern.test(id))&&Number.isSafeInteger(time)&&time>0)changes.set(id,time);
      }
@@ -141,12 +163,15 @@ function createFpsStore(file){
      const cut=boundary(value.gameId);
      const table=cut?afterSamples:baselines;
      if(!value.foregroundOnly||table.has(value.gameId))continue;
-     const sample=automaticSample([...sessions.values()].filter(s=>s.gameId===value.gameId&&Date.parse(s.startedAt)>=cut));
+     const {accept}=gate(value.gameId);
+     if(!accept(value))continue;
+     const sample=automaticSample([...sessions.values()].filter(s=>s.gameId===value.gameId&&accept(s)));
      if(sample?.ms>=requiredMs)table.set(value.gameId,sample);
    }
    return changed;
  }
- function mark(ids=['*'],at=Date.now()){
+ function mark(ids=['*'],at=Date.now(),effect='now'){
+   if(effect==='reboot')rebootAt=at;
    for(const id of ids){
      if(id!=='*'&&!idPattern.test(id))continue;
      for(const [gameId,sample] of afterSamples){
@@ -155,6 +180,7 @@ function createFpsStore(file){
        afterSamples.delete(gameId);
      }
      changes.set(id,at);
+     if(effect==='game')relaunch.set(id,at);
      for(const row of sessions.values()){
        if(!row.alive||id!=='*'&&row.gameId!==id)continue;
        row.alive=false;row.endedAt=row.lastAt;sealed.add(row.id);
@@ -170,7 +196,7 @@ function createFpsStore(file){
    for(const value of sessions.values())if(!latest.has(value.gameId)||value.startedAt>latest.get(value.gameId).startedAt)latest.set(value.gameId,value);
    const cutoff=Date.now()-8*86400000;
    for(const [id,value] of sessions)if(Date.parse(value.lastAt)<cutoff&&latest.get(value.gameId)!==value)sessions.delete(id);
-   const data=JSON.stringify({version:3,icons:Object.fromEntries([...icons].filter(([id])=>latest.has(id))),after:Object.fromEntries(afterSamples),changes:Object.fromEntries(changes),baselines:Object.fromEntries(baselines),sessions:[...sessions.values()].slice(-500)});
+   const data=JSON.stringify({version:3,rebootAt,relaunch:Object.fromEntries(relaunch),icons:Object.fromEntries([...icons].filter(([id])=>latest.has(id))),after:Object.fromEntries(afterSamples),changes:Object.fromEntries(changes),baselines:Object.fromEntries(baselines),sessions:[...sessions.values()].slice(-500)});
    saveTask=saveTask.catch(()=>{}).then(async()=>{
      const target=file();await fs.mkdir(path.dirname(target),{recursive:true});
      await fs.writeFile(target+'.tmp',data);await fs.rename(target+'.tmp',target);
@@ -200,15 +226,17 @@ function createFpsStore(file){
      const history=rows.filter(s=>s.startedAt>=start&&!s.alive&&!s.partialEnd&&s.endedAt&&s.endedAt>=s.startedAt)
        .slice(0,30).map(summary);
      const cut=boundary(gameId);
-     const current=(cut?afterSamples:baselines).get(gameId)||automaticSample(rows.filter(row=>Date.parse(row.startedAt)>=cut).reverse());
+     const {waiting,start:gameCut,accept}=gate(gameId);
+     const current=(cut?afterSamples:baselines).get(gameId)||automaticSample(rows.filter(accept).reverse());
+     const pending=waiting?'reboot':gameCut&&!current&&!rows.some(accept)?'game':null;
      const before=baselines.get(gameId)||null;
-     const comparison={before,changedAt:cut||null,requiredMs,elapsed:current?.ms||0,
+     const comparison={before,pending,changedAt:cut||null,requiredMs,elapsed:current?.ms||0,
        after:afterSamples.get(gameId)||null};
      games.push({...summary(rows[0]),icon:icons.get(gameId),week:weekFor(rows,gameId,now),history,comparison});
    }
    return {games:games.sort((a,b)=>b.startedAt.localeCompare(a.startedAt))};
  }
- return {load,ingest,finish,save,snapshot,mark,setIcon,hasIcon:id=>icons.has(id)};
+ return {load,ingest,finish,save,snapshot,mark,observeBoot,setIcon,hasIcon:id=>icons.has(id)};
 }
 function changedSettings(result){
  return result?.ok===true&&!result.cancelled&&!result.noChanges&&

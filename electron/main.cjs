@@ -32,13 +32,14 @@ ipcMain.handle('window:shown',event=>{
   return new Promise(resolve=>win.once('show',()=>resolve()));
 });
 ipcMain.handle('window:theme',(event,theme)=>{if(process.platform!=='win32'||!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)return;applyWindowTheme(win,theme)});
+const system=require('./hardware-state.cjs').createHardwareReader({read:()=>query('hardware.ps1')});
 const activities=require('./activity.cjs').createActivityStore(()=>path.join(app.getPath('userData'),'activity.json'));
 const restart=require('./restart-ipc.cjs').createWindowsRestart({inspect:()=>optimizer.status(),dialogs:appDialogs});
-const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs,readSignal,{trusted,system,fps,beforeChange:()=>diagnostics.beforeChange()});
+const optimizer = require('./optimizer-ipc.cjs').registerOptimizer(() => win,activities,restart,appDialogs,readSignal,{trusted,system,fps,recordChange,beforeChange:()=>diagnostics.beforeChange()});
 restart.register(()=>win,optimizer);
 const diagnostics=createDiagnostics({app,ipcMain,dialog,shell,system,trusted,readSignal,optimizer,fps,activities,peaks,getWindow:()=>win});
 require('./driver-updates.cjs').registerDriverUpdates({
-  app,ipcMain,shell,trusted,optimizer,activities,readSignal,fps,confirm:options=>appDialogs.showMessageBox(win,options)
+  app,ipcMain,shell,trusted,optimizer,activities,readSignal,recordChange,confirm:options=>appDialogs.showMessageBox(win,options)
 });
 ipcMain.handle('activity:list',()=>activities.list());
 ipcMain.handle('activity:clear',()=>activities.clear());
@@ -48,23 +49,37 @@ function powershell(script,signal) {
   const encoded = Buffer.from("$ErrorActionPreference='Stop'; [Console]::OutputEncoding=[System.Text.Encoding]::UTF8; " + script, 'utf16le').toString('base64');
   return new Promise((resolve, reject) => execFile(windowsPowerShellExecutable(), [...workerArgs,'-EncodedCommand', encoded], { env: windowsPowerShellEnvironment(), signal, windowsHide: true, timeout: 120000, maxBuffer: 4*1024*1024 }, (err, out) => err ? reject(new Error('Windows не выполнила действие. Проверьте права доступа и доступность системного компонента.')) : resolve(out.trim())));
 }
-let knownHardware=null,readingHardware=null,hardwareTime=0;
-async function system(refresh=false) {
-  if(process.platform!=='win32')return {demo:true};
-  if(readingHardware)return readingHardware;
-  if(!refresh&&knownHardware&&Date.now()-hardwareTime<120000)return knownHardware;
-  const script=fs.readFileSync(path.join(__dirname,'hardware.ps1'),'utf8').replace(/^\uFEFF/,'');
-  readingHardware=powershell(script,readSignal).then(raw=>{
-    knownHardware=JSON.parse(raw);
-    hardwareTime=Date.now();
-    return knownHardware;
-  }).finally(()=>{readingHardware=null});
-  return readingHardware;
+function query(name){
+  const script=fs.readFileSync(path.join(__dirname,name),'utf8').replace(/^\uFEFF/,'');
+  return powershell(script,readSignal).then(JSON.parse);
+}
+const history=require('./system-history.cjs').createSystemHistory({
+  file:()=>path.join(app.getPath('userData'),'system-history.json'),
+  signal:readSignal,read:()=>query('inventory.ps1')
+});
+let baselineRequested=false;
+async function readHardware(event){
+  if(!trusted(event))throw Error('Недоступное окно.');
+  const result=await system(true);
+  if(result.readState!=='error'&&!readSignal.aborted){
+    if(result.bootAt)await fps.observeBoot(result.bootAt).catch(()=>{});
+    void history.refresh(baselineRequested?'refresh':'startup');
+    baselineRequested=true;
+  }
+  return result;
+}
+async function recordChange(change,paths){
+  const tasks=[history.changed(change)];
+  if(change.effect!=='none')tasks.push(fps.markChange(paths,change.effect));
+  await Promise.allSettled(tasks);
 }
 let pendingDownload=null;
+const {registerUpdater,acknowledgeUpdate}=require('./portable-update.cjs');
+const updater=registerUpdater({app,ipcMain,trusted,readSignal,optimizer,
+  busy:()=>!!pendingDownload||!lifecycle.isOpen(),quit:()=>app.quit()});
 const lifecycle=require('./app-lifecycle.cjs').attachLifecycle({
   app,fps,reads,
-  pendingIO:()=>Promise.allSettled([pendingDownload?.saving,optimizer.stopGamePower(),diagnostics.pendingSave()]),
+  pendingIO:()=>Promise.allSettled([pendingDownload?.saving,history.flush(),updater.stop(),optimizer.stopGamePower(),diagnostics.pendingSave()]),
   restoringPower:()=>optimizer.gamePowerActive(),
   isMutating:()=>optimizer.isMutating(),
   notifyBusy:()=>void appDialogs.showMessageBox(win,{
@@ -72,6 +87,7 @@ const lifecycle=require('./app-lifecycle.cjs').attachLifecycle({
     detail:'Не закрывайте приложение, пока Windows применяет изменения.'
   }),
   reopen:()=>{
+    if(updater.closing())return;
     // Only on a second launch requested during the shutdown of this instance.
     // The temporary NSIS extraction directory disappears on exit.
     const portable=app.isPackaged&&process.env.PORTABLE_EXECUTABLE_FILE;
@@ -84,6 +100,12 @@ app.whenReady().then(async () => {
   if(!lifecycle.isOpen())return;
   win = new BrowserWindow({ ...windowChromeOptions(process.platform), show:false, width: 1440, height: 960, minWidth: 960, minHeight: 680, backgroundColor: '#050505', icon:path.join(__dirname,'../assets/brand.png'), title: 'GTM PC', autoHideMenuBar: true, webPreferences: { preload: path.join(__dirname,'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, autoplayPolicy: 'no-user-gesture-required' } });
   lifecycle.attach(win);
+  win.once('ready-to-show',()=>{
+    if(!lifecycle.isOpen())return;
+    void acknowledgeUpdate(app).catch(()=>{});
+    if(process.env.GTM_UPDATE_ROLLBACK==='1')dialog.showErrorBox('GTM PC','Обновление не запустилось. Открыта предыдущая версия.');
+    for(const key of Object.keys(process.env))if(key.startsWith('GTM_UPDATE_'))delete process.env[key];
+  });
   win.once('ready-to-show',()=>{if(lifecycle.isOpen())void Promise.resolve(optimizer.startGamePower()).catch(()=>{})});
   void win.loadFile(path.join(__dirname,'../dist/index.html')).catch(()=>{
     if(!lifecycle.isOpen())return;
@@ -95,7 +117,11 @@ app.whenReady().then(async () => {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', e => e.preventDefault());
 });
-ipcMain.handle('system', () => system(true));
+ipcMain.handle('system',readHardware);
+ipcMain.handle('system:history',event=>{
+  if(!trusted(event))throw Error('Недоступное окно.');
+  return history.summary();
+});
 const security=require('./security.cjs').createSecurityService({app,shell,readSignal});
 ipcMain.handle('security:status',event=>{if(!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Недоступное окно.');return security.inspect()});
 ipcMain.handle('security:recovery',event=>{if(!win||win.isDestroyed()||event.sender!==win.webContents||event.senderFrame!==win.webContents.mainFrame)throw Error('Недоступное окно.');return security.openRecovery()});

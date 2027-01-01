@@ -4,6 +4,7 @@ import {Activity,Moon,Settings2,Sparkles,Volume2,X} from 'lucide-react';
 import type {FpsState} from './bridge';
 import {setSounds,soundsEnabled} from './sounds';
 import './general-settings.css';
+import {AppUpdate} from './AppUpdate';
 
 type SettingsProps={
  open:boolean; onClose:()=>void;
@@ -63,6 +64,7 @@ export function GeneralSettings({open,onClose,theme,onTheme,effects,onEffects,fp
    </label>
    {busy&&<p role="status">Windows выполняет запрос. Если появился запрос прав, подтвердите или отмените его.</p>}
    {(error||fps?.message)&&<p className="settings-error" role="status">{error||fps?.message}</p>}
+   <AppUpdate/>
    <p className="settings-note">PresentMon собирает статистику локально, без оверлея и внедрения в игру. Windows может запросить права для записи событий ETW.</p>
    <button className="button primary settings-done" onClick={onClose}>Готово</button>
   </div>
