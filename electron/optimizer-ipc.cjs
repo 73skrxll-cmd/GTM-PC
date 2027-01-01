@@ -102,7 +102,7 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     }
   });
   for(const action of ['review','apply']){
-    ipcMain.handle('first-run:'+action,(event,...args)=>{
+    ipcMain.handle('first-run:'+action,async(event,...args)=>{
       assertWindows();
       if(!trusted(event))throw Error('Недоступное окно.');
       const result=await first[action](...args);

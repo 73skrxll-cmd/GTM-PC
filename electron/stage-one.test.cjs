@@ -5,6 +5,15 @@ const {compare,createSystemHistory}=require('./system-history.cjs');
 const {createHardwareReader}=require('./hardware-state.cjs');
 const {confirmedChange,saveReport}=require('./change-effects.cjs');
 const {createFpsStore}=require('./fps-stats.cjs');
+test('every desktop module parses before packaging',async()=>{
+ const {Script}=require('node:vm');
+ const {wrap}=require('node:module');
+ for(const name of await fs.readdir(__dirname)){
+   if(!name.endsWith('.cjs')||name.endsWith('.test.cjs'))continue;
+   const source=await fs.readFile(path.join(__dirname,name),'utf8');
+   new Script(wrap(source),{filename:name});
+ }
+});
 async function sandbox(t){
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'gtm-stage-'));
  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
