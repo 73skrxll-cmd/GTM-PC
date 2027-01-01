@@ -1,5 +1,7 @@
 const apps = require('../shared/applications.json');
 const links = {
+  lhm: 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases',
+  crystaldisk: 'https://crystalmark.info/en/software/crystaldiskinfo/',
   nvidia: 'https://www.nvidia.com/en-us/software/nvidia-app/',
   amd: 'https://www.amd.com/en/support/download/drivers.html',
   intel: 'https://www.intel.com/content/www/us/en/support/detect.html',

@@ -7,12 +7,12 @@ import './general-settings.css';
 import {AppUpdate} from './AppUpdate';
 
 type SettingsProps={
- open:boolean; onClose:()=>void;
+ update:React.ComponentProps<typeof AppUpdate>["update"]; open:boolean; onClose:()=>void;
  theme:string; onTheme:(theme:string)=>void;
  effects:boolean; onEffects:(enabled:boolean)=>void;
  fps:FpsState|null; busy:boolean; error:string; onFps:(enabled:boolean)=>void;
 };
-export function GeneralSettings({open,onClose,theme,onTheme,effects,onEffects,fps,busy,error,onFps}:SettingsProps){
+export function GeneralSettings({update,open,onClose,theme,onTheme,effects,onEffects,fps,busy,error,onFps}:SettingsProps){
  const ref=useRef<HTMLDivElement>(null);
  const [audio,setAudio]=useState(soundsEnabled);
  useEffect(()=>{
@@ -64,7 +64,7 @@ export function GeneralSettings({open,onClose,theme,onTheme,effects,onEffects,fp
    </label>
    {busy&&<p role="status">Windows выполняет запрос. Если появился запрос прав, подтвердите или отмените его.</p>}
    {(error||fps?.message)&&<p className="settings-error" role="status">{error||fps?.message}</p>}
-   <AppUpdate/>
+   <AppUpdate update={update}/>
    <p className="settings-note">PresentMon собирает статистику локально, без оверлея и внедрения в игру. Windows может запросить права для записи событий ETW.</p>
    <button className="button primary settings-done" onClick={onClose}>Готово</button>
   </div>

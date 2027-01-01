@@ -22,6 +22,7 @@ import {WindowBar} from './WindowBar';
 import {AppDialogHost} from './AppDialog';
 import {SystemSecurity} from './SystemSecurity';
 import {FpsStatistics,FpsNotice,useFps} from './FpsStatistics';
+import {useAppUpdate,UpdateNotice,UpdateTrigger} from './AppUpdate';
 import {GeneralSettings} from './GeneralSettings';
 import {HardwareDetails} from './HardwareDetails';
 import {memoryReport,type MemoryModule} from '../shared/memory.mjs';
@@ -39,7 +40,7 @@ const GameLibrary=React.lazy(()=>import('./GameLibrary').then(module=>({default:
 type Version = '10'|'11';
 export type System = { demo: boolean; deviceType?:'desktop'|'laptop'|'unknown'|'all-in-one'|'mini-pc';
  deviceConflict?:boolean;unavailable?:string[];checkedAt?:number;readState?:'preview'|'loading'|'ready'|'partial'|'error';
- previous?:Record<string,{at:number;text:string}>; architecture?:string; gpuVendors?:string[]; boardVersion?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:MemoryModule[]; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
+ previous?:Record<string,{at:number;text:string}>; architecture?:string; gpuVendors?:string[]; boardVersion?:string;bios?:string; network?:{name:string;vendor?:string;hardwareId?:string}[]; audio?:{name:string}[]; bluetooth?:{name:string;hardwareId?:string}[]; version?: Version; os?:string; build?:string; cpu?:string; cores?:number; threads?:number; gpu?:string[];gpuDrivers?:{name:string;version:string}[]; board?:string; vendor?:string; manufacturer?:string; model?:string; ram?:number; memory?:MemoryModule[]; slots?:number; disks?:{name:string;manufacturer?:string;type:string;size:number}[]; uptime?:number };
 type Progress = {id:string;percent:number|null;bytes:number};
 const sample:System={demo:true,deviceType:'desktop',architecture:'x64',version:'11',os:'Windows 11 Pro',build:'26100',cpu:'AMD Ryzen 5 5600X',cores:6,threads:12,gpu:['NVIDIA GeForce RTX 3060'],board:'B550 AORUS ELITE V2',vendor:'Gigabyte Technology',ram:32,memory:[{capacityGiB:16,configuredSpeed:3200,speed:3200},{capacityGiB:16,configuredSpeed:3200,speed:3200}],slots:2,disks:[{name:'Samsung SSD 970 EVO Plus',type:'SSD',size:1000}],uptime:3};
 const navigation=[
@@ -213,9 +214,10 @@ function App(){
  const brandsFor=(category:string)=>componentBrands.filter(brand=>brand.category===category);
  const mismatch=!!window.lagophone&&(!native||version!==system.version);
  const selectionOverlay=osSelection&&<WindowsSelection choice={osSelection} onArrived={()=>advanceChoice('travel','title')} onTitleShown={titleShown} onDismissed={choiceDismissed}/>;
+ const update=useAppUpdate(!!version&&!introActive&&!firstRun&&!leavingScreen&&!osSelection);
  const settingsButton=<button className="general-settings-button" aria-label="Общие настройки" title="Общие настройки" onClick={()=>setSettingsOpen(true)}><Settings size={18}/></button>;
  const intro=introActive&&<BrandIntro onFinish={finishIntro}/>;
- const settings=<><GeneralSettings open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!firstRun&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
+ const settings=<><GeneralSettings update={update} open={settingsOpen} onClose={closeSettings} theme={theme} onTheme={setTheme} effects={effects.enabled} onEffects={effects.setEnabled} fps={fps.state} busy={fps.busy} error={fps.error} onFps={value=>void fps.enable(value)}/>{fps.notice&&!firstRun&&!introActive&&<FpsNotice onSettings={()=>setSettingsOpen(true)} onClose={fps.dismissNotice}/>}</>;
  const restartFlow=!firstRun&&!tweakProgressOpen&&<RestartFlow native={native&&!introActive} revision={activityRevision} onVersion={showVersion}/>;
  if(system.readState==='preview')return <>{intro}<main className="preview-choice">
    <h1>GTM PC</h1><p>Для чтения данных компьютера запустите GTM PC в Windows.</p>
@@ -258,7 +260,8 @@ function App(){
   </div>
  </aside>
  <TweakGuide target={tweaksButton} running={effects.running} blocked={introActive||settingsOpen||!!osSelection||leavingScreen||!!busy||!!optState?.running} visited={page==='tweaks'}/>
- <div className="workspace"><header><div className="breadcrumb">GTM PC <ChevronRight size={14}/><span>{navigation.find(n=>n.id===page)?.title}</span></div><div className="header-actions">{settingsButton}<button className="os-selector" onClick={()=>chooseVersion(null)} disabled={leavingScreen||!!osSelection}><WindowsLogo eleven={version==='11'}/> Windows {version}<ChevronDown className="os-chevron" size={13}/></button><i/><ActivityMenu revision={activityRevision} native={native} onNavigate={visitActivity}/></div></header>
+ <div className="workspace"><header><div className="breadcrumb">GTM PC <ChevronRight size={14}/><span>{navigation.find(n=>n.id===page)?.title}</span></div><div className="header-actions"><UpdateTrigger update={update}/>{settingsButton}<button className="os-selector" onClick={()=>chooseVersion(null)} disabled={leavingScreen||!!osSelection}><WindowsLogo eleven={version==='11'}/> Windows {version}<ChevronDown className="os-chevron" size={13}/></button><i/><ActivityMenu revision={activityRevision} native={native} onNavigate={visitActivity}/></div></header>
+ <UpdateNotice update={update}/>
  <main className="section-stage" data-page={page} data-transitions={effects.enabled} data-reduced-motion={effects.reduced}>
  <div className="page-title">
    <div><h1>{headings[page][0]}</h1>{headings[page][1]&&<p>{headings[page][1]}</p>}</div>
@@ -297,7 +300,7 @@ function App(){
    <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>[d.size?d.size+' ГБ':null,d.type].filter(Boolean).join(' · ')).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
    <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'—'}`} platform={system.version}/>
   </div>
-  <HardwareDetails overview={overview.error?null:overview.data} system={system} selection={hardwareSelection}/>
+  <HardwareDetails fps={fps.state} onClose={()=>{const component=hardwareSelection?.component;setHardwareSelection(null);document.querySelector<HTMLButtonElement>('[data-component="'+component+'"]')?.focus()}} overview={overview.error?null:overview.data} system={system} selection={hardwareSelection}/>
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
   <SystemSecurity refreshKey={securityRefresh}/>
   <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>

@@ -20,9 +20,19 @@ let win;
 const appDialogs=require('./app-dialogs.cjs').createAppDialogs({ipcMain,getWindow:()=>win});
 const {createDiagnostics,createPeakTracker}=require('./diagnostics.cjs');
 const peaks=createPeakTracker();
-const fps=require('./fps-controller.cjs').createFpsController({app,onMemory:peaks.ingest});
+const sensors=require('./telemetry.cjs').createTelemetry({app,signal:readSignal});
+const gameLoad=require('./game-load.cjs').createGameLoad({read:sensors.read,signal:readSignal});
+const fps=require('./fps-controller.cjs').createFpsController({app,onMemory:peaks.ingest,gameLoad});
 const trusted=event=>!!win&&!win.isDestroyed()&&event.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame;
 
+ipcMain.handle('fps:measure',async(event,action)=>{
+ if(!trusted(event)||!['begin','stop'].includes(action))throw Error('Недоступная проверка.');
+ const state=await fps.status();
+ if(action==='stop')gameLoad.stop();
+ else if(state.enabled&&state.supported&&!readSignal.aborted)gameLoad.begin();
+ else throw Error('Для проверки включите сбор FPS.');
+ return fps.status();
+});
 ipcMain.handle('fps:status',event=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.status()});
 ipcMain.handle('fps:enabled',(event,enabled)=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.setEnabled(enabled)});
 ipcMain.handle('fps:add-game',async event=>{if(!trusted(event))throw Error('Недоступное окно.');const choice=await dialog.showOpenDialog(win,{title:'Выберите EXE игры для статистики FPS',properties:['openFile'],filters:[{name:'Игра',extensions:['exe']}]});if(choice.canceled)return fps.status();const location=choice.filePaths[0];if(!(await fs.promises.stat(location)).isFile())throw Error('Файл недоступен.');return fps.addGame(location)});
@@ -118,6 +128,11 @@ app.whenReady().then(async () => {
   win.webContents.on('will-navigate', e => e.preventDefault());
 });
 ipcMain.handle('system',readHardware);
+
+ipcMain.handle('hardware:read',(event,mode)=>{
+  if(!trusted(event)||process.platform!=='win32')throw Error('Доступно только в Windows.');
+  return sensors.read(mode);
+});
 ipcMain.handle('system:history',event=>{
   if(!trusted(event))throw Error('Недоступное окно.');
   return history.summary();

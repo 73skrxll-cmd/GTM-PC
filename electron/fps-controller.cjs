@@ -5,7 +5,7 @@ const spec=require('../shared/presentmon.json');
 const defaultGames=require('./fps-games.cjs');
 function detectGames(output,games){const found=[];for(const line of output.split(/\r?\n/)){const match=line.match(/^"((?:[^"]|"")*)","(\d+)"/);if(!match)continue;const game=games.find(g=>g.exe.toLowerCase()===match[1].replaceAll('""','"').toLowerCase());if(game)found.push({id:game.id,name:game.name,exe:game.exe,pid:Number(match[2])})}return found}
 const quote=value=>"'"+String(value).replaceAll("'","''")+"'";
-function createFpsController({app,onMemory=()=>{},platform=process.platform,windowsBuild=process.platform==='win32'?Number(os.release().split('.')[2]):undefined,runFile=execFile,spawnProcess=spawn,detectInterval=5000}){
+function createFpsController({app,onMemory=()=>{},gameLoad,platform=process.platform,windowsBuild=process.platform==='win32'?Number(os.release().split('.')[2]):undefined,runFile=execFile,spawnProcess=spawn,detectInterval=5000}){
  // PresentMon 2.6.0 imports SetThreadDescription directly from Kernel32.
  // Windows 10 1607 only exposes it via dynamic lookup in KernelBase.
  // A non-Windows test host may explicitly emulate win32 without a build.
@@ -34,10 +34,15 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
  async function config(){await fs.mkdir(path.dirname(configFile()),{recursive:true});await fs.writeFile(configFile()+'.tmp',JSON.stringify({enabled,custom:games.filter(g=>g.id.startsWith('custom-'))}));await fs.rename(configFile()+'.tmp',configFile())}
  function status(){
   return {enabled:supported&&enabled,phase:supported?phase:'unavailable',message:supported?message:unavailable,
-   supported,version:spec.version,runningGames,...(supported&&enabled?{games:store.snapshot().games}:{games:[]})};
+   supported,version:spec.version,runningGames,
+   ...(gameLoad&&supported&&enabled?{measurement:gameLoad.status()}:{}),...(supported&&enabled?{games:store.snapshot().games}:{games:[]})};
  }
  function ingest(data){
    captureSessions=Array.isArray(data.sessions)?data.sessions:[];
+   if(enabled&&!shutdown&&gameLoad?.active()){
+     if(data.phase==='stopped'||data.phase==='error')gameLoad.stop();
+     else gameLoad.observe(data);
+   }
    for(const row of captureSessions)rememberIcon(row.gameId,row.location);
    store.ingest(captureSessions.filter(s=>s.foregroundOnly));
    if(data.phase==='watching'&&data.memory&&runningGames.length){
@@ -156,7 +161,7 @@ function createFpsController({app,onMemory=()=>{},platform=process.platform,wind
   }
   store.finish();await store.save();phase='idle';message='';
  })().finally(()=>{stopping=null});return stopping}
- async function setEnabled(value){if(shutdown||!supported)return status();if(typeof value!=='boolean')throw Error('Недопустимое значение настройки.');await init();enabled=value;await config();if(value){if(phase==='error')await stopCapture();await arm()}else{clearInterval(detector);detector=null;runningGames=[];await stopCapture()}return status()}
+ async function setEnabled(value){if(shutdown||!supported)return status();if(typeof value!=='boolean')throw Error('Недопустимое значение настройки.');await init();enabled=value;if(!enabled)gameLoad?.stop();await config();if(value){if(phase==='error')await stopCapture();await arm()}else{clearInterval(detector);detector=null;runningGames=[];await stopCapture()}return status()}
  async function addGame(location){if(shutdown||!supported)return status();const basename=path.win32.basename(location).toLowerCase();if(!/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/.test(basename))throw Error('Нужен EXE игры.');if(!games.some(g=>g.exe===basename)){games.push({id:'custom-'+crypto.randomUUID().replaceAll('-',''),name:path.win32.basename(location).replace(/\.exe$/i,''),exe:basename});await config();if(enabled){await stopCapture();await detect()}}rememberIcon(games.find(g=>g.exe===basename).id,location);return status()}
  async function detect(){
   if(detecting||!enabled||shutdown||!supported)return;detecting=true;

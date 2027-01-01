@@ -42,6 +42,8 @@ function Get-DeviceType {
 $deviceConflict=$false
 $deviceType=Get-DeviceType
 $board=Read-Source 'board' { Get-CimInstance Win32_BaseBoard | Select-Object -First 1 }
+$bios=$null
+try{$bios=(Get-CimInstance Win32_BIOS -Property SMBIOSBIOSVersion | Select-Object -First 1).SMBIOSBIOSVersion}catch{}
 $architecture=if(![Environment]::Is64BitOperatingSystem){'x86'}elseif($cpu.Architecture -eq 12){'arm64'}elseif($cpu.Architecture -eq 9){'x64'}else{'unknown'}
 $controllers=@(Read-Source 'gpu' { Get-CimInstance Win32_VideoController })
 $ram=@(Read-Source 'memory' { Get-CimInstance Win32_PhysicalMemory -Property Manufacturer,PartNumber,Capacity,ConfiguredClockSpeed,Speed })
@@ -83,7 +85,7 @@ $boot=$null
 try { $boot=$os.LastBootUpTime.ToUniversalTime().ToString('o') }catch{}
 @{
   demo=$false;version=$(if($build -ge 22000){'11'}elseif($build -ge 10240){'10'});os=$os.Caption;build=$os.BuildNumber;architecture=$architecture
-  cpu=$cpu.Name;cores=$cpu.NumberOfCores;threads=$cpu.NumberOfLogicalProcessors
+  bios=$bios;cpu=$cpu.Name;cores=$cpu.NumberOfCores;threads=$cpu.NumberOfLogicalProcessors
   gpu=@($controllers | ForEach-Object {$_.Name});gpuVendors=@($gpuVendors | Select-Object -Unique)
   gpuDrivers=@($controllers | Where-Object {$_.DriverVersion -and $_.AdapterCompatibility -match 'NVIDIA|AMD|Advanced Micro|Intel' -and $_.InstalledDisplayDrivers -notmatch 'BasicDisplay'} |
     ForEach-Object {@{name=$_.Name;version=$_.DriverVersion}})

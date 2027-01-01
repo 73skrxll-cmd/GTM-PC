@@ -61,10 +61,24 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  window.__fps={enabled:true,supported:true,phase:'waiting-game',message:'',version:'2.6.0',games:[],runningGames:[]};window.__fpsToggles=[];window.__game=JSON.parse(sessionStorage.getItem('game-test')||'null')||${JSON.stringify(empty)};window.__paths={cs2:'C:/Games/cs2.exe',dota2:'D:/Dota/dota2.exe',deadlock:'D:/Deadlock/DeadlockClient.exe',fortnite:'C:/Games/FortniteClient.exe'};window.__requests=[];window.__dialogReplies=[];window.__security=${JSON.stringify(securityFixture)};window.__securityCalls=0;window.__recoveryOpened=0;window.__testHardware=${JSON.stringify(hardware)};
  if(!sessionStorage.getItem('theme-migration-checked')){localStorage.setItem('lagophone-theme','purple');sessionStorage.setItem('theme-migration-checked','1')}
  window.__testSettings=async()=>{document.querySelector('[aria-label="Общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testCloseSettings=async()=>{document.querySelector('[aria-label="Закрыть общие настройки"]').click();await new Promise(r=>setTimeout(r,70))};window.__testTheme=async theme=>{await window.__testSettings();const select=document.querySelector('[aria-label="Цветовая тема"]');select.value=theme;select.dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()};window.__testToggleEffects=async()=>{await window.__testSettings();document.querySelector('[aria-label="Анимации приложения"]').click();await new Promise(r=>setTimeout(r,70));await window.__testCloseSettings()}
- window.__updates=[];
+ window.__updates=[];window.__reads=[];
+ window.__release=sessionStorage.getItem('mock-release');
+ window.__state={phase:'idle'};
+ window.__changeUpdate=next=>{window.__state=next;window.__updateListener?.(next);return next};
+ window.__thermal={cpu:{mhz:4500,temp:59,load:95,peak:98,source:'LibreHardwareMonitor'},gpu:[{name:'Dedicated GPU',temp:66,load:48}],ram:52,disks:[{number:1,busy:96,queue:0}]};
  window.lagophone={updateApp:async action=>{
    window.__updates.push(action);
-   return {phase:({status:'idle',check:'available',download:'ready',install:'installing'})[action],version:'0.29.0-beta.3',size:113246208};
+   if(action==='status')return window.__state;
+   const version=window.__release||'0.29.0-beta.3',size=113246208;
+   if(action==='check'&&!window.__release&&document.querySelector('.workspace'))return window.__changeUpdate({phase:'current'});
+   if(action==='check'&&window.__release==='error')return window.__changeUpdate({phase:'error',message:'Отключена сеть'});
+   if(action==='download'&&window.__release)return window.__changeUpdate({phase:'downloading',version,size,percent:45});
+   return window.__changeUpdate({phase:({check:'available',download:'ready',cancel:'available',install:'installing'})[action],version,size});
+ },onAppUpdate:fn=>{window.__updateListener=fn;return()=>{window.__updateListener=null}},
+ telemetry:async mode=>{
+   window.__reads.push(mode);
+   if(mode==='storage')return {at:Date.now(),disks:[{name:'SSD',number:0,type:'SSD',grade:'excellent',reason:'OK'},{name:'HDD',number:1,type:'HDD',grade:'poor',reason:'SMART'}]};
+   return {at:Date.now(),...window.__thermal}
  },fpsStatus:async()=>JSON.parse(JSON.stringify(window.__fps)),setFpsEnabled:async enabled=>{window.__fpsToggles.push(enabled);window.__fps.enabled=enabled;return JSON.parse(JSON.stringify(window.__fps))},addFpsGame:async()=>{window.__fpsAdded=true;return JSON.parse(JSON.stringify(window.__fps))},windowChrome:sessionStorage.getItem('test-window-chrome')==='true',setWindowTheme:async theme=>{window.__windowTheme=theme},onAppDialog:callback=>{window.__dialogListener=callback;return()=>{window.__dialogListener=null}},respondAppDialog:async(id,response)=>{if(window.__dialogReplyError){window.__dialogReplyError=false;throw Error('IPC unavailable')}window.__dialogReplies.push({id,response});window.__dialogListener({closed:id});return true},system:async()=>JSON.parse(JSON.stringify(window.__testHardware)),securityStatus:async()=>{window.__securityCalls++;if(window.__securityError)throw Error('Access denied');return JSON.parse(JSON.stringify(window.__security))},openRecoverySettings:async()=>{window.__recoveryOpened++},onProgress:()=>()=>{},activities:async()=>({items:window.__activityItems||[],warning:''}),restartStatus:async()=>({pending:false}),optimizationStatus:async()=>({ok:true,active:true,needsRecovery:true,remaining:1,checks:[],windows:{version:'11',build:26100}}),powerOptimizationStatus:async()=>({...${JSON.stringify(empty)},power:'381b4222-f694-41f0-9685-ff5bb260df2e',plans:{balanced:true,lagophone:true}}),gameOptimizationStatus:async()=>{window.__inspections=(window.__inspections||0)+1;return structuredClone(window.__game)},
  diagnostics:async(mode,option)=>{
   if(mode==='overview')return {at:Date.now(),displays:[{label:'Primary',primary:true,width:1920,height:1080,hz:60,rates:[60,144],higher:144},{label:'Backup',width:1280,height:720,hz:null,rates:[]}],memory:{mode:'auto',volumes:[]},link:{kind:'wifi',mbps:300},peak:null};
@@ -1064,6 +1078,81 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await click('Перейти в «Систему»');
  await relaunchFirst();
  await waitFor("!!document.querySelector('.fr-reopen')&&!document.querySelector('.first-run')",'Dismissal after completion');
+ // The same native stream drives the compact button, non-modal banner and settings.
+ await evaluate("sessionStorage.setItem('mock-release','0.29.0-beta.7');window.scrollTo(0,0)");
+ await relaunchFirst();
+ await waitFor("document.querySelector('.update-notice')?.innerText.includes('0.29.0-beta.7')",'Automatic update announcement');
+ assert.deepEqual(await evaluate('window.__updates.filter(a=>a!=="status")'),['check']);
+ assert.ok(await evaluate(`(()=>{
+   const box=document.querySelector('.update-notice').getBoundingClientRect();
+   const main=document.querySelector('main').getBoundingClientRect();
+   return box.bottom<=main.top && box.left>0 && box.right<=innerWidth && !document.querySelector('.general-settings')&&
+     document.activeElement?.closest('.update-notice')===null && !document.querySelector('.app-shell').inert;
+ })()`),'Visible without overlay or focus capture');
+ await evaluate("document.querySelector('.update-notice .secondary').click()");
+ await waitFor("!document.querySelector('.update-notice')&&document.querySelector('.update-trigger').dataset.highlight==='true'",'Postpone only the banner');
+ await relaunchFirst();
+ await waitFor("document.querySelector('.update-trigger')?.dataset.highlight==='true'",'Retain badge across launches');
+ assert.equal(await evaluate("!!document.querySelector('.update-notice')"),false);
+ await evaluate("document.querySelector('.update-trigger').click()");
+ await waitFor("!!document.querySelector('.update-notice .primary')",'Reopen postponed update');
+ await evaluate("document.querySelector('.update-notice .primary').click()");
+ await waitFor("document.querySelector('.update-notice progress')?.value===45",'Inline progress');
+ await evaluate("document.querySelector('.update-close').click()");
+ await waitFor("document.querySelector('.update-trigger').innerText.includes('45')",'Collapsed progress');
+ await evaluate("window.__testSettings()");
+ assert.equal(await evaluate("document.querySelector('.app-update progress').value"),45);
+ await evaluate("document.querySelector('.app-update button').click();window.__testCloseSettings()");
+ await waitFor("window.__state.phase==='available'",'Cancel across views');
+ await evaluate("sessionStorage.setItem('mock-release','0.29.0-beta.8')");
+ await relaunchFirst();
+ await waitFor("document.querySelector('.update-notice')?.innerText.includes('0.29.0-beta.8')",'New release after postponement');
+ await evaluate("document.querySelector('.update-close').click();document.querySelector('[data-component=cpu]').click()");
+ await waitFor("document.querySelector('#hardware-details')?.innerText.includes('4,5 ГГц')",'Actual clock');
+ assert.ok(await evaluate("document.querySelector('#hardware-details').innerText.includes('59 °C')&&!document.querySelector('#hardware-details').innerText.includes('кадров')"));
+ await evaluate("document.querySelector('.load-toggle').click()");
+ await waitFor("!!document.querySelector('#load-analysis .sensor-chart')",'Shared live analysis');
+ await evaluate("document.querySelector('[data-component=gpu]').click()");
+ await waitFor("document.querySelector('#hardware-details').innerText.includes('66 °C')&&!document.querySelector('#hardware-details').innerText.includes('ГГц')",'Separate GPU temperature');
+ await evaluate("document.querySelector('[data-component=storage]').click()");
+ await waitFor("document.querySelectorAll('.sensor-disk').length===2",'Every disk');
+ assert.deepEqual(await evaluate("[...document.querySelectorAll('.sensor-disk b')].map(b=>b.innerText)"),['Отличное','Плохое']);
+ assert.ok(await evaluate("!document.querySelector('#hardware-details').innerText.includes('%')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+ await evaluate("document.querySelector('[data-component=cpu]').click()");
+ await waitFor("!!document.querySelector('#load-analysis .pressure-tip')",'Persistent pressure',170);
+ assert.ok(await evaluate(`document.querySelector('#hardware-details .sensor-chart').outerHTML===document.querySelector('#load-analysis .sensor-chart').outerHTML&&window.__reads.filter(m=>m==='load').length===5&&window.__reads.filter(m=>m==='gpu').length===0`),'Same chart and one reader');
+ await evaluate("document.querySelector('.sensor-heading button').click();document.querySelector('.load-toggle').click()");
+ const total=await evaluate("window.__reads.length");
+ await delay(3300);
+ assert.equal(await evaluate("window.__reads.length"),total,'Closing both panels stops sampling');
+ await evaluate(`(()=>{
+   const fps=window.__fps;
+   fps.enabled=true;fps.supported=true;fps.measurement={phase:'idle',activeMs:0,samples:[]};
+   window.lagophone.measureLoad=async action=>{
+    window.__measureAction=action;
+    fps.measurement={phase:'waiting',activeMs:0,samples:[]};
+    return fps;
+   };
+   document.querySelector('.load-toggle').click();
+   window.dispatchEvent(new Event('focus'));
+ })()`);
+ await waitFor("document.querySelector('.game-measure button')?.textContent==='Замерить в игре'",'Manual opt-in measurement');
+ await evaluate("document.querySelector('.game-measure button').click();window.dispatchEvent(new Event('focus'))");
+ await waitFor("window.__measureAction==='begin'&&!!document.querySelector('.game-measure progress')",'Waiting for the game');
+ await evaluate(`(()=>{
+   window.__fps.measurement={phase:'complete',activeMs:60000,name:'Test Game',samples:Array.from({length:30},(_,i)=>({fps:i===7?48:122,ms:2000,at:Date.now()+i*2000,point:window.__thermal}))};
+   window.dispatchEvent(new Event('focus'));
+ })()`);
+ await waitFor("document.querySelector('.game-result')?.textContent.includes('48 FPS')",'Matched FPS and hardware');
+ assert.equal(await evaluate("document.querySelectorAll('.sample-log [data-dip=true]').length"),1);
+ assert.ok(await evaluate("document.querySelector('.sample-log [data-dip=true]').textContent.includes('4,5 ГГц')"));
+ await evaluate("sessionStorage.setItem('mock-release','error')");
+ await relaunchFirst();
+ await waitFor("window.__state.phase==='error'",'Background check offline');
+ assert.equal(await evaluate("!!document.querySelector('.update-notice')"),false);
+ await evaluate("document.querySelector('.update-trigger').click()");
+ await waitFor("document.querySelector('.update-notice')?.innerText.includes('Отключена сеть')",'Manual check explains offline status');
+ console.log('PASS: nonblocking update announcement, resume, shared progress, hardware and sustained load');
  console.log('PASS: first run, close, Esc, skip, reopen, exclusions, double click, progress and reload');
  console.log('PASS: intro, artwork, quiet sounds, navigation, persistent game profiles, targeted repair and removal, FPS, driver recommendations, tweaks, activity, themes and OS selection');
 })().catch(e=>{console.error(e);if(process.env.GITHUB_ACTIONS)console.log('::error title=Browser assertion details::'+String(e.stack||e).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A'));process.exitCode=1}).finally(()=>{clearTimeout(deadline);ws?.close();browser.kill('SIGKILL');server.kill();console.log('Browser snapshots: '+output)});

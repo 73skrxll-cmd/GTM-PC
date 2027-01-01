@@ -126,7 +126,7 @@ export function Diagnostics({system,opt,overview,selectRam,navigate,disabled}:Pr
      {tips.map(t=><div className="pc-line" key={t.name}><div><b>{t.name}</b><p>{t.detail}</p></div>
        {t.route?<SettingsLink version={version} route={t.route} disabled={disabled}>{t.button}</SettingsLink>:
        <button className="button secondary" onClick={t.action}>{t.button}<ArrowUpRight size={14}/></button>}</div>)}
-     {!tips.length&&data&&!error&&<p><CheckCircle2 size={14}/> По доступным данным срочных изменений нет.</p>}
+     {!tips.length&&data&&!error&&<p><CheckCircle2 size={14}/> Проверенные настройки Windows не требуют срочных изменений.</p>}
      <div className="pc-facts"><span>Видеодрайвер<b>{system.gpuDrivers?.map(d=>d.version).join(' · ')||'—'}</b></span><span>Питание<b>{data?.power||'Другой план или нет данных'}</b></span><span>Файл подкачки<b>{data?.memory?pagefile[data.memory.mode]:'—'}</b></span></div>
     </>}
     {tab==='screens'&&<>

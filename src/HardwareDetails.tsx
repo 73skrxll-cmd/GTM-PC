@@ -1,17 +1,11 @@
-import {useEffect,useRef} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {MemoryLoad,type Overview} from './Diagnostics';
-import {Info} from 'lucide-react';
+import {Processor,Graphics,Storage,Bottlenecks,useSensors} from './Sensors';
+import {Info,X} from 'lucide-react';
 import type {System} from './main';
 import {memoryReport} from '../shared/memory.mjs';
 import './memory.css';
-const descriptions:Record<string,{title:string;text:string}>={
- cpu:{title:'Процессор',text:'Частота кадров зависит от конкретной игры, сцены и загрузки процессора. Название модели и число ядер сами по себе не определяют узкое место.'},
- gpu:{title:'Видеокарта',text:'Разрешение, качество графики и объём видеопамяти влияют на нагрузку. Статистика FPS ниже показывает измерения запущенных игр; по одному FPS нельзя достоверно определить узкое место.'},
- ram:{title:'Оперативная память',text:''},
- board:{title:'Материнская плата',text:'Драйверы чипсета доступны в разделе «Драйверы». Совместимость BIOS, процессора и памяти проверяйте на странице производителя платы.'},
- storage:{title:'Накопители',text:'SSD обычно сокращает загрузку игр. Заполнение диска и подкачка могут вызывать задержки; тип накопителя не позволяет вычислить игровой FPS.'},
- os:{title:'Windows',text:'Версия и сборка определены средствами Windows. Secure Boot и TPM проверяются отдельно в блоке безопасности системы.'}
-};
+const titles:Record<string,string>={cpu:'Процессор',gpu:'Видеокарта',ram:'Оперативная память',board:'Материнская плата',storage:'Здоровье накопителей',os:'Windows'};
 function MemoryDetails({system}:{system:System}){
  const {modules,slower:detected}=memoryReport(system);
  const slower=detected&&!system.deviceConflict&&!system.unavailable?.includes('memory');
@@ -34,16 +28,26 @@ function MemoryDetails({system}:{system:System}){
  </>;
 }
 
-export function HardwareDetails({system,selection,overview}:{overview?:Overview|null;system:System;selection:{component:string;request:number}|null}){
+export function HardwareDetails({system,selection,overview,onClose,fps}:{fps:import('./bridge').FpsState|null;overview?:Overview|null;system:System;selection:{component:string;request:number}|null;onClose:()=>void}){
  const ref=useRef<HTMLDivElement>(null);
+ const [expanded,setExpanded]=useState(false);
+ const component=selection?.component;
+ const measuring=fps?.measurement?.phase==='recording';
+ const sensors=useSensors(system,component,expanded,measuring);
  useEffect(()=>{if(selection){ref.current?.scrollIntoView({block:'center',behavior:'auto'});ref.current?.focus({preventScroll:true})}},[selection]);
- const item=selection&&descriptions[selection.component];
- const values:Record<string,string|undefined>={
-  cpu:system.cpu,gpu:system.gpu?.join(', '),board:system.board,
-  storage:system.disks?.map(d=>d.name).join(', '),os:system.os
- };
- return <div id="hardware-details" ref={ref} tabIndex={-1} className={item?'hardware-details':''}>{item&&<>
-  <h3><Info size={18}/>{item.title}{selection?.component==='ram'&&!!system.ram&&<> · {system.ram} ГБ</>}</h3>
-  {selection?.component==='ram'?<><MemoryDetails system={system}/>{overview&&<MemoryLoad overview={overview}/>}</>:<><p>{values[selection.component]}</p><p>{item.text}</p></>}
- </>}</div>;
+ return <>
+  <div id="hardware-details" ref={ref} tabIndex={-1} className={component?'hardware-details':''}>{component&&<>
+   <div className="sensor-heading">
+    <h3><Info size={18}/>{titles[component]}{component==='ram'&&!!system.ram&&<> · {system.ram} ГБ</>}</h3>
+    <button aria-label="Закрыть сведения о компоненте" onClick={onClose}><X size={18}/></button>
+   </div>
+   {component==='cpu'&&<Processor system={system} sensors={sensors}/>}
+   {component==='gpu'&&<Graphics system={system} sensors={sensors}/>}
+   {component==='storage'&&<Storage system={system}/>}
+   {component==='ram'&&<><MemoryDetails system={system}/>{overview&&<MemoryLoad overview={overview}/>}</>}
+   {component==='board'&&<p>{[system.vendor,system.board,system.boardVersion,system.bios&&'BIOS '+system.bios].filter(Boolean).join(' · ')||'Нет данных'}</p>}
+   {component==='os'&&<p>{[system.os,system.build&&'Сборка '+system.build,system.architecture!=='unknown'&&system.architecture,system.uptime!=null&&'Время работы — '+system.uptime+' ч'].filter(Boolean).join(' · ')||'Нет данных'}</p>}
+  </>}</div>
+  {window.lagophone?.telemetry&&!system.demo&&<Bottlenecks fps={fps} expanded={expanded} toggle={()=>setExpanded(v=>!v)} sensors={sensors}/>}
+ </>;
 }

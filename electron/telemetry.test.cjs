@@ -1,0 +1,155 @@
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const path=require('node:path');
+const {execFileSync,spawn}=require('node:child_process');
+const {diskCondition,snapshot,createTelemetry}=require('./telemetry.cjs');
+const {windowsPowerShellEnvironment,windowsPowerShellExecutable}=require('./windows-powershell.cjs');
+const {EventEmitter}=require('node:events');
+const {PassThrough}=require('node:stream');
+const pwsh=process.platform==='win32'?windowsPowerShellExecutable():process.env.GTM_TEST_PWSH;
+test('SSD life tiers use remaining endurance, with safety warnings taking precedence. HDD has no wear percentage',()=>{
+ const ssd={health:'Healthy',type:'SSD'};
+ for(const [wear,grade] of [[0,'excellent'],[9,'excellent'],[10,'normal'],[79,'normal'],[80,'poor'],[94,'poor'],[95,'critical'],[100,'critical'],[106,'critical'],[null,'normal'],[-1,'normal']]){
+  assert.equal(diskCondition({...ssd,wear}).grade,grade);
+ }
+ assert.equal(diskCondition({type:'HDD',wear:99,health:'Healthy'}).grade,'normal');
+ assert.equal(diskCondition({type:'SSD',wear:0}).grade,'unknown');
+ assert.equal(diskCondition({type:'HDD',predict:true}).grade,'critical');
+ assert.equal(diskCondition({...ssd,wear:1,health:'Warning'}).grade,'poor');
+ assert.equal(diskCondition({...ssd,uncorrected:true,wear:0}).grade,'poor');
+ assert.equal(diskCondition({...ssd,wear:1,predict:true}).grade,'critical');
+ assert.equal(diskCondition({}).grade,'unknown');
+ const result=snapshot({disks:[{...ssd,wear:1,serial:'secret'},{type:'HDD',predict:true}]},'storage');
+ assert.doesNotMatch(JSON.stringify(result),/secret|serial|wear|%/);
+ assert.equal(result.disks.length,2);
+});
+test('unknowns never masquerade as zero, invented CPU temperature or an idle display adapter',()=>{
+ const reading=snapshot({cpu:{temp:0,load:0,peak:98,mhz:0},gpu:[{name:'a',temp:6553.5,load:101},{name:'b',temp:72,load:0}],ram:null},'load');
+ assert.deepEqual([reading.cpu.temp,reading.cpu.mhz,reading.cpu.load,reading.ram],[null,null,0,null]);
+ assert.equal(reading.gpu[0].temp,null);assert.equal(reading.gpu[0].load,null);
+ assert.equal(reading.gpu[1].temp,72);
+ assert.equal(snapshot({},'cpu').cpu.load,null);
+});
+test('bottleneck labels and graphs use the same uninterrupted five samples. No diagnosis from one spike or a time gap',async()=>{
+ const {assess}=await import('../shared/load-analysis.mjs');
+ const sample=(values,step=3000)=>values.map((value,i)=>({at:100+i*step,value}));
+ const high=sample([98,98,85,100,98]);
+ assert.equal(assess(high).status,'pressure');
+ assert.deepEqual(assess(high).values,high.map(p=>p.value));
+ assert.equal(assess(high,90,false).status,'busy');
+ assert.equal(assess(high,99).status,'observed');
+ assert.equal(assess(sample([95,96,98,99,63])).status,'observed');
+ assert.equal(assess(sample([35,48,42,37,96])).status,'observed');
+ assert.equal(assess(sample([98,98,null,100,98])).status,'sampling');
+ assert.equal(assess(sample([98,98,98,100,null])).status,'missing');
+ assert.equal(assess(sample([98,98,98,100,99],12000)).status,'sampling');
+ assert.equal(assess(sample([98,98,98,100,99],1000)).status,'sampling');
+});
+test('one pipe handles concurrent calls, only fixed commands, idle and shutdown both release the worker',async()=>{
+ const controller=new AbortController(),workers=[];
+ const reader=createTelemetry({app:{isPackaged:false},signal:controller.signal,idleMs:35,launch:(_cmd,args,opts)=>{
+  assert.ok(opts.windowsHide);assert.ok(args.at(-1).endsWith('telemetry.ps1'));
+  const child=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),kill(){this.killed=true}});
+  child.stdin.on('data',chunk=>{
+   const mode=chunk.toString().trim();
+   if(mode==='gpu')return;
+   setImmediate(()=>{child.stdout.write('{"mode":"');child.stdout.write(mode+'","cpu":{"mhz":4430}}\r\n')});
+  });
+  workers.push(child);return child;
+ }});
+ await assert.rejects(reader.read('arbitrary'),/проверка/);
+ assert.equal(workers.length,0);
+ const a=reader.read('cpu'),b=reader.read('cpu'),c=reader.read('storage');
+ assert.equal(a,b);assert.equal((await a).cpu.mhz,4430);assert.deepEqual((await c).disks,[]);
+ assert.equal(workers.length,1);
+ await new Promise(resolve=>setTimeout(resolve,70));assert.ok(workers[0].killed);
+ const stuck=reader.read('gpu');controller.abort();
+ await assert.rejects(stuck,/ответили/);assert.ok(workers[1].killed);
+});
+const env=process.platform==='win32'?windowsPowerShellEnvironment():process.env;
+test('production CPU, GPU and SMART readers with independent providers, unit conversion and no device paths',{skip:!pwsh},()=>{
+ const fake=`
+ $ErrorActionPreference='Stop'
+ function Get-CimInstance($ClassName,$Namespace,$Property,$Filter,$OperationTimeoutSec){
+   switch($ClassName){
+     'Win32_Processor' {[pscustomobject]@{MaxClockSpeed=3600}}
+     'Win32_PerfFormattedData_Counters_ProcessorInformation' {
+       [pscustomobject]@{Name='_Total';PercentProcessorTime=63;PercentProcessorPerformance=125}
+       [pscustomobject]@{Name='0,0';PercentProcessorTime=98}
+     }
+     'Sensor' {
+       [pscustomobject]@{Identifier='/amdcpu/0/temperature/1';Name='Core (Tctl/Tdie)';Value=62}
+       [pscustomobject]@{Identifier='/gpunvidia/0/temperature/1';Name='GPU Core';Value=51}
+     }
+     'Win32_OperatingSystem' {[pscustomobject]@{TotalVisibleMemorySize=16MB}}
+     'Win32_PerfFormattedData_PerfOS_Memory' {[pscustomobject]@{AvailableBytes=4GB}}
+     'Win32_VideoController' {[pscustomobject]@{Name='GPU';PNPDeviceID='private'}}
+     'Win32_PerfFormattedData_PerfDisk_PhysicalDisk' {[pscustomobject]@{Name='0 C:';PercentIdleTime=12;CurrentDiskQueueLength=3}}
+     'Win32_DiskDrive' {[pscustomobject]@{Model='Test HDD';Index=1;PNPDeviceID='private-drive';Size=200GB}}
+     'MSStorageDriver_FailurePredictStatus' {[pscustomobject]@{InstanceName='private-drive_0';PredictFailure=$true}}
+   }
+ }
+ function Get-PhysicalDisk {
+   [pscustomobject]@{DeviceId='0';FriendlyName='Test SSD';MediaType='SSD';HealthStatus='Healthy'}
+   [pscustomobject]@{DeviceId='1';FriendlyName='Test HDD';MediaType='HDD';HealthStatus='Healthy';Size=200GB}
+ }
+ function Get-StorageReliabilityCounter {process{if($_.DeviceId -eq '1'){throw 'denied'};[pscustomobject]@{Wear=7}}}
+ Add-Type -Path '${path.join(__dirname,'adapter-telemetry.cs').replaceAll("'","''")}'
+ & '${path.join(__dirname,'telemetry.ps1').replaceAll("'","''")}' -Once
+ `;
+ const raw=execFileSync(pwsh,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(fake,'utf16le').toString('base64')],{timeout:30000,env,encoding:'utf8'});
+ assert.doesNotMatch(raw,/private/);
+ const data=JSON.parse(raw.replace(/^\uFEFF/,''));
+ assert.equal(data.cpu.mhz,4500);assert.equal(data.cpu.temp,62);assert.equal(data.cpu.peak,98);
+ assert.equal(data.gpu[0].temp,51);assert.equal(data.ram,75);assert.equal(data.disks[0].busy,88);
+ assert.equal(diskCondition(data.storage[0]).grade,'excellent');
+ assert.equal(diskCondition(data.storage[1]).grade,'critical');
+});
+test('production sampler starts, reads and stops with optional hardware counters',{skip:!pwsh,timeout:65000},async t=>{
+ const controller=new AbortController();
+ t.after(()=>controller.abort());
+ const reader=createTelemetry({app:{isPackaged:false},signal:controller.signal,timeoutMs:30000,
+  launch:(_path,args,opts)=>spawn(pwsh,process.platform==='win32'?args:args.filter(v=>!['-WindowStyle','Hidden'].includes(v)),{...opts,env})});
+ const data=await reader.read('load');
+ assert.ok(Number.isFinite(data.at));assert.ok(!data.cpu.temp||data.cpu.temp<=135);
+ assert.ok(Array.isArray((await reader.read('storage')).disks));
+});
+test('game measurement is opt-in, bracketed by matching foreground frames, independent of game switches and bounded to 60 seconds',async t=>{
+ const controller=new AbortController();
+ t.after(()=>controller.abort());
+ let now=Date.now(),reads=0;
+ const game=require('./game-load.cjs').createGameLoad({signal:controller.signal,now:()=>now,read:async mode=>{
+  assert.equal(mode,'load');reads++;return {at:now+100};
+ }});
+ let n=0;
+ async function feed(change={}){
+  now+=2000;n++;
+  const at=new Date(now).toISOString();
+  game.observe({phase:'watching',updatedAt:at,sessions:[{id:'one',name:'Game',gameId:'test',alive:true,focused:true,foregroundOnly:true,
+   span:'alpha',chainKey:'one',count:n*200,sumMs:n*2000,lastAt:at,...change}]});
+  await new Promise(resolve=>setImmediate(resolve));
+ }
+ await feed();assert.equal(reads,0);
+ game.begin();await feed({focused:false});assert.equal(reads,0);
+ await feed();await feed();assert.equal(game.status().samples[0].fps,100);
+ await feed({span:'beta'});await feed({chainKey:'two'});await feed({id:'another-game'});
+ await feed({foregroundOnly:false});await feed({focused:false});await feed();
+ assert.equal(game.status().activeMs,2000);
+ for(let i=0;i<32;i++)await feed();
+ assert.equal(game.status().activeMs,60000);
+ assert.equal(game.status().phase,'complete');
+ const last=reads;await feed();assert.equal(reads,last);
+ game.begin();await feed();await feed({alive:false});
+ assert.equal(game.status().phase,'partial');
+ assert.equal(game.status().samples.length,0);
+});
+test('load correlations need repeated low-FPS intervals and a different pattern during normal play',async()=>{
+ const {gameAnalysis}=await import('../shared/load-analysis.mjs');
+ const make=n=>Array.from({length:16},(_,i)=>({fps:i<n?40:121,point:{cpu:{load:i<n?95:31,peak:99},ram:i===0?null:93,
+  gpu:[{name:'Video',load:99}],disks:[{number:0,busy:100,queue:0}]}}));
+ assert.deepEqual(gameAnalysis(make(1)).matches,[]);
+ assert.deepEqual(gameAnalysis(make(3)).matches.map(m=>m.name),['Процессор']);
+ const missing=make(3);missing[2].point.cpu.load=null;
+ assert.deepEqual(gameAnalysis(missing).matches,[]);
+ assert.equal(gameAnalysis([{fps:100,point:{disks:[]}},{fps:120,point:{disks:[]}}]).median,110);
+});

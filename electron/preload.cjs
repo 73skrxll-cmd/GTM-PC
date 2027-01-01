@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('lagophone', {
     ipcRenderer.on('update:state',listener);
     return ()=>ipcRenderer.removeListener('update:state',listener);
   },
+  telemetry:mode=>ipcRenderer.invoke('hardware:read',mode),
   systemHistory:()=>ipcRenderer.invoke('system:history'),
   whenWindowShown:()=>ipcRenderer.invoke('window:shown'),
   windowChrome: process.platform==='win32',
@@ -16,6 +17,7 @@ contextBridge.exposeInMainWorld('lagophone', {
   diagnostics:(mode,option)=>ipcRenderer.invoke('diagnostics:read',mode,option),
   settingsPage:(key,version)=>ipcRenderer.invoke('diagnostics:settings',key,version),
   supportReport:(action,option)=>ipcRenderer.invoke('diagnostics:report',action,option),
+  measureLoad:action=>ipcRenderer.invoke('fps:measure',action),
   fpsStatus:()=>ipcRenderer.invoke('fps:status'),
   setFpsEnabled:enabled=>ipcRenderer.invoke('fps:enabled',enabled),
   addFpsGame:()=>ipcRenderer.invoke('fps:add-game'),

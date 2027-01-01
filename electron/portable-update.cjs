@@ -136,8 +136,11 @@ function registerUpdater({app,ipcMain,trusted,readSignal,optimizer,busy,quit}){
     const signal=AbortSignal.any([controller.signal,readSignal,AbortSignal.timeout(action==='check'?20000:600000)]);
     try{
       if(action==='check'){
-        emit(event,{phase:'checking'});
-        selected=await fetchRelease(app.getVersion(),signal);
+        // Keep a verified announcement visible while refreshing in the background.
+        const refresh=state.phase==='available';
+        if(!refresh)emit(event,{phase:'checking'});
+        const next=await fetchRelease(app.getVersion(),signal);
+        selected=next;
         return emit(event,selected?available():{phase:'current'});
       }
       if(action==='download'){
@@ -157,6 +160,8 @@ function registerUpdater({app,ipcMain,trusted,readSignal,optimizer,busy,quit}){
       return state;
     }catch(error){
       await cleanup();
+      if(action==='check'&&state.phase==='available'&&selected&&!String(error.message).includes('Подпись'))
+        return emit(event,available());
       if(controller.signal.aborted)return emit(event,selected?available():{phase:'idle'});
       const message=error.code==='ENOSPC'?'На диске недостаточно места.':
         ['EPERM','EACCES','EROFS'].includes(error.code)?'Нет доступа на запись. Переместите EXE в личную папку.':
@@ -169,7 +174,7 @@ function registerUpdater({app,ipcMain,trusted,readSignal,optimizer,busy,quit}){
     if(!trusted(event))throw Error('Недоступное окно.');
     if(action==='cancel'&&['checking','downloading'].includes(state.phase))controller?.abort();
     if(job||!exe||readSignal.aborted||handedOff)return state;
-    const allowed={check:['idle','current','error'],download:['available'],install:['ready']};
+    const allowed={check:['idle','current','error','available'],download:['available'],install:['ready']};
     if(!Object.hasOwn(allowed,action)||!allowed[action].includes(state.phase))return state;
     job=perform(event,action).finally(()=>{job=null});
     return job;

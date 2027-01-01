@@ -25,7 +25,7 @@ if(!process.argv[2]){
  const crypto=require('node:crypto'),resources=path.join(path.dirname(executable),'resources');
  const spec=require('../../shared/presentmon.json');
  assert.equal(crypto.createHash('sha256').update(fs.readFileSync(path.join(resources,'presentmon','PresentMon.exe'))).digest('hex'),spec.sha256,'Official pinned PresentMon is included');
- for(const worker of ['first-run.ps1','diagnostics.ps1','displays.cs','fps-worker.ps1','fps-native.cs','nvidia-native.cs','driver-updates.ps1','optimizer.ps1','registry-specs.json'])assert.ok(fs.readFileSync(path.join(resources,'app.asar.unpacked','electron',worker)).equals(fs.readFileSync(path.join('electron',worker))),worker+' is shipped outside ASAR');
+ for(const worker of ['first-run.ps1','diagnostics.ps1','displays.cs','telemetry.ps1','adapter-telemetry.cs','fps-worker.ps1','fps-native.cs','nvidia-native.cs','driver-updates.ps1','optimizer.ps1','registry-specs.json'])assert.ok(fs.readFileSync(path.join(resources,'app.asar.unpacked','electron',worker)).equals(fs.readFileSync(path.join('electron',worker))),worker+' is shipped outside ASAR');
  assert.ok(fs.readFileSync(path.join(resources,'presentmon','LICENSE.txt'),'utf8').includes('Permission is hereby granted'),'PresentMon MIT license included');
  console.log('Verified packaged PresentMon SHA-256, MIT license and Windows workers');
 }

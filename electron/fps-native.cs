@@ -12,7 +12,7 @@ public sealed class GTMFpsCollector : IDisposable {
  // Average and 1% low use the same validated intervals.
  const double MinFrameMs=0.5;
  public sealed class Chain {
-  public long Count,Rejected;
+  public readonly string Key=Guid.NewGuid().ToString("N"); public long Count,Rejected;
   public double Sum;
   public Dictionary<long,long> Histogram=new Dictionary<long,long>();
   public bool First=true;
@@ -176,7 +176,7 @@ public sealed class GTMFpsCollector : IDisposable {
  public bool Exited {get{return child==null||child.HasExited;}} public string Error {get{lock(gate)return errors;}} public int ExitCode {get{return Exited&&child!=null?child.ExitCode:0;}}
  public object[] Snapshot(bool ending){lock(gate){var result=new List<object>();foreach(var session in sessions){if(session.Alive&&session.Game!=null){try{if(session.Game.HasExited){session.Alive=false;session.EndedAt=session.Game.ExitTime.ToUniversalTime().ToString("o");}}catch{}}
   Chain chain=session.Chains.Values.OrderByDescending(c=>c.Count).FirstOrDefault();if(chain==null||chain.Count==0)continue;
-  result.Add(new{ id=session.Id,pid=session.Pid,location=session.Location,foregroundOnly=filtering,focused=session.Alive&&!ending&&currentPid==session.Pid,gameId=session.GameId,name=session.Name,startedAt=session.StartedAt,gameStartedAt=session.GameStartedAt,captureStartedAt=session.CaptureStartedAt,lastAt=session.LastAt,endedAt=session.EndedAt,alive=session.Alive&&!ending,partialEnd=ending&&session.Alive,count=chain.Count,sumMs=chain.Sum,rejected=chain.Rejected,histogram=chain.Histogram.ToDictionary(p=>p.Key.ToString(CultureInfo.InvariantCulture),p=>p.Value) });
+  result.Add(new{ id=session.Id,chainKey=chain.Key,span=currentPid==session.Pid&&spans.Count>0?spans[spans.Count-1].Start.ToString(CultureInfo.InvariantCulture):null,pid=session.Pid,location=session.Location,foregroundOnly=filtering,focused=session.Alive&&!ending&&currentPid==session.Pid,gameId=session.GameId,name=session.Name,startedAt=session.StartedAt,gameStartedAt=session.GameStartedAt,captureStartedAt=session.CaptureStartedAt,lastAt=session.LastAt,endedAt=session.EndedAt,alive=session.Alive&&!ending,partialEnd=ending&&session.Alive,count=chain.Count,sumMs=chain.Sum,rejected=chain.Rejected,histogram=chain.Histogram.ToDictionary(p=>p.Key.ToString(CultureInfo.InvariantCulture),p=>p.Value) });
  }return result.ToArray();}}
  public void Stop(string binary,string sessionName){
   if(child==null)return;
