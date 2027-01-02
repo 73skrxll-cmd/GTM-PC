@@ -38,20 +38,45 @@ function Restore-Portable([string]$original,[string]$expected) {
     [IO.File]::Replace($old,$exe,$new)
   }else{[IO.File]::Move($old,$exe)}
 }
-$launcher=Get-Process -Id ([int]$env:GTM_UPDATE_PARENT)
-$main=Get-Process -Id ([int]$env:GTM_UPDATE_PID)
-if($launcher.Path -ne $exe -or $main.ProcessName -ne 'GTM PC'){throw 'Not a running portable copy'}
-$null=$launcher.Handle
-$null=$main.Handle
-$expected=$env:GTM_UPDATE_HASH
-$original=Digest $exe
-if((Digest $new) -ne $expected){throw 'Invalid download'}
-[Console]::WriteLine('GTM_READY')
-[Console]::Out.Flush()
+$marker=[IO.Path]::Combine($folder,"preflight-$token")
+$commit=[IO.Path]::Combine($folder,"commit-$token")
+function Report([string]$status){[IO.File]::WriteAllText($marker,$status,[Text.Encoding]::ASCII)}
+try {
+  $main=[Diagnostics.Process]::GetProcessById([int]$env:GTM_UPDATE_PID)
+  if($main.ProcessName -ne 'GTM PC'){throw 'Not GTM PC'}
+  $null=$main.Handle
+  $launcher=$null
+  try{$launcher=[Diagnostics.Process]::GetProcessById([int]$env:GTM_UPDATE_PARENT)}catch{}
+  if(!$launcher -or $launcher.MainModule.FileName -ne $exe){
+    $process=Get-CimInstance Win32_Process -Filter ("ProcessId="+$main.Id) -Property ParentProcessId
+    $launcher=[Diagnostics.Process]::GetProcessById([int]$process.ParentProcessId)
+  }
+  if($launcher.MainModule.FileName -ne $exe){throw 'Wrong launcher'}
+  $null=$launcher.Handle
+}catch{Report 'launcher';exit 11}
+try{
+  $expected=$env:GTM_UPDATE_HASH
+  $original=Digest $exe
+  if(![IO.File]::Exists($new) -or (Digest $new) -ne $expected){Report 'invalid';exit 12}
+}catch{Report 'locked';exit 13}
+Report 'ready'
+$clock=[Diagnostics.Stopwatch]::StartNew()
+while(![IO.File]::Exists($commit)){
+  if($main.HasExited -or $clock.Elapsed.TotalSeconds -ge 15){exit 14}
+  Start-Sleep -Milliseconds 80
+}
+[IO.File]::Delete($marker)
+[IO.File]::Delete($commit)
 if(!$main.WaitForExit(30000) -or !$launcher.WaitForExit(30000)){exit 2}
 $next=$null
 try {
-  Replace-Portable $original $expected
+  for($attempt=0;$attempt -lt 6;$attempt++){
+    try {Replace-Portable $original $expected;break}
+    catch [IO.IOException] {
+      if($attempt -ge 5 -or [IO.File]::Exists($old)){throw}
+      Start-Sleep -Milliseconds 600
+    }
+  }
   $next=Start-Portable
   $clock=[Diagnostics.Stopwatch]::StartNew()
   while($clock.Elapsed.TotalSeconds -lt 90){

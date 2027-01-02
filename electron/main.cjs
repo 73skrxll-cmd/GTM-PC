@@ -21,18 +21,20 @@ const appDialogs=require('./app-dialogs.cjs').createAppDialogs({ipcMain,getWindo
 const {createDiagnostics,createPeakTracker}=require('./diagnostics.cjs');
 const peaks=createPeakTracker();
 const sensors=require('./telemetry.cjs').createTelemetry({app,signal:readSignal});
-const gameLoad=require('./game-load.cjs').createGameLoad({read:sensors.read,signal:readSignal});
+const {createCpuMonitor,installDriver}=require('./cpu-monitor.cjs');
+const monitor=createCpuMonitor({app,signal:readSignal});
+async function readSensors(mode){
+ const data=await sensors.read(mode);
+ if((mode==='cpu'||mode==='load')&&monitor.active()){
+  const direct=await monitor.sample();
+  if(direct)return {...data,cpu:{...data.cpu,...direct}};
+ }
+ return data;
+}
+const gameLoad=require('./game-load.cjs').createGameLoad({read:readSensors,signal:readSignal});
 const fps=require('./fps-controller.cjs').createFpsController({app,onMemory:peaks.ingest,gameLoad});
 const trusted=event=>!!win&&!win.isDestroyed()&&event.sender===win.webContents&&event.senderFrame===win.webContents.mainFrame;
 
-ipcMain.handle('fps:measure',async(event,action)=>{
- if(!trusted(event)||!['begin','stop'].includes(action))throw Error('Недоступная проверка.');
- const state=await fps.status();
- if(action==='stop')gameLoad.stop();
- else if(state.enabled&&state.supported&&!readSignal.aborted)gameLoad.begin();
- else throw Error('Для проверки включите сбор FPS.');
- return fps.status();
-});
 ipcMain.handle('fps:status',event=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.status()});
 ipcMain.handle('fps:enabled',(event,enabled)=>{if(!trusted(event))throw Error('Недоступное окно.');return fps.setEnabled(enabled)});
 ipcMain.handle('fps:add-game',async event=>{if(!trusted(event))throw Error('Недоступное окно.');const choice=await dialog.showOpenDialog(win,{title:'Выберите EXE игры для статистики FPS',properties:['openFile'],filters:[{name:'Игра',extensions:['exe']}]});if(choice.canceled)return fps.status();const location=choice.filePaths[0];if(!(await fs.promises.stat(location)).isFile())throw Error('Файл недоступен.');return fps.addGame(location)});
@@ -131,7 +133,32 @@ ipcMain.handle('system',readHardware);
 
 ipcMain.handle('hardware:read',(event,mode)=>{
   if(!trusted(event)||process.platform!=='win32')throw Error('Доступно только в Windows.');
-  return sensors.read(mode);
+  return readSensors(mode);
+});
+ipcMain.handle('hardware:temperature',async event=>{
+ if(!trusted(event)||process.platform!=='win32'||process.arch!=='x64'||readSignal.aborted)throw Error('Недоступная проверка.');
+ if(optimizer.isRunning())return 'Завершите текущую операцию и повторите попытку.';
+ if(monitor.active())return (await monitor.sample())?'Температура доступна.':'Процессор не передал температуру.';
+ const {cpu}=await sensors.read('cpu');
+ if(cpu.temp)return 'Температура уже доступна.';
+ if(cpu.driver===null)return 'Не удалось проверить наличие PawnIO. Проверьте доступ Windows к датчикам.';
+ if(cpu.driver===false){
+  const sys=await system();
+  if(sys.architecture!=='x64'||!(Number(sys.build)>=17763))return 'Драйверу нужна Windows 10 версии 1809 или новее на x64.';
+  const {response}=await appDialogs.showMessageBox(win,{title:'Установить PawnIO для температуры CPU?',
+   message:'Это системный драйвер для чтения датчиков. Он останется в Windows после закрытия GTM PC.',
+   detail:'Откроется установщик PawnIO 2.2.0 с GitHub разработчика. Потребуется подтверждение Windows. Удалить драйвер можно в списке установленных приложений.',
+   buttons:['Отмена','Открыть установщик'],cancelId:0,defaultId:0});
+  if(response!==1||readSignal.aborted)return '';
+  try{await optimizer.exclusive('sensor-setup',()=>installDriver(app,readSignal))}
+  catch{return 'Установка отменена или не удалось проверить установщик PawnIO. Повторите попытку.'}
+  if(!(await sensors.read('cpu')).cpu.driver)return 'Windows пока не видит PawnIO. Завершите установку и повторите проверку.';
+ }
+ if(readSignal.aborted)return '';
+ try{
+  const result=await monitor.start();
+  return result?'Датчик подключён.':'Не удалось прочитать температуру CPU. Проверьте поддержку процессора и доступ к PawnIO.';
+ }catch(error){return error.message==='cancelled'?'Доступ к датчику отменён.':'Не удалось открыть встроенный модуль температуры.'}
 });
 ipcMain.handle('system:history',event=>{
   if(!trusted(event))throw Error('Недоступное окно.');

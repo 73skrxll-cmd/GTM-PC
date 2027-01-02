@@ -1,5 +1,5 @@
 'use strict';
-// An opt-in in-memory measurement. Bracket every sensor observation with two
+// A bounded background measurement for each foreground session. Bracket every sensor observation with two
 // foreground PresentMon snapshots from the same uninterrupted game and chain.
 function createGameLoad({read,now=Date.now,signal}){
  let phase='idle',samples=[],current=null,base=null,pending=null,token=0,deadline,activeMs=0;
@@ -16,6 +16,18 @@ function createGameLoad({read,now=Date.now,signal}){
   phase='waiting';current=null;activeMs=0;samples=[];base=null;pending=null;
   ++token;deadline=setTimeout(stop,10*60000);deadline.unref?.();
   return status();
+ }
+ function reset(){
+  stop();phase='idle';current=null;samples=[];activeMs=0;
+ }
+ function auto(data){
+  if(data.phase!=='watching'||signal.aborted||!Array.isArray(data.sessions))return;
+  const row=data.sessions.find(s=>s.alive&&s.foregroundOnly&&s.focused&&s.span&&s.chainKey&&s.count>0);
+  if(row&&row.id!==current?.id){
+   if(current)stop();
+   begin();
+  }
+  observe(data);
  }
  function observe(data){
   if(!['waiting','recording'].includes(phase))return;
@@ -47,6 +59,6 @@ function createGameLoad({read,now=Date.now,signal}){
     .then(value=>{if(batch===token&&base===next)next.point=value})
     .catch(()=>{}).finally(()=>{if(batch===token)pending=null});
  }
- return {observe,begin,stop,status,active:()=>phase==='waiting'||phase==='recording'};
+ return {observe,begin,stop,status,auto,reset,active:()=>phase==='waiting'||phase==='recording'};
 }
 module.exports={createGameLoad};

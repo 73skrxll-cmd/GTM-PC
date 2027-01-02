@@ -39,9 +39,9 @@ function createFpsController({app,onMemory=()=>{},gameLoad,platform=process.plat
  }
  function ingest(data){
    captureSessions=Array.isArray(data.sessions)?data.sessions:[];
-   if(enabled&&!shutdown&&gameLoad?.active()){
+   if(enabled&&!shutdown&&gameLoad){
      if(data.phase==='stopped'||data.phase==='error')gameLoad.stop();
-     else gameLoad.observe(data);
+     else gameLoad.auto(data);
    }
    for(const row of captureSessions)rememberIcon(row.gameId,row.location);
    store.ingest(captureSessions.filter(s=>s.foregroundOnly));
@@ -161,7 +161,7 @@ function createFpsController({app,onMemory=()=>{},gameLoad,platform=process.plat
   }
   store.finish();await store.save();phase='idle';message='';
  })().finally(()=>{stopping=null});return stopping}
- async function setEnabled(value){if(shutdown||!supported)return status();if(typeof value!=='boolean')throw Error('Недопустимое значение настройки.');await init();enabled=value;if(!enabled)gameLoad?.stop();await config();if(value){if(phase==='error')await stopCapture();await arm()}else{clearInterval(detector);detector=null;runningGames=[];await stopCapture()}return status()}
+ async function setEnabled(value){if(shutdown||!supported)return status();if(typeof value!=='boolean')throw Error('Недопустимое значение настройки.');await init();enabled=value;if(!enabled)gameLoad?.reset();await config();if(value){if(phase==='error')await stopCapture();await arm()}else{clearInterval(detector);detector=null;runningGames=[];await stopCapture()}return status()}
  async function addGame(location){if(shutdown||!supported)return status();const basename=path.win32.basename(location).toLowerCase();if(!/^[^<>:"/\\|?*\x00-\x1f]+\.exe$/.test(basename))throw Error('Нужен EXE игры.');if(!games.some(g=>g.exe===basename)){games.push({id:'custom-'+crypto.randomUUID().replaceAll('-',''),name:path.win32.basename(location).replace(/\.exe$/i,''),exe:basename});await config();if(enabled){await stopCapture();await detect()}}rememberIcon(games.find(g=>g.exe===basename).id,location);return status()}
  async function detect(){
   if(detecting||!enabled||shutdown||!supported)return;detecting=true;

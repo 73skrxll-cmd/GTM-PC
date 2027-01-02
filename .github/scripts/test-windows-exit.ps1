@@ -82,40 +82,28 @@ Test-GtmClose $second 0 -ImmediateRelaunch
 Move-Item -LiteralPath $second -Destination $first
 Write-Host 'PASS immediate close, repeated launch, delayed FPS startup and portable file moves.'
 
-# Use two byte-identical copies of the just-built portable. Exercise only this
-# job's own files on the disposable runner, with the real outer NSIS launcher.
-$updateDir = Join-Path $testDir.FullName '.gtm-update-abc123'
-$null = New-Item -ItemType Directory -Path $updateDir
-Copy-Item -LiteralPath $first -Destination (Join-Path $updateDir 'new.exe')
-$launcher = Start-Process -FilePath $first -PassThru
-$main = Wait-GtmWindow $launcher
-$env:GTM_UPDATE_EXE = $first
-$env:GTM_UPDATE_HASH = (Get-FileHash -LiteralPath $first).Hash.ToLowerInvariant()
-$env:GTM_UPDATE_DIR = $updateDir
-$env:GTM_UPDATE_PARENT = [string]$launcher.Id
-$env:GTM_UPDATE_PID = [string]$main.Id
-$env:GTM_UPDATE_VERSION = (Get-Content 'package.json' -Raw | ConvertFrom-Json).version
-$env:GTM_UPDATE_TOKEN = [guid]::NewGuid().ToString()
-$worker = Get-Content 'electron/replace-portable.ps1' -Raw
-$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($worker))
-$argList = @('-NoProfile','-NonInteractive','-WindowStyle','Hidden','-EncodedCommand',$encoded)
-$workerOut = Join-Path $testDir.FullName 'ready.log'
-$workerErr = Join-Path $testDir.FullName 'worker.log'
-$helper = Start-Process -FilePath 'powershell.exe' -ArgumentList $argList -PassThru -RedirectStandardOutput $workerOut -RedirectStandardError $workerErr
-$timeout = [Diagnostics.Stopwatch]::StartNew()
-while (!(Test-Path $workerOut) -or !(Select-String -Path $workerOut -Pattern 'GTM_READY' -Quiet)) {
-    if ($helper.HasExited -or $timeout.Elapsed.TotalSeconds -gt 25) {
-        Get-Content $workerErr
-        throw 'Portable update helper did not become ready.'
-    }
-    Start-Sleep -Milliseconds 100
-}
-if (!$main.CloseMainWindow() -or !$launcher.WaitForExit(18000)) { throw 'Portable did not close for update.' }
-if (!$helper.WaitForExit(100000) -or $helper.ExitCode -ne 0) {
-    Get-Content $workerErr
-    throw "Update helper exit code $($helper.ExitCode)."
-}
-if (Test-Path $updateDir) { throw 'New window did not acknowledge the update.' }
+# Start a test portable, install the production build through its Settings UI,
+# and require the new window to acknowledge replacement before passing.
+node .github/scripts/check-portable-upgrade.cjs $portable[0].FullName
+if ($LASTEXITCODE -ne 0) { throw 'In-app update test failed.' }
 $updated = Get-GtmProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -like '*GTM PC*' } | Select-Object -First 1
-if (!$updated -or $updated.Id -eq $main.Id -or !$updated.CloseMainWindow() -or !$updated.WaitForExit(12000)) { throw 'Updated window did not start or close.' }
+if (!$updated -or !$updated.CloseMainWindow() -or !$updated.WaitForExit(12000)) { throw 'Updated window did not start or close.' }
 Write-Host 'PASS portable EXE verified, replaced in the same folder and relaunched with acknowledgement.'
+
+# Load the exact packaged .NET Framework libraries on both Windows runners.
+# No driver installation, no elevation, no system changes.
+$root=(Resolve-Path 'release/win-unpacked/resources/cpu-monitor').Path
+$reader=(Resolve-Path 'electron/cpu-reader.ps1').Path
+$spec=(Resolve-Path 'shared/cpu-monitor.json').Path
+$testCpu=@"
+. '$reader'
+`$machine=Open-CpuMonitor '$root' (Get-Content -Raw -LiteralPath '$spec' | ConvertFrom-Json)
+try{
+  if(!`$machine.IsCpuEnabled -or `$machine.IsGpuEnabled){throw 'Wrong sensor group'}
+  foreach(`$chip in `$machine.Hardware){`$chip.Update()}
+}finally{`$machine.Close()}
+"@
+$encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($testCpu))
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded
+if ($LASTEXITCODE -ne 0) {throw 'Failed to load packaged CPU reader.'}
+Write-Host 'PASS built-in CPU reader on a system without PawnIO.'

@@ -32,6 +32,11 @@ if(!process.argv[2]){
 
 if(!process.argv[2]){
  const resources=path.join(path.dirname(executable),'resources');
+ for(const [name,sha] of Object.entries(require('../../shared/cpu-monitor.json'))){
+   const bytes=fs.readFileSync(path.join(resources,'cpu-monitor',name));
+   assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),sha,name);
+ }
+ for(const name of ['SOURCES','LICENSE','THIRD-PARTY-NOTICES','HIDSHARP','DOTNET'])assert.ok(fs.statSync(path.join(resources,'cpu-monitor',name+'.txt')).size>100);
  const asar=require('@electron/asar'),archive=path.join(resources,'app.asar');
  assert.ok(!fs.existsSync(path.join(resources,'blocking')),'Retired network tools must not ship');
  const names=asar.listPackage(archive).map(file=>file.replaceAll('\\','/'));
@@ -42,7 +47,7 @@ if(!process.argv[2]){
  }
  assert.ok(!names.some(file=>/\/(?:jet|gtm)(?:-[^/]+)?\.png$/i.test(file)), 'Retired 3D images are excluded');
  assert.ok(!names.some(file=>/^\/(?:dist\/)?assets\/(?:apps\/)?(?:vscode|wind)[.-]/i.test(file)),'Retired catalog and sound assets are excluded');
- for(const file of ['electron/portable-update.cjs','electron/update-public.pem.txt','electron/replace-portable.ps1','electron/system-history.cjs','electron/inventory.ps1','electron/hardware-state.cjs','electron/first-run.cjs','shared/applications.json','electron/app-installer.cjs','electron/optimizer-progress.cjs','electron/optimizer-ipc.cjs','electron/diagnostics.cjs','electron/game-power.cjs','electron/fps-benchmark.cjs','shared/benchmark.mjs','electron/game-tools.cjs','electron/nvidia-profile.cjs','shared/power-plans.json','electron/preload.cjs']){
+ for(const file of ['electron/cpu-reader.ps1','electron/cpu-monitor.cjs','electron/portable-update.cjs','electron/update-public.pem.txt','electron/replace-portable.ps1','electron/system-history.cjs','electron/inventory.ps1','electron/hardware-state.cjs','electron/first-run.cjs','shared/applications.json','electron/app-installer.cjs','electron/optimizer-progress.cjs','electron/optimizer-ipc.cjs','electron/diagnostics.cjs','electron/game-power.cjs','electron/fps-benchmark.cjs','shared/benchmark.mjs','electron/game-tools.cjs','electron/nvidia-profile.cjs','shared/power-plans.json','electron/preload.cjs']){
    assert.ok(fs.readFileSync(file).equals(asar.extractFile(archive,path.normalize(file))),file+' matches the tested catalog');
  }
  for(const sound of ['startup','tap','confirm','notification','error','selection','mismatch']){

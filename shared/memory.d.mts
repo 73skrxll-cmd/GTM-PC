@@ -1,4 +1,5 @@
 export type MemoryModule={
+ form?:number;kind?:number;ecc?:boolean;
  manufacturer?:string;
  partNumber?:string;
  capacityGiB?:number|null;

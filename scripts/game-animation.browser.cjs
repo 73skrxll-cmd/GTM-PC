@@ -153,6 +153,22 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   const r=b.getBoundingClientRect();
   return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
  })()`,'Welcome controls accept input after the introduction');
+ await evaluate(`(()=>{
+  const b=document.querySelector('.welcome .general-settings-button');
+  const r=b.getBoundingClientRect();
+  window.__touch=(type,dx=0)=>b.dispatchEvent(new PointerEvent(type,{bubbles:true,isPrimary:true,pointerType:'touch',pointerId:45,buttons:type==='pointerup'?0:1,clientX:r.x+r.width/2+dx,clientY:r.y+r.height/2}));
+  window.__touch('pointerdown');
+ })()`);
+ await waitFor("parseFloat(getComputedStyle(document.querySelector('.welcome .general-settings-button')).scale)>1.08",'Grow on press');
+ await evaluate("window.__touch('pointermove',90)");
+ await waitFor("parseFloat(getComputedStyle(document.querySelector('.welcome .general-settings-button')).translate)>4",'Button follows drag');
+ assert.ok(await evaluate("getComputedStyle(document.querySelector('.welcome .general-settings-button'),'::after').backgroundImage.includes('radial-gradient')"));
+ await evaluate("window.__touch('pointercancel')");
+ await waitFor("!document.querySelector('[data-pressing]')",'Button returns after cancellation');
+ await evaluate("window.__touch('pointerdown');window.__touch('pointerup')");
+ await waitFor("parseFloat(getComputedStyle(document.querySelector('.welcome .general-settings-button')).scale)>1.03",'Quick press remains visible');
+ await waitFor("!document.querySelector('[data-pressing]')",'Spring settles');
+ console.log('PASS elastic press, pointer tracking, highlight, cancellation and release');
  await evaluate(`document.body.offsetHeight;document.fonts.ready.then(()=>true)`);
  assert.equal(await evaluate(`document.body.textContent.includes('PC UTILITY')`),false);
  assert.ok(await evaluate(`!!document.querySelector('.welcome-emblem')`),await evaluate(`document.body.innerText.slice(0,2500)`));
@@ -956,7 +972,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await click('Оптимизация игр');await shot('ivory-games');
 
  // Navigation and bridge contain only the remaining sections.
- assert.deepEqual(await evaluate(`[...document.querySelectorAll('aside nav button')].map(b=>b.textContent.trim())`),['Система','Твики','Драйверы','Оптимизация игр','Полезные приложения']);
+ assert.deepEqual(await evaluate(`[...document.querySelectorAll('aside nav button')].map(b=>b.textContent.trim())`),['Система','Апгрейд системы','Твики','Драйверы','Оптимизация игр','Полезные приложения']);
  assert.equal(await evaluate(`Object.keys(window.lagophone).some(key=>key.startsWith('gamePing'))`),false);
  // A Windows profile with animations disabled must still see the launch sequence.
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
@@ -1110,49 +1126,47 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate("document.querySelector('.update-close').click();document.querySelector('[data-component=cpu]').click()");
  await waitFor("document.querySelector('#hardware-details')?.innerText.includes('4,5 ГГц')",'Actual clock');
  assert.ok(await evaluate("document.querySelector('#hardware-details').innerText.includes('59 °C')&&!document.querySelector('#hardware-details').innerText.includes('кадров')"));
- await evaluate("document.querySelector('.load-toggle').click()");
- await waitFor("!!document.querySelector('#load-analysis .sensor-chart')",'Shared live analysis');
+ assert.ok(await evaluate("!document.querySelector('.load-toggle,.sensor-chart,.game-measure,.update-trigger .lucide-chevron-down')"));
+ await evaluate("window.__thermal.cpu.temp=null;window.__thermal.cpu.driver=false;window.lagophone.enableTemperature=async()=>{window.__thermal.cpu.temp=63;window.__cpuCalls=(window.__cpuCalls||0)+1;return 'Датчик подключён.'}");
+ await waitFor("!!document.querySelector('.cpu-connect button')",'Offer built-in CPU reader');
+ assert.equal(await evaluate('window.__cpuCalls||0'),0);
+ await evaluate("document.querySelector('.cpu-connect button').click()");
+ await waitFor("document.querySelector('#hardware-details')?.innerText.includes('63 °C')",'Connected CPU');
+ assert.equal(await evaluate('window.__cpuCalls'),1);
  await evaluate("document.querySelector('[data-component=gpu]').click()");
  await waitFor("document.querySelector('#hardware-details').innerText.includes('66 °C')&&!document.querySelector('#hardware-details').innerText.includes('ГГц')",'Separate GPU temperature');
  await evaluate("document.querySelector('[data-component=storage]').click()");
  await waitFor("document.querySelectorAll('.sensor-disk').length===2",'Every disk');
  assert.deepEqual(await evaluate("[...document.querySelectorAll('.sensor-disk b')].map(b=>b.innerText)"),['Отличное','Плохое']);
  assert.ok(await evaluate("!document.querySelector('#hardware-details').innerText.includes('%')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
- await evaluate("document.querySelector('[data-component=cpu]').click()");
- await waitFor("!!document.querySelector('#load-analysis .pressure-tip')",'Persistent pressure',170);
- assert.ok(await evaluate(`document.querySelector('#hardware-details .sensor-chart').outerHTML===document.querySelector('#load-analysis .sensor-chart').outerHTML&&window.__reads.filter(m=>m==='load').length===5&&window.__reads.filter(m=>m==='gpu').length===0`),'Same chart and one reader');
- await evaluate("document.querySelector('.sensor-heading button').click();document.querySelector('.load-toggle').click()");
- const total=await evaluate("window.__reads.length");
- await delay(3300);
- assert.equal(await evaluate("window.__reads.length"),total,'Closing both panels stops sampling');
  await evaluate(`(()=>{
-   const fps=window.__fps;
-   fps.enabled=true;fps.supported=true;fps.measurement={phase:'idle',activeMs:0,samples:[]};
-   window.lagophone.measureLoad=async action=>{
-    window.__measureAction=action;
-    fps.measurement={phase:'waiting',activeMs:0,samples:[]};
-    return fps;
-   };
-   document.querySelector('.load-toggle').click();
-   window.dispatchEvent(new Event('focus'));
+  document.querySelector('.sensor-heading button').click();
+  Object.assign(window.__testHardware,{deviceType:'laptop',slots:1,memorySlots:2,memory:[{kind:26,form:12,capacityGiB:8,configuredSpeed:3200}],ram:8,volumes:[{drive:'C:',size:240,free:2,system:true}]});
+  window.lagophone.telemetry=async mode=>({at:Date.now(),disks:[{name:'SSD',grade:'normal'}]});
+  document.querySelector('[aria-label="Обновить данные"]').click();
  })()`);
- await waitFor("document.querySelector('.game-measure button')?.textContent==='Замерить в игре'",'Manual opt-in measurement');
- await evaluate("document.querySelector('.game-measure button').click();window.dispatchEvent(new Event('focus'))");
- await waitFor("window.__measureAction==='begin'&&!!document.querySelector('.game-measure progress')",'Waiting for the game');
+ await click('Апгрейд системы');
+ await waitFor("document.querySelector('.upgrade [data-tip=ram]')?.innerText.includes('8 ГБ DDR4 SO-DIMM')",'One verified slot on a laptop');
+ assert.ok(await evaluate("!!document.querySelector('[data-tip=space]')&&!document.querySelector('.game-measure,.sensor-chart,.load-toggle')"));
  await evaluate(`(()=>{
-   window.__fps.measurement={phase:'complete',activeMs:60000,name:'Test Game',samples:Array.from({length:30},(_,i)=>({fps:i===7?48:122,ms:2000,at:Date.now()+i*2000,point:window.__thermal}))};
-   window.dispatchEvent(new Event('focus'));
+  const gpu={name:'NVIDIA GeForce RTX 3060',load:99};
+  window.__fps.enabled=true;
+  window.__fps.measurement={phase:'complete',name:'Test Game',activeMs:60000,samples:Array.from({length:30},(_,i)=>({fps:i<6?48:122,ms:2000,at:Date.now()+i*2000,point:{cpu:{load:35,peak:70},gpu:[{...gpu,load:i<6?99:55}],ram:52,disks:[]}}))};
+  window.dispatchEvent(new Event('focus'));
  })()`);
- await waitFor("document.querySelector('.game-result')?.textContent.includes('48 FPS')",'Matched FPS and hardware');
- assert.equal(await evaluate("document.querySelectorAll('.sample-log [data-dip=true]').length"),1);
- assert.ok(await evaluate("document.querySelector('.sample-log [data-dip=true]').textContent.includes('4,5 ГГц')"));
+ await waitFor("!!document.querySelector('[data-tip=settings]')",'Mobile GPU remains in place');
+ assert.ok(await evaluate("!document.querySelector('[data-tip=graphics],[data-tip=processor]')"));
+ await evaluate("Object.assign(window.__testHardware,{deviceType:'desktop',board:'B550',gpu:['NVIDIA GeForce RTX 3060']});document.querySelector('[aria-label=\"Обновить данные\"]').click()");
+ await waitFor("!!document.querySelector('[data-tip=graphics]')",'Desktop supports conditional GPU advice');
+ assert.ok(await evaluate("!document.querySelector('.upgrade').innerText.includes('%')&&document.documentElement.scrollWidth<=document.documentElement.clientWidth"));
+ console.log('PASS automatic upgrade advice, mobile exclusions, free space and CPU consent');
  await evaluate("sessionStorage.setItem('mock-release','error')");
  await relaunchFirst();
  await waitFor("window.__state.phase==='error'",'Background check offline');
  assert.equal(await evaluate("!!document.querySelector('.update-notice')"),false);
  await evaluate("document.querySelector('.update-trigger').click()");
  await waitFor("document.querySelector('.update-notice')?.innerText.includes('Отключена сеть')",'Manual check explains offline status');
- console.log('PASS: nonblocking update announcement, resume, shared progress, hardware and sustained load');
+ console.log('PASS: nonblocking update announcement, resume, shared progress and CPU temperature');
  console.log('PASS: first run, close, Esc, skip, reopen, exclusions, double click, progress and reload');
  console.log('PASS: intro, artwork, quiet sounds, navigation, persistent game profiles, targeted repair and removal, FPS, driver recommendations, tweaks, activity, themes and OS selection');
 })().catch(e=>{console.error(e);if(process.env.GITHUB_ACTIONS)console.log('::error title=Browser assertion details::'+String(e.stack||e).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A'));process.exitCode=1}).finally(()=>{clearTimeout(deadline);ws?.close();browser.kill('SIGKILL');server.kill();console.log('Browser snapshots: '+output)});

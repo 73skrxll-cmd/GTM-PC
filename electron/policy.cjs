@@ -1,5 +1,6 @@
 const apps = require('../shared/applications.json');
 const links = {
+  releases: 'https://github.com/73skrxll-cmd/GTM-PC/releases',
   lhm: 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases',
   crystaldisk: 'https://crystalmark.info/en/software/crystaldiskinfo/',
   nvidia: 'https://www.nvidia.com/en-us/software/nvidia-app/',

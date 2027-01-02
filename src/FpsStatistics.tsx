@@ -101,11 +101,6 @@ export function FpsStatistics({state,busy,error,onAddGame,onSettings}:{state:Fps
         </dl>
         <p className="fps-duration"><Clock3 size={15}/>В игре · {duration(game.durationMs)}</p>
         <SessionComparison game={game}/>
-        {state.measurement?.session===game.id&&<button className="button secondary" onClick={()=>{
-          const toggle=document.querySelector<HTMLButtonElement>('.load-toggle');
-          if(toggle?.getAttribute('aria-expanded')==='false')toggle.click();
-          toggle?.focus({preventScroll:true});toggle?.scrollIntoView({block:'start'});
-        }}>Открыть разбор нагрузки</button>}
         <button className="button secondary" onClick={()=>setExpanded(current?null:game.gameId)} aria-expanded={current}>
           {current?'Скрыть график':'За последние 7 дней'}
         </button>

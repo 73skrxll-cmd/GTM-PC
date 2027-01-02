@@ -87,31 +87,51 @@ function portablePath(app){
   return file;
 }
 function startInstaller(exe,folder,release,signal){
-  // Encoded script is fixed application code. All paths travel as data.
   const body=readFileSync(join(__dirname,'replace-portable.ps1'),'utf8').replace(/^\uFEFF/,'');
+  const token=randomUUID();
   const env={...windowsPowerShellEnvironment(),GTM_UPDATE_EXE:exe,GTM_UPDATE_DIR:folder,
     GTM_UPDATE_PARENT:String(process.ppid),GTM_UPDATE_PID:String(process.pid),GTM_UPDATE_HASH:release.sha,
-    GTM_UPDATE_VERSION:release.version,GTM_UPDATE_TOKEN:randomUUID()};
+    GTM_UPDATE_VERSION:release.version,GTM_UPDATE_TOKEN:token};
+  // Detached Windows processes need not have usable console handles. A
+  // per-attempt marker is independent of stdout encoding and pipe lifetimes.
+  const marker=join(folder,'preflight-'+token);
   return new Promise((resolve,reject)=>{
     const child=spawn(windowsPowerShellExecutable(),[...workerArgs,'-EncodedCommand',Buffer.from(body,'utf16le').toString('base64')],{
-      env,cwd:dirname(exe),windowsHide:true,detached:true,stdio:['ignore','pipe','ignore']
+      env,cwd:dirname(exe),windowsHide:true,detached:true,stdio:'ignore'
     });
-    let text='',done=false;
-    const fail=()=>{
+    let timer,done=false;
+    const finish=(reason,discard=false)=>{
       if(done)return;
-      done=true;clearTimeout(timer);child.kill();
-      reject(Error('Не удалось подготовить замену файла. Проверьте права на папку и запустите переносной EXE заново.'));
+      done=true;clearTimeout(timer);clearTimeout(timeout);
+      signal.removeEventListener('abort',cancel);
+      if(reason){
+        if(child.exitCode===null)child.kill();
+        reject(Object.assign(Error(reason),{discard}));
+      }else{child.unref();resolve()}
     };
-    const timer=setTimeout(fail,20000);
-    child.once('error',fail);
-    child.once('exit',fail);
-    child.stdout.on('data',data=>{
-      text+=data.toString();
-      if(done||!text.includes('GTM_READY'))return;
-      if(signal.aborted)return fail();
-      done=true;clearTimeout(timer);
-      child.stdout.destroy();child.unref();resolve();
-    });
+    const cancel=()=>finish('Установка отменена.');
+    const timeout=setTimeout(()=>finish('Проверка заняла больше минуты. Повторите установку.'),60000);
+    async function poll(exited=false){
+      if(done)return;
+      const result=await fs.readFile(marker,'utf8').catch(()=>null);
+      if(done)return;
+      if(result==='ready'&&!exited&&child.exitCode===null&&!signal.aborted){
+        // The helper waits for our explicit commit. A failed/timed out
+        // preflight must not replace the file on a later normal close.
+        try{await fs.writeFile(join(folder,'commit-'+token),'ok',{flag:'wx'})}
+        catch{return finish('Нет доступа к папке обновления. Переместите EXE в личную папку.')}
+        return finish();
+      }
+      if(result==='launcher')return finish('Не удалось определить запущенный EXE. Запустите GTM PC из локальной папки.');
+      if(result==='invalid')return finish('Файл изменён или удалён. Скачайте обновление заново.',true);
+      if(result==='locked')return finish('Нет доступа к EXE. Закройте другие копии GTM PC и повторите установку.');
+      if(exited)return finish('Windows остановила подготовку обновления. Повторите попытку или откройте выпуск на GitHub.');
+      timer=setTimeout(()=>void poll(),120);
+    }
+    child.once('error',()=>finish('Windows не запустила помощник обновления. Откройте выпуск на GitHub.'));
+    child.once('exit',()=>void poll(true));
+    signal.addEventListener('abort',cancel,{once:true});
+    if(signal.aborted)cancel();else void poll();
   });
 }
 function registerUpdater({app,ipcMain,trusted,readSignal,optimizer,busy,quit}){
@@ -159,6 +179,10 @@ function registerUpdater({app,ipcMain,trusted,readSignal,optimizer,busy,quit}){
       quit();
       return state;
     }catch(error){
+      if(action==='install'&&!handedOff&&!signal.aborted&&!error.discard){
+        const message=/^[А-ЯЁ]/.test(error.message)?error.message:'Не удалось запустить установку. Повторите попытку.';
+        return emit(event,available('ready',{message,retry:true}));
+      }
       await cleanup();
       if(action==='check'&&state.phase==='available'&&selected&&!String(error.message).includes('Подпись'))
         return emit(event,available());

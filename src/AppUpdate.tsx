@@ -1,11 +1,11 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
-import {ArrowDownToLine,CheckCircle2,ChevronDown,Download,RefreshCw,X} from 'lucide-react';
+import {ArrowDownToLine,CheckCircle2,Download,RefreshCw,X} from 'lucide-react';
 import {version} from '../package.json';
 import './update.css';
 
 export type UpdateState={
  phase:'idle'|'unsupported'|'checking'|'available'|'downloading'|'ready'|'installing'|'current'|'error';
- version?:string; size?:number; percent?:number; message?:string;
+ version?:string; size?:number; percent?:number; retry?:boolean; message?:string;
 };
 type Action='status'|'check'|'download'|'cancel'|'install';
 const dismissedKey='gtm-update-postponed';
@@ -71,7 +71,7 @@ export function useAppUpdate(active:boolean){
   if(['idle','error','current'].includes(phase))void request('check');
  }
  const checking=phase==='checking',downloading=phase==='downloading';
- const label=checking||downloading?'Отменить':phase==='available'?'Скачать':phase==='ready'?'Обновить и перезапустить':phase==='installing'?'Установка…':'Проверить';
+ const label=checking||downloading?'Отменить':phase==='available'?'Скачать':phase==='ready'?(state.retry?'Повторить установку':'Обновить и перезапустить'):phase==='installing'?'Установка…':'Проверить';
  const message=state.message||({
   idle:'Проверяем новые версии при открытии и каждый час.',checking:'Проверяем выпуски на GitHub…',
   unsupported:'Встроенное обновление доступно в переносной сборке Windows x64.',
@@ -91,6 +91,9 @@ function ActionButton({update:u}:Props){
  return <button className={'button '+(['available','ready'].includes(u.state.phase)?'primary':'secondary')}
    disabled={u.state.phase==='installing'} onClick={u.act}>{u.state.phase==='available'&&<Download size={15}/>}{u.label}</button>;
 }
+function Recovery({update:u}:Props){
+ return u.state.retry?<button type="button" className="sensor-link" onClick={()=>void window.lagophone?.open('releases')}>Открыть выпуски на GitHub</button>:null;
+}
 function Progress({update:{state}}:Props){
  return state.phase==='downloading'?<progress value={state.percent} max={100} aria-label="Загрузка GTM PC"/>:null;
 }
@@ -100,7 +103,6 @@ export function UpdateTrigger({update:u}:Props){
  return <button className="update-trigger" data-highlight={u.hasUpdate} onClick={u.toggle}
    aria-expanded={u.visible} aria-controls="app-update-notice" title={'GTM PC '+version+' · '+u.message}>
    <ArrowDownToLine size={16}/><span>{phase==='downloading'?percent+' %':phase==='ready'?'Установить':u.hasUpdate?'Обновить':'Обновления'}</span>
-   <ChevronDown size={13}/>
  </button>;
 }
 export function UpdateNotice({update:u}:Props){
@@ -108,13 +110,13 @@ export function UpdateNotice({update:u}:Props){
  if(!u.supported||!u.visible)return null;
  const title=({idle:'Обновления GTM PC',unsupported:'Обновления GTM PC',checking:'Проверяем обновления',
   current:'Установлена последняя версия',available:'Вышло обновление GTM PC',downloading:'Скачиваем обновление',
-  ready:'Обновление готово к установке',installing:'Обновляем GTM PC',error:'Не удалось обновить GTM PC'})[phase];
+  ready:u.state.retry?'Не удалось запустить установку':'Обновление готово к установке',installing:'Обновляем GTM PC',error:'Не удалось обновить GTM PC'})[phase];
  const Icon=phase==='ready'||phase==='current'?CheckCircle2:phase==='checking'?RefreshCw:Download;
  return <section className="update-notice" id="app-update-notice" aria-label="Обновление GTM PC" data-highlight={u.hasUpdate}>
   <span className="update-symbol"><Icon size={24} className={phase==='checking'?'spin':''}/></span>
   <div className="update-copy">
    <h2 role="status">{title}</h2>
-   <p>{phase==='current'?'Установлена версия '+version+'.':u.message}</p><Progress update={u}/>
+   <p>{phase==='current'?'Установлена версия '+version+'.':u.message}</p><Progress update={u}/><Recovery update={u}/>
   </div>
   <div className="update-buttons"><ActionButton update={u}/>
    {phase==='available'||phase==='ready'?<button className="button secondary" onClick={u.hide}>Позже</button>:null}
@@ -126,7 +128,7 @@ export function AppUpdate({update:u}:Props){
  if(!window.lagophone?.updateApp)return null;
  return <section className="settings-row app-update" aria-label="Обновление GTM PC">
   <div><RefreshCw className={u.state.phase==='checking'?'spin':''} size={20}/>
-   <span><b>Обновление GTM PC · {version}</b><small role="status">{u.message}</small><Progress update={u}/></span>
+   <span><b>Обновление GTM PC · {version}</b><small role="status">{u.message}</small><Progress update={u}/><Recovery update={u}/></span>
   </div>
   {u.supported&&<ActionButton update={u}/>}
  </section>;

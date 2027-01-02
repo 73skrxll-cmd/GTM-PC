@@ -52,6 +52,12 @@ function Read-Processor {
       if($clock.CurrentClockSpeed -gt 0){$row.mhz=[int]$clock.CurrentClockSpeed;$row.estimated=$true}
     }catch{}
   }
+  try{
+    $key=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\PawnIO')
+    if($key){
+      try{$row.driver=([version]$key.GetValue('DisplayVersion') -ge [version]'2.0')}finally{$key.Dispose()}
+    }else{$row.driver=$false}
+  }catch{}
   $thermal=Read-Temperature 'cpu'
   if($thermal){$row.temp=$thermal.temp;$row.source=$thermal.source}
   return $row

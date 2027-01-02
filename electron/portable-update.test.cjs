@@ -58,7 +58,7 @@ test('production replacement and rollback preserve the old file, refuse tamperin
  const folder=await fs.mkdtemp(path.join(os.tmpdir(),'gtm-replace-'));
  t.after(()=>fs.rm(folder,{recursive:true,force:true}));
  const worker=await fs.readFile(path.join(__dirname,'replace-portable.ps1'),'utf8');
- const definitions=worker.replace(/^\uFEFF/,'').split('$launcher=Get-Process')[0];
+ const definitions=worker.replace(/^\uFEFF/,'').split('$marker=')[0];
  const fixture=definitions+`
  [IO.File]::WriteAllText($exe,'previous')
  [IO.File]::WriteAllText($new,'next')

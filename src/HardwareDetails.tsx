@@ -1,6 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef} from 'react';
 import {MemoryLoad,type Overview} from './Diagnostics';
-import {Processor,Graphics,Storage,Bottlenecks,useSensors} from './Sensors';
+import {Processor,Graphics,Storage,useSensors} from './Sensors';
 import {Info,X} from 'lucide-react';
 import type {System} from './main';
 import {memoryReport} from '../shared/memory.mjs';
@@ -28,12 +28,10 @@ function MemoryDetails({system}:{system:System}){
  </>;
 }
 
-export function HardwareDetails({system,selection,overview,onClose,fps}:{fps:import('./bridge').FpsState|null;overview?:Overview|null;system:System;selection:{component:string;request:number}|null;onClose:()=>void}){
+export function HardwareDetails({system,selection,overview,onClose}:{overview?:Overview|null;system:System;selection:{component:string;request:number}|null;onClose:()=>void}){
  const ref=useRef<HTMLDivElement>(null);
- const [expanded,setExpanded]=useState(false);
  const component=selection?.component;
- const measuring=fps?.measurement?.phase==='recording';
- const sensors=useSensors(system,component,expanded,measuring);
+ const sensors=useSensors(system,component);
  useEffect(()=>{if(selection){ref.current?.scrollIntoView({block:'center',behavior:'auto'});ref.current?.focus({preventScroll:true})}},[selection]);
  return <>
   <div id="hardware-details" ref={ref} tabIndex={-1} className={component?'hardware-details':''}>{component&&<>
@@ -48,6 +46,5 @@ export function HardwareDetails({system,selection,overview,onClose,fps}:{fps:imp
    {component==='board'&&<p>{[system.vendor,system.board,system.boardVersion,system.bios&&'BIOS '+system.bios].filter(Boolean).join(' · ')||'Нет данных'}</p>}
    {component==='os'&&<p>{[system.os,system.build&&'Сборка '+system.build,system.architecture!=='unknown'&&system.architecture,system.uptime!=null&&'Время работы — '+system.uptime+' ч'].filter(Boolean).join(' · ')||'Нет данных'}</p>}
   </>}</div>
-  {window.lagophone?.telemetry&&!system.demo&&<Bottlenecks fps={fps} expanded={expanded} toggle={()=>setExpanded(v=>!v)} sensors={sensors}/>}
  </>;
 }

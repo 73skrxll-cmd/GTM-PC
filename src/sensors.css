@@ -1,4 +1,4 @@
-.sensor-heading,.sensor-device,.sensor-disk,.sensor-tools,.load-toggle {display:flex;align-items:center;justify-content:space-between;gap:14px}
+.sensor-heading,.sensor-device,.sensor-disk,.sensor-tools {display:flex;align-items:center;justify-content:space-between;gap:14px}
 .sensor-heading button,.sensor-link {display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:12px;padding:4px}
 .sensor-link {text-decoration:underline;text-underline-offset:3px}
 .sensor-link:hover,.sensor-heading button:hover {color:var(--neutral)}
@@ -6,44 +6,18 @@
 .sensor-facts {display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:17px 0}
 .sensor-fact {display:grid;gap:5px;padding:13px 15px;border-radius:8px;background:var(--accent-panel)}
 .sensor-fact b {font-weight:620;font-size:21px;letter-spacing:-.7px}
-.sensor-fact span,.sensor-fact small,.sensor-chart small,.sensor-disk small {display:block;font-size:11.5px;line-height:1.55;color:var(--muted)}
+.sensor-fact span,.sensor-fact small,.sensor-disk small {display:block;font-size:11.5px;line-height:1.55;color:var(--muted)}
 .sensor-device,.sensor-disk {padding:15px 0;overflow-wrap:anywhere}
 .sensor-device .sensor-fact {min-width:170px}
 .sensor-device strong,.sensor-disk strong {font-size:14px;font-weight:600;line-height:1.6}
-.sensor-disk+.sensor-disk,.sensor-tools,.sensor-chart {border-top:1px solid var(--line)}
+.sensor-disk+.sensor-disk,.sensor-tools {border-top:1px solid var(--line)}
 .sensor-tools {padding-top:12px;flex-wrap:wrap}
 .sensor-disk b {color:var(--muted);font-weight:600;white-space:nowrap;display:flex;align-items:center;gap:8px}
 .sensor-disk b::before {content:'';width:7px;height:7px;border-radius:50%;background:currentColor}
 .sensor-disk:is([data-grade=excellent],[data-grade=normal]) b {color:#81d9b4}
 .sensor-disk[data-grade=critical] b {color:#ff9797}
-.sensor-disk[data-grade=poor] b,.sensor-chart[data-level=pressure] :is(svg,small),.pressure-tip b {color:#efc16b}
+.sensor-disk[data-grade=poor] b {color:#efc16b}
 [data-theme=white] .sensor-disk:is([data-grade=excellent],[data-grade=normal]) b {color:#136245}
 [data-theme=white] .sensor-disk[data-grade=critical] b {color:#a32a32}
-[data-theme=white] :is(.sensor-disk[data-grade=poor] b,.sensor-chart[data-level=pressure] :is(svg,small),.pressure-tip b) {color:#855307}
-.sensor-chart {display:grid;align-items:center;grid-template-columns:minmax(0,1fr) minmax(110px,32%) 72px;gap:14px;padding:11px 0;font-size:13px;overflow-wrap:anywhere}
-.sensor-chart svg {width:100%;height:36px;color:var(--muted)}
-.sensor-chart b {text-align:right;font-size:15px;white-space:nowrap}
-.sensor-chart small,.sensor-disk small {margin-top:4px}
-.load-panel {margin:16px 0 0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
-.load-toggle {width:100%;padding:17px 20px;text-align:left}
-.load-toggle strong {font-size:14px;font-weight:600}
-.load-toggle span {margin-left:auto;font-size:12px;color:var(--muted)}
-.load-toggle[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
-#load-analysis {padding:0 20px 16px}
-#load-analysis p,#load-analysis summary {font-size:12px;line-height:1.6;color:var(--muted);margin:0 0 12px}
-#load-analysis .pressure-tip {color:var(--neutral)}
-#load-analysis summary {margin:12px 0;cursor:pointer}
-.game-measure {padding:14px 16px;margin-bottom:16px;background:var(--accent-panel);border:1px solid var(--line);border-radius:8px}
-.game-measure .sensor-heading {margin-bottom:8px}
-.game-measure progress {width:100%;height:6px;accent-color:var(--neutral)}
-.game-measure .button {padding-inline:13px}
-.game-result b {display:block;margin:10px 0}
-.sample-log {max-height:270px;overflow:auto}
-.sample-log table {width:100%;font-size:11.5px;border-collapse:collapse;text-align:left}
-.sample-log :is(th,td) {border-bottom:1px solid var(--line);padding:9px 7px;line-height:1.55}
-.sample-log th {position:sticky;top:0;background:var(--accent-panel);color:var(--muted)}
-.sample-log td:not(:nth-child(4)) {white-space:nowrap}
-.sample-log td small {display:block;font-size:11px;color:var(--muted)}
-.sample-log tr[data-dip=true] {background:var(--accent-bg)}
-.sample-log tr[data-dip=true] td:nth-child(2) {font-weight:750}
-.load-toggle {scroll-margin-top:44px}
+[data-theme=white] :is(.sensor-disk[data-grade=poor] b) {color:#855307}
+.cpu-connect .button { margin:8px 0;font-size:12px }

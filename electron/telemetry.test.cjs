@@ -114,7 +114,7 @@ test('production sampler starts, reads and stops with optional hardware counters
  assert.ok(Number.isFinite(data.at));assert.ok(!data.cpu.temp||data.cpu.temp<=135);
  assert.ok(Array.isArray((await reader.read('storage')).disks));
 });
-test('game measurement is opt-in, bracketed by matching foreground frames, independent of game switches and bounded to 60 seconds',async t=>{
+test('game measurement is bracketed by matching foreground frames, independent of game switches and bounded to 60 seconds',async t=>{
  const controller=new AbortController();
  t.after(()=>controller.abort());
  let now=Date.now(),reads=0;
@@ -152,4 +152,64 @@ test('load correlations need repeated low-FPS intervals and a different pattern 
  const missing=make(3);missing[2].point.cpu.load=null;
  assert.deepEqual(gameAnalysis(missing).matches,[]);
  assert.equal(gameAnalysis([{fps:100,point:{disks:[]}},{fps:120,point:{disks:[]}}]).median,110);
+});
+test('upgrade advice covers full volumes, module shape and limits, soldered/nonreplaceable devices and repeated game dips',async()=>{
+ const {recommendations}=await import('../shared/upgrade.mjs');
+ const ram={kind:26,form:12,configuredSpeed:3200,capacityGiB:8};
+ const system={deviceType:'laptop',memory:[ram],memorySlots:2,ram:8,slots:1,memoryLimitGB:32,board:'B550',cpu:'CPU',gpu:['NVIDIA GeForce GTX 1660 SUPER'],volumes:[{drive:'C:',size:220,free:2,system:true}]};
+ const samples=Array.from({length:30},(_,i)=>({fps:i<6?45:126,point:{cpu:{load:40,peak:58,temp:60},gpu:[{name:system.gpu[0],load:i<6?99:55}],ram:59,disks:[]}}));
+ const game={samples,phase:'complete',name:'Test'};
+ const cards=(data={},measure=game,health)=>recommendations({...system,...data},measure,health).cards;
+ const get=(id,data,measure,health)=>cards(data,measure,health).find(c=>c.id===id);
+ assert.match(get('ram').title,/8 ГБ DDR4 SO-DIMM/);
+ assert.equal(get('space').action,'storage');
+ assert.ok(get('settings'));assert.ok(!get('graphics'));
+ for(const patch of [{memorySlots:1},{memorySlots:undefined},{memoryLimitGB:8},{memory:[{...ram,form:14}]},{memory:[{...ram,kind:35}]},{memory:[{...ram,ecc:true}]},{deviceConflict:true}]){
+  assert.doesNotMatch(get('ram',patch)?.title||'',/Добавьте/);
+ }
+ const desktop={deviceType:'desktop'};
+ assert.ok(get('graphics',desktop));
+ for(const deviceType of ['all-in-one','laptop','mini-pc','unknown'])assert.ok(!get('graphics',{deviceType}));
+ assert.ok(!get('graphics',{...desktop,deviceConflict:true}));
+ assert.ok(!get('graphics',{...desktop,board:''}));
+ assert.ok(!get('graphics',desktop,{...game,phase:'partial'}));
+ assert.ok(!get('graphics',desktop,{...game,samples:samples.map(s=>({...s,fps:120}))}));
+ const bad=cards(desktop,game,{disks:[{name:'SSD',grade:'critical'}]});
+ assert.equal(bad[0].id,'backup');assert.ok(!bad.some(c=>['space','graphics'].includes(c.id)));
+ const cpu={...game,samples:samples.map((s,i)=>({...s,point:{...s.point,cpu:{load:i<6?99:60,peak:82},gpu:[{name:system.gpu[0],load:52}]}}))};
+ assert.ok(!get('processor',system,cpu));assert.match(get('processor',desktop,cpu).check,/BIOS.*VRM/);
+ assert.ok(!get('space',{volumes:[{drive:'C:',size:240,free:100}]}));
+});
+test('automatic analysis reads only active foreground games and stops after a minute or opt-out',async()=>{
+ let time=Date.now(),count=0;
+ const ctrl=new AbortController();
+ const g=require('./game-load.cjs').createGameLoad({signal:ctrl.signal,now:()=>time,read:async()=>{count++;return {at:time+5}}});
+ async function emit(focused,id='one'){
+  time+=2000;
+  const stamp=new Date(time).toISOString();
+  g.auto({phase:'watching',updatedAt:stamp,sessions:[{alive:true,focused,id,gameId:id,foregroundOnly:true,chainKey:'a',span:'one',lastAt:stamp,count:Math.floor(time/10),sumMs:time}]});
+  await new Promise(resolve=>setImmediate(resolve));
+ }
+ await emit(false);assert.equal(count,0);
+ await emit(true);await emit(false);await emit(true);
+ assert.equal(g.status().activeMs,0);
+ for(let i=0;i<32;i++)await emit(true);
+ assert.equal(g.status().phase,'complete');const done=count;
+ await emit(true);assert.equal(count,done);
+ await emit(true,'two');assert.equal(g.status().session,'two');assert.equal(g.status().activeMs,0);
+ g.reset();assert.equal(g.status().phase,'idle');ctrl.abort();await emit(true);assert.equal(g.status().phase,'idle');
+});
+test('built-in CPU reader accepts only valid package/core values and uses a pinned library set',{skip:!pwsh},()=>{
+ const {reading}=require('./cpu-monitor.cjs');
+ for(const sensor of ['CPU Package','Core (Tctl/Tdie)','Core (Tdie)'])assert.equal(reading(JSON.stringify({sensor,value:66})).temp,66);
+ for(const msg of ['','bad','{"sensor":"GPU Core","value":79}','{"sensor":"CPU Package","value":0}','{"sensor":"Core Max","value":155}'])assert.equal(reading(msg),null);
+ const command=`$ErrorActionPreference='Stop'
+ . '${path.join(__dirname,'cpu-reader.ps1').replaceAll("'","''")}'
+ $src=@([pscustomobject]@{SensorType='Temperature';Name='GPU Core';Value=72},[pscustomobject]@{SensorType='Clock';Name='CPU Package';Value=70},[pscustomobject]@{SensorType='Temperature';Name='Core (Tdie)';Value=69})
+ $val=Get-CpuTemperature $src
+ if($val.value -ne 69){throw 'Mixed sensors'}
+ if(Get-CpuTemperature ($src+$src)){throw 'Multiple packages'}
+ [Console]::WriteLine('PASS')`;
+ const raw=execFileSync(pwsh,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{timeout:30000,env,encoding:'utf8'});
+ assert.match(raw,/PASS/);
 });

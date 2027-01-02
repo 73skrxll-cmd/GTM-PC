@@ -1,13 +1,5 @@
 const fs=require('node:fs');
 const {spawnSync}=require('node:child_process');
-if(process.env.GITHUB_ACTIONS==='true'&&process.platform==='win32'){
- const diagnostic=spawnSync(process.execPath,['.github/scripts/check-portable-upgrade.cjs'],{encoding:'utf8',timeout:290000});
- console.log(diagnostic.stdout,diagnostic.stderr);
- const message=(diagnostic.stdout+diagnostic.stderr).slice(-2000).replaceAll('%','%25').replaceAll('\r','%0D').replaceAll('\n','%0A');
- console.log('::notice title=Beta 5 update::'+message);
- // On this empty runner only, close the UI relaunched without a test port.
- spawnSync('powershell.exe',['-NoProfile','-Command',"$p=Get-Process -Name 'GTM PC' -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0;foreach($w in $p){$null=$w.CloseMainWindow();$null=$w.WaitForExit(20000)}"]);
-}
 const file='test-output.log',fd=fs.openSync(file,'w');
 let result;
 try{result=spawnSync(process.platform==='win32'?'cmd.exe':'npm',process.platform==='win32'?['/d','/s','/c','npm test']:['test'],{stdio:['inherit',fd,fd],env:process.env})}finally{fs.closeSync(fd)}

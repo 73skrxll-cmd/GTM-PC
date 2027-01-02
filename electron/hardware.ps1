@@ -46,7 +46,24 @@ $bios=$null
 try{$bios=(Get-CimInstance Win32_BIOS -Property SMBIOSBIOSVersion | Select-Object -First 1).SMBIOSBIOSVersion}catch{}
 $architecture=if(![Environment]::Is64BitOperatingSystem){'x86'}elseif($cpu.Architecture -eq 12){'arm64'}elseif($cpu.Architecture -eq 9){'x64'}else{'unknown'}
 $controllers=@(Read-Source 'gpu' { Get-CimInstance Win32_VideoController })
-$ram=@(Read-Source 'memory' { Get-CimInstance Win32_PhysicalMemory -Property Manufacturer,PartNumber,Capacity,ConfiguredClockSpeed,Speed })
+$ram=@(Read-Source 'memory' { Get-CimInstance Win32_PhysicalMemory -Property Manufacturer,PartNumber,Capacity,ConfiguredClockSpeed,Speed,FormFactor,SMBIOSMemoryType,DataWidth,TotalWidth })
+$memorySlots=$null
+$limitGB=$null
+try{
+ $arrays=@(Get-CimInstance Win32_PhysicalMemoryArray | Where-Object {$_.Use -eq 3})
+ if($arrays.Count -eq 1){
+  $memorySlots=[int]$arrays[0].MemoryDevices
+  $maxKB=if($arrays[0].MaxCapacityEx -gt 0){$arrays[0].MaxCapacityEx}else{$arrays[0].MaxCapacity}
+  if($maxKB -gt 0 -and $maxKB -lt 2147483648){$limitGB=[math]::Floor($maxKB/1MB)}
+ }
+}catch{}
+$volumes=@(Read-Source 'volumes' {
+ Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -Property DeviceID,Size,FreeSpace | ForEach-Object {
+  if($_.DeviceID -match '^[A-Z]:$' -and $_.Size -gt 0 -and $null -ne $_.FreeSpace){
+   @{drive=$_.DeviceID;size=[math]::Round($_.Size/1GB,2);free=[math]::Round($_.FreeSpace/1GB,2);system=$_.DeviceID -eq $env:SystemDrive}
+  }
+ }
+})
 $disk=@()
 try {
   $disk=@(Get-PhysicalDisk -ErrorAction Stop | ForEach-Object {
@@ -97,9 +114,10 @@ try { $boot=$os.LastBootUpTime.ToUniversalTime().ToString('o') }catch{}
   ram=$(if($pc.TotalPhysicalMemory){[math]::Round($pc.TotalPhysicalMemory/1GB)});slots=$(if($ram.Count){$ram.Count})
   memory=@($ram | ForEach-Object {
     @{manufacturer=$_.Manufacturer;partNumber=$_.PartNumber;capacityGiB=$(if($_.Capacity){[math]::Round($_.Capacity/1GB,2)})
-      configuredSpeed=$_.ConfiguredClockSpeed;speed=$_.Speed}
+      configuredSpeed=$_.ConfiguredClockSpeed;speed=$_.Speed
+      form=[int]$_.FormFactor;kind=[int]$_.SMBIOSMemoryType;ecc=($_.TotalWidth -gt $_.DataWidth -and $_.DataWidth -gt 0)}
   })
-  disks=$disk;bootAt=$boot
+  memorySlots=$memorySlots;memoryLimitGB=$limitGB;volumes=$volumes;disks=$disk;bootAt=$boot
   uptime=$(if($boot){[math]::Floor(((Get-Date)-$os.LastBootUpTime).TotalHours)})
   unavailable=@($unavailable.Keys)
 } | ConvertTo-Json -Depth 4 -Compress

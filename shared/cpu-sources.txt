@@ -1,0 +1,11 @@
+LibreHardwareMonitorLib 0.9.6, unmodified .NET Framework binary, MPL 2.0
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6
+https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6
+PawnIO.Modules embedded in that library, LGPL 2.1
+https://github.com/namazso/PawnIO.Modules
+System.Buffers, System.Memory, System.Numerics.Vectors and System.Runtime.CompilerServices.Unsafe, MIT
+https://github.com/dotnet/runtime
+HidSharp 2.6.4, Apache 2.0
+https://www.nuget.org/packages/HidSharp/2.6.4
+Optional PawnIO driver provided separately with the official setup
+https://pawnio.eu/
