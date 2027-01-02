@@ -43,8 +43,10 @@ test('production hardware query returns per-module data without serial numbers',
    'Win32_OperatingSystem' {@{BuildNumber=19045;LastBootUpTime=(Get-Date).AddHours(-1)}}
    'Win32_Processor' {@{Architecture=9}}
    'Win32_ComputerSystem' {@{TotalPhysicalMemory=24GB}}
+   'Win32_PhysicalMemoryArray' {@{Use=3;MemoryDevices=4;MaxCapacityEx=67108864}}
+   'Win32_LogicalDisk' {@{DeviceID='D:';Size=200GB;FreeSpace=10GB;VolumeSerialNumber='private-serial'}}
    'Win32_PhysicalMemory' {
-    @{Manufacturer='A';PartNumber='A1';Capacity=16GB;Speed=3200;ConfiguredClockSpeed=2666;SerialNumber='private-serial'}
+    @{Manufacturer='A';PartNumber='A1';FormFactor=8;SMBIOSMemoryType=26;DataWidth=64;TotalWidth=64;Capacity=16GB;Speed=3200;ConfiguredClockSpeed=2666;SerialNumber='private-serial'}
     @{Manufacturer='B';PartNumber='B1';Capacity=8GB;Speed=2666;ConfiguredClockSpeed=2666;SerialNumber='private-serial'}
    }
   }
@@ -57,9 +59,11 @@ test('production hardware query returns per-module data without serial numbers',
  const system=JSON.parse(raw.replace(/^\uFEFF/,''));
  assert.doesNotMatch(raw,/private-serial/);
  assert.equal(system.slots,2);
+ assert.equal(system.memorySlots,4);assert.equal(system.memoryLimitGB,64);
+ assert.equal(system.volumes[0].free,10);assert.equal(system.volumes[0].size,200);assert.equal(system.volumes[0].drive,'D:');
  assert.deepEqual(system.memory,[
-  {manufacturer:'A',partNumber:'A1',configuredSpeed:2666,speed:3200,capacityGiB:16},
-  {manufacturer:'B',partNumber:'B1',configuredSpeed:2666,speed:2666,capacityGiB:8}
+  {manufacturer:'A',partNumber:'A1',configuredSpeed:2666,speed:3200,capacityGiB:16,form:8,kind:26,ecc:false},
+  {manufacturer:'B',partNumber:'B1',configuredSpeed:2666,speed:2666,capacityGiB:8,form:0,kind:0,ecc:false}
  ]);
 });
 
