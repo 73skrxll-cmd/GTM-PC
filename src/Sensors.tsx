@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ArrowUpRight,RefreshCw} from 'lucide-react';
 import type {System} from './main';
 import {type LoadValue} from '../shared/load-analysis.mjs';
@@ -24,8 +24,26 @@ export function useSensors(system:System,component:string|undefined){
  const [revision,refresh]=useState(0);
  const [result,setResult]=useState<{mode:string;frame?:Metric;error?:boolean}>();
  const read=window.lagophone?.telemetry;
+ const offered=useRef(false);
+ const [setup,setSetup]=useState(false),[feedback,setFeedback]=useState('');
+ const connected=useRef(false);
+ async function connect(automatic=false){
+  const open=automatic?window.lagophone?.offerTemperature:window.lagophone?.enableTemperature;
+  if(!open||connected.current)return;
+  offered.current=true;connected.current=true;
+  setSetup(true);setFeedback('');
+  try{
+   const message=await open();
+   setFeedback(message);
+   try{
+    if(automatic&&!message)localStorage.setItem('gtm-defer-thermal','1');
+    else if(!automatic)localStorage.removeItem('gtm-defer-thermal');
+   }catch{}
+  }catch{setFeedback('Не удалось получить доступ к датчику.')}
+  finally{connected.current=false;setSetup(false);refresh(n=>n+1)}
+ }
  useEffect(()=>{
-  setResult(undefined);
+  setResult(old=>old?.mode===mode?old:undefined);
   if(!mode||!read||system.demo)return;
   let live=true,timer:ReturnType<typeof setTimeout>,seq=0;
   async function poll(){
@@ -34,18 +52,25 @@ export function useSensors(system:System,component:string|undefined){
    let interval=3000;
    try{
     const frame=await read(mode);
-    if(component==='summary'&&!frame.cpu.temp)interval=15000;
-    if(live&&request===seq)setResult({mode,frame});
+    if(component==='summary'&&!frame.cpu.temp&&offered.current)interval=15000;
+    if(live&&request===seq){
+     setResult({mode,frame});
+     if(mode==='cpu'&&system.architecture==='x64'&&Number(system.build)>=17763&&!frame.cpu.temp&&typeof frame.cpu.driver==='boolean'&&!offered.current&&window.lagophone?.offerTemperature&&document.hasFocus()&&!document.hidden&&!document.querySelector('dialog[open],.os-selection-overlay,.brand-intro')){
+      let deferred=false;
+      try{deferred=localStorage.getItem('gtm-defer-thermal')==='1'}catch{}
+      if(deferred)offered.current=true;else void connect(true);
+     }
+    }
    }catch{if(live&&request===seq)setResult({mode,error:true})}
    if(live&&request===seq)timer=setTimeout(poll,interval);
   }
-  function resume(){clearTimeout(timer);setResult(undefined);void poll()}
+  function resume(){clearTimeout(timer);void poll()}
   document.addEventListener('visibilitychange',resume);
   timer=setTimeout(poll,70);
   return ()=>{live=false;clearTimeout(timer);document.removeEventListener('visibilitychange',resume)};
  },[mode,read,system,revision,component]);
  const current=result?.mode===mode?result:undefined;
- return {refresh:()=>refresh(n=>n+1),frame:current?.frame,note:!read||system.demo?'Датчики недоступны':current?.error?'Нет связи с датчиком. Повторяем проверку…':!current?'Читаем показания…':''};
+ return {setup,connect,feedback,frame:current?.frame,unavailable:current?.error,note:!read||system.demo?'Датчики недоступны':current?.error?'Нет связи с датчиком. Повторяем проверку…':!current?'Читаем показания…':''};
 }
 type Sensors=ReturnType<typeof useSensors>;
 
@@ -54,14 +79,7 @@ function Fact({label,value,detail}:{label:string;value:string;detail?:string}){
 }
 export function Processor({system,sensors}:{system:System;sensors:Sensors}){
  const cpu=sensors.frame?.cpu;
- const [opening,setOpening]=useState(false),[feedback,setFeedback]=useState('');
- async function enable(){
-  if(opening||!window.lagophone?.enableTemperature)return;
-  setOpening(true);setFeedback('');
-  try{setFeedback(await window.lagophone.enableTemperature())}
-  catch{setFeedback('Не удалось получить доступ к датчику.')}
-  finally{setOpening(false);sensors.refresh()}
- }
+ const {setup:opening,feedback}=sensors;
  return <>
   <div className="sensor-model">{system.cpu||'Модель неизвестна'}</div>
   <div className="sensor-facts">
@@ -70,9 +88,9 @@ export function Processor({system,sensors}:{system:System;sensors:Sensors}){
    <Fact label="Ядра / потоки" value={(system.cores||'—')+' / '+(system.threads||'—')}/>
   </div>
   {sensors.note&&<p>{sensors.note}</p>}
-   {!cpu?.temp&&!system.demo&&<div className="cpu-connect">
-    <p>{cpu?.driver===false?'Для встроенного датчика нужен драйвер PawnIO. Установка один раз с подтверждением Windows.':'Подтвердите доступ к датчику процессора в Windows. Также поддерживается HWiNFO с включённым Shared Memory Support.'}</p>
-    {window.lagophone?.enableTemperature&&<button className="button secondary" onClick={()=>void enable()} disabled={opening}>{opening?'Подключаем…':cpu?.driver===false?'Установить PawnIO':'Подключить датчик CPU'}</button>}
+   {(cpu||sensors.unavailable)&&!cpu?.temp&&!system.demo&&<div className="cpu-connect">
+    <p>{cpu?.driver===false?'PawnIO уже в комплекте. Windows запросит разрешение на установку драйвера.':'Подтвердите доступ к датчику процессора в Windows. Также поддерживается HWiNFO с включённым Shared Memory Support.'}</p>
+    {window.lagophone?.enableTemperature&&<button className="button secondary" onClick={()=>void sensors.connect()} disabled={opening}>{opening?'Подключаем…':cpu?.driver===false?'Установить и подключить':'Подключить датчик CPU'}</button>}
     {feedback&&<p role="status">{feedback}</p>}
    </div>}
  </>;

@@ -47,7 +47,19 @@ public static class GtmCpuLibraries {
   $computer.Open()
   return $computer
 }
-function Send-CpuReading($pipeName,$owner,$root,$manifest){
+# Only the fixed, signed installer shipped with this build may run. Keep the
+# file locked against modification through startup and check its actual exit code.
+function Install-CpuDriver($root,$sha){
+  $file=[IO.Path]::Combine($root,'PawnIO_setup.exe')
+  $handle=[IO.File]::OpenRead($file)
+  try{
+    if((Get-FileHash -InputStream $handle -Algorithm SHA256).Hash -ne $sha -or
+       (Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'Valid'){throw 'Invalid installer'}
+    $setup=Start-Process -FilePath $file -ArgumentList '-install','-silent' -PassThru -Wait
+    return $setup.ExitCode
+  }finally{$handle.Dispose()}
+}
+function Send-CpuReading($pipeName,$owner,$root,$manifest,$setupHash){
   $parent=[Diagnostics.Process]::GetProcessById($owner)
   $null=$parent.Handle
   $pipe=[IO.Pipes.NamedPipeClientStream]::new('.',$pipeName,[IO.Pipes.PipeDirection]::InOut,[IO.Pipes.PipeOptions]::Asynchronous,[Security.Principal.TokenImpersonationLevel]::Identification)
@@ -56,6 +68,13 @@ function Send-CpuReading($pipeName,$owner,$root,$manifest){
     $pipe.Connect(5000)
     $writer=[IO.StreamWriter]::new($pipe,[Text.UTF8Encoding]::new($false))
     $writer.AutoFlush=$true
+    if($setupHash){
+      try{$exitCode=Install-CpuDriver $root $setupHash}
+      catch{$writer.WriteLine('{"error":"signature"}');return}
+      if($exitCode -eq 3010){$writer.WriteLine('{"error":"reboot"}');return}
+      if($exitCode -ne 0){$writer.WriteLine('{"error":"setup"}');return}
+      $writer.WriteLine('{"installed":true}')
+    }
     try{$computer=Open-CpuMonitor $root $manifest}
     catch{$writer.WriteLine('{"error":"library"}');return}
     $devices=@($computer.Hardware | Where-Object { [string]$_.HardwareType -eq 'Cpu' })
@@ -64,7 +83,10 @@ function Send-CpuReading($pipeName,$owner,$root,$manifest){
       # Only a one-byte "sample" request. EOF, timeout or parent exit ends the worker.
       $buffer=New-Object byte[] 1
       $read=$pipe.ReadAsync($buffer,0,1)
-      if(!$read.Wait(65000) -or $read.Result -ne 1 -or $buffer[0] -ne 1 -or $parent.HasExited){break}
+      # Do not keep polling a sensor in the background. EOF or owner exit
+      # closes the approved session even after long periods on another tab.
+      while(!$read.Wait(30000)){if($parent.HasExited){return}}
+      if($read.Result -ne 1 -or $buffer[0] -ne 1 -or $parent.HasExited){break}
       $devices[0].Update()
       $t=Get-CpuTemperature ($devices[0].Sensors)
       if(!$t){

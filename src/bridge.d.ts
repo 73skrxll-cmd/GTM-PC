@@ -51,6 +51,7 @@ declare global {
    system:()=>Promise<System>;
    updateApp?:(action:'status'|'check'|'download'|'cancel'|'install')=>Promise<import('./AppUpdate').UpdateState>;
    onAppUpdate?:(callback:(state:import('./AppUpdate').UpdateState)=>void)=>()=>void;
+   offerTemperature?:()=>Promise<string>;
    enableTemperature?:()=>Promise<string>;
    telemetry?:import('./Sensors').TelemetryApi;
    systemHistory?:()=>Promise<{checkedAt:number|null;error:boolean;missing:string[];changes:number;actions:number}>;

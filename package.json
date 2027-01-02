@@ -1,6 +1,6 @@
 {
   "name": "gtm-pc",
-  "version": "0.28.0-beta.8",
+  "version": "0.28.0-beta.9",
   "private": true,
   "description": "GTM PC — Get The Most of PC. Windows optimization and game profiles.",
   "main": "electron/main.cjs",
@@ -108,6 +108,7 @@
           "System.Memory.dll",
           "HidSharp.dll",
           "LibreHardwareMonitorLib.dll",
+          "PawnIO_setup.exe",
           "*.txt"
         ]
       }

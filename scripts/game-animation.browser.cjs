@@ -46,7 +46,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   await waitFor(operation,'Button '+text);await delay(400);
  };
  await send('Page.enable');await send('Runtime.enable');await send('Emulation.setFocusEmulationEnabled',{enabled:true});
- const hardware={demo:false,deviceType:'desktop',version:'11',build:'26100',cpu:'AMD Ryzen 5 5600X',gpu:['NVIDIA GeForce RTX 3060'],gpuDrivers:[{name:'NVIDIA GeForce RTX 3060',version:'580.0'}],board:'B550',vendor:'ASRock',network:[{name:'Realtek PCIe GbE'}],audio:[{name:'Realtek Audio'}],ram:32,disks:[]};
+ const hardware={demo:false,architecture:'x64',deviceType:'desktop',version:'11',build:'26100',cpu:'AMD Ryzen 5 5600X',gpu:['NVIDIA GeForce RTX 3060'],gpuDrivers:[{name:'NVIDIA GeForce RTX 3060',version:'580.0'}],board:'B550',vendor:'ASRock',network:[{name:'Realtek PCIe GbE'}],audio:[{name:'Realtek Audio'}],ram:32,disks:[]};
  hardware.slots=2;
  hardware.memory=Array.from({length:2},()=>({manufacturer:'Kingston',partNumber:'KF432C16',capacityGiB:16,configuredSpeed:2666,speed:3200}));
  const {buildDriverCatalog}=await import(pathToFileURL(path.join(root,'shared/drivers.mjs')).href);
@@ -178,6 +178,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await waitFor("!document.querySelector('[data-pressing]')",'Button returns after cancellation');
  await evaluate("window.__touch('pointerdown');window.__touch('pointerup')");
  await waitFor("parseFloat(getComputedStyle(document.querySelector('.welcome .general-settings-button')).scale)>1.03",'Quick press remains visible');
+ await evaluate("window.__touch('pointerdown');window.__touch('pointerup')");
+ assert.ok(await evaluate("parseFloat(getComputedStyle(document.querySelector('.welcome .general-settings-button')).scale)<1"),'Another rapid press immediately restarts compression');
+ await waitFor("parseFloat(getComputedStyle(document.querySelector('.welcome .general-settings-button')).scale)>1.03",'Repeated click rebounds');
  await waitFor("!document.querySelector('[data-pressing]')",'Spring settles');
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
  console.log('PASS elastic press, pointer tracking, highlight, cancellation and release');
@@ -1137,10 +1140,17 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate("sessionStorage.setItem('mock-release','0.29.0-beta.8')");
  await relaunchFirst();
  await waitFor("document.querySelector('.update-notice')?.innerText.includes('0.29.0-beta.8')",'New release after postponement');
- await evaluate("document.querySelector('.update-close').click();document.querySelector('[data-component=cpu]').click()");
+ await evaluate("document.querySelector('.update-close').click()");
+ assert.ok(await evaluate(`['aside .brand-glint','.system-start .brand-glint'].every(s=>getComputedStyle(document.querySelector(s)).maskImage.includes('flight-g'))`),'Both highlights use the mark silhouette');
+ await evaluate(`window.scrollTo(0,0);document.querySelector('[data-component=cpu]').click()`);
+
  await waitFor("document.querySelector('#hardware-details')?.innerText.includes('4,5 ГГц')",'Actual clock');
  assert.ok(await evaluate("document.querySelector('#hardware-details').innerText.includes('59 °C')&&!document.querySelector('#hardware-details').innerText.includes('кадров')"));
  assert.ok(await evaluate("!document.querySelector('.load-toggle,.sensor-chart,.game-measure,.update-trigger .lucide-chevron-down')"));
+ await evaluate(`window.__cpuCalls=0;window.lagophone.offerTemperature=async()=>{window.__cpuCalls++;window.__thermal.cpu.temp=62;return 'Датчик подключён.'};
+ window.__thermal.cpu.temp=null;window.__thermal.cpu.driver=false;document.dispatchEvent(new Event('visibilitychange'))`);
+ await waitFor("window.__cpuCalls===1&&document.querySelector('#hardware-details')?.innerText.includes('62 °C')",'Connect after bundled setup');
+ await evaluate("window.__cpuCalls=0");
  await evaluate("window.__thermal.cpu.temp=null;window.__thermal.cpu.driver=false;window.lagophone.enableTemperature=async()=>{window.__thermal.cpu.temp=63;window.__cpuCalls=(window.__cpuCalls||0)+1;return 'Датчик подключён.'}");
  await waitFor("!!document.querySelector('.cpu-connect button')",'Offer built-in CPU reader');
  assert.equal(await evaluate('window.__cpuCalls||0'),0);

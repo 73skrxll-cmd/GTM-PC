@@ -21,7 +21,7 @@ const appDialogs=require('./app-dialogs.cjs').createAppDialogs({ipcMain,getWindo
 const {createDiagnostics,createPeakTracker}=require('./diagnostics.cjs');
 const peaks=createPeakTracker();
 const sensors=require('./telemetry.cjs').createTelemetry({app,signal:readSignal});
-const {createCpuMonitor,installDriver}=require('./cpu-monitor.cjs');
+const {createCpuMonitor}=require('./cpu-monitor.cjs');
 const monitor=createCpuMonitor({app,signal:readSignal});
 async function readSensors(mode){
  if((mode!=='cpu'&&mode!=='load')||!monitor.active())return sensors.read(mode);
@@ -135,36 +135,54 @@ ipcMain.handle('hardware:read',(event,mode)=>{
   if(!trusted(event)||process.platform!=='win32')throw Error('Доступно только в Windows.');
   return readSensors(mode);
 });
-ipcMain.handle('hardware:temperature',async event=>{
- if(!trusted(event)||process.platform!=='win32'||process.arch!=='x64'||readSignal.aborted)throw Error('Недоступная проверка.');
+let connectionTask=null,offered=false;
+ipcMain.handle('hardware:temperature',(event,automatic=false)=>{
+ if(!trusted(event)||process.platform!=='win32'||process.arch!=='x64'||readSignal.aborted||typeof automatic!=='boolean')throw Error('Недоступная проверка.');
+ if(connectionTask)return connectionTask;
+ if(automatic&&(offered||!app.isPackaged||!win.isFocused()))return '';
  if(optimizer.isRunning())return 'Завершите текущую операцию и повторите попытку.';
+ offered=true;
+ connectionTask=connectTemperature(automatic).finally(()=>{connectionTask=null});
+ return connectionTask;
+});
+async function connectTemperature(automatic){
  if(monitor.active()){
   if(await monitor.sample())return 'Температура доступна.';
   monitor.close();
  }
  const {cpu}=await sensors.read('cpu').catch(()=>({cpu:{driver:null}}));
  if(cpu.temp)return 'Температура уже доступна.';
-
- if(cpu.driver===false){
+ if(automatic&&cpu.driver==null)return '';
+ const install=cpu.driver===false;
+ if(install){
   const sys=await system();
   if(sys.architecture!=='x64'||!(Number(sys.build)>=17763))return 'Драйверу нужна Windows 10 версии 1809 или новее на x64.';
-  const {response}=await appDialogs.showMessageBox(win,{title:'Установить PawnIO для температуры CPU?',
-   message:'Это системный драйвер для чтения датчиков. Он останется в Windows после закрытия GTM PC.',
-   detail:'Откроется установщик PawnIO 2.2.0 с GitHub разработчика. Потребуется подтверждение Windows. Удалить драйвер можно в списке установленных приложений.',
-   buttons:['Отмена','Открыть установщик'],cancelId:0,defaultId:0});
+ }
+ if(readSignal.aborted||!win||win.isDestroyed()||(automatic&&!win.isFocused()))return '';
+ if(install||automatic){
+  const {response}=await appDialogs.showMessageBox(win,{
+   title:'Подключить датчик температуры CPU?',
+   message:install?'GTM PC установит драйвер PawnIO 2.2.0 из комплекта приложения и подключит датчик.':'Драйвер PawnIO уже установлен. GTM PC запросит доступ к датчику до закрытия приложения.',
+   detail:install?'Дополнительная загрузка не нужна. Подтвердите запрос Windows. Драйвер останется в системе, его можно удалить в установленных приложениях.':'Подтвердите запрос Windows. Другие программы запускать не нужно.',
+   buttons:['Не сейчас',install?'Установить и подключить':'Подключить'],cancelId:0,defaultId:0});
   if(response!==1||readSignal.aborted)return '';
-  try{await optimizer.exclusive('sensor-setup',()=>installDriver(app,readSignal))}
-  catch{return 'Установка отменена или не удалось проверить установщик PawnIO. Повторите попытку.'}
-
  }
  if(readSignal.aborted)return '';
  try{
-  const result=await monitor.start();
-  if(monitor.issue()==='library')return 'Не удалось загрузить модуль CPU. Проверьте установку PawnIO и доступ к драйверу.';
-  if(monitor.issue()==='package')return 'Модуль не нашёл единственный поддерживаемый процессор.';
+  // One Windows approval covers both the verified setup and the sensor session.
+  const result=await optimizer.exclusive('sensor-setup',()=>monitor.start(install));
+  const issue=monitor.issue();
+  if(issue==='signature')return 'Не удалось проверить установщик PawnIO. Установка остановлена.';
+  if(issue==='setup')return 'Windows не удалось установить PawnIO. Проверьте права администратора.';
+  if(issue==='reboot')return 'PawnIO установлен. Для подключения датчика перезагрузите компьютер.';
+  if(issue==='library')return 'Не удалось загрузить модуль CPU. Проверьте установку PawnIO и доступ к драйверу.';
+  if(issue==='package')return 'Модуль не нашёл единственный поддерживаемый процессор.';
   return result?'Датчик подключён.':'Не удалось прочитать температуру CPU. Проверьте поддержку процессора и доступ к PawnIO.';
- }catch(error){return error.message==='cancelled'?'Доступ к датчику отменён.':'Не удалось открыть встроенный модуль температуры.'}
-});
+ }catch(error){
+  if(error.message==='signature')return 'Файл PawnIO не прошёл проверку. Скачайте GTM PC заново.';
+  return error.message==='cancelled'?'Доступ к датчику отменён.':'Не удалось открыть встроенный модуль температуры.';
+ }
+}
 ipcMain.handle('system:history',event=>{
   if(!trusted(event))throw Error('Недоступное окно.');
   return history.summary();

@@ -32,7 +32,8 @@ if(!process.argv[2]){
 
 if(!process.argv[2]){
  const resources=path.join(path.dirname(executable),'resources');
- for(const [name,sha] of Object.entries(require('../../shared/cpu-monitor.json'))){
+ const components={...require('../../shared/cpu-monitor.json'),'PawnIO_setup.exe':require('../../shared/pawn-setup.json').sha256};
+ for(const [name,sha] of Object.entries(components)){
    const bytes=fs.readFileSync(path.join(resources,'cpu-monitor',name));
    assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),sha,name);
  }

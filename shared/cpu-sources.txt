@@ -7,5 +7,6 @@ System.Buffers, System.Memory, System.Numerics.Vectors and System.Runtime.Compil
 https://github.com/dotnet/runtime
 HidSharp 2.6.4, Apache 2.0
 https://www.nuget.org/packages/HidSharp/2.6.4
-Optional PawnIO driver provided separately with the official setup
+PawnIO 2.2.0 by namazso, optional driver, original unmodified redistributable installer
+https://github.com/namazso/PawnIO.Setup/releases/tag/2.2.0
 https://pawnio.eu/

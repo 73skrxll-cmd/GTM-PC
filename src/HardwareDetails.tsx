@@ -1,4 +1,4 @@
-import {useEffect,useRef} from 'react';
+import {useLayoutEffect,useRef} from 'react';
 import {MemoryLoad,type Overview} from './Diagnostics';
 import {Processor,Graphics,Storage,useSensors} from './Sensors';
 import {Info,X} from 'lucide-react';
@@ -28,13 +28,63 @@ function MemoryDetails({system}:{system:System}){
  </>;
 }
 
-export function HardwareDetails({system,selection,overview,onClose,sensors}:{sensors:ReturnType<typeof useSensors>;overview?:Overview|null;system:System;selection:{component:string;request:number}|null;onClose:()=>void}){
+export function HardwareDetails({system,selection,overview,onClose,sensors,animate}:{animate:boolean;sensors:ReturnType<typeof useSensors>;overview?:Overview|null;system:System;selection:{component:string;request:number}|null;onClose:()=>void}){
  const ref=useRef<HTMLDivElement>(null);
  const component=selection?.component;
 
- useEffect(()=>{if(selection){ref.current?.scrollIntoView({block:'center',behavior:'auto'});ref.current?.focus({preventScroll:true})}},[selection]);
+ const origin=useRef<{y:number;component:string}|null>(null);
+ useLayoutEffect(()=>{
+  const panel=ref.current;
+  if(!panel)return;
+  const previous=origin.current;
+  const initial=window.scrollY;
+  let target=initial;
+  let watched:HTMLElement=panel;
+  if(selection){
+   origin.current={y:previous?.y??initial,component:selection.component};
+   panel.focus({preventScroll:true});
+   const box=panel.getBoundingClientRect();
+   const top=(document.querySelector('.desktop-titlebar')?.getBoundingClientRect().height||0)+18;
+   // Reveal the nearest edge. Switching to a shorter panel must never pull the
+   // document back up. Leave room for the rest of the grid whenever it fits.
+   if(box.top<top)target+=box.top-top;
+   else if(box.bottom>innerHeight-22)target+=Math.min(box.top-top,box.bottom-innerHeight+22);
+  }else if(previous){
+   origin.current=null;
+   const button=document.querySelector<HTMLButtonElement>('[data-component="'+previous.component+'"]');
+   if(!button)return;
+   watched=button;
+   button.focus({preventScroll:true});
+   const bounds=button.getBoundingClientRect();
+   const visibleAt=initial+bounds.top;
+   target=Math.min(visibleAt-54,Math.max(previous.y,initial+bounds.bottom-innerHeight+22));
+  }else return;
+  target=Math.max(0,Math.min(target,document.documentElement.scrollHeight-innerHeight));
+  const delta=target-initial;
+  if(Math.abs(delta)<2)return;
+  if(!animate){window.scrollTo(0,target);return}
+  const controller=new AbortController();
+  const start=performance.now(),duration=Math.min(430,220+Math.abs(delta)*.3);
+  let frame=0;
+  function stop(){
+   cancelAnimationFrame(frame);
+   controller.abort();
+  }
+  function tick(now:number){
+   if(!watched.isConnected||document.hidden){stop();return}
+   const t=Math.max(0,Math.min(1,(now-start)/duration));
+   window.scrollTo(0,initial+delta*t*t*(3-2*t));
+   if(t<1)frame=requestAnimationFrame(tick);else stop();
+  }
+  // Manual input always wins, including a new click while moving.
+  for(const name of ['wheel','touchstart','pointerdown','keydown','resize','blur']){
+   window.addEventListener(name,stop,{capture:true,passive:true,signal:controller.signal});
+  }
+  frame=requestAnimationFrame(tick);
+  return stop;
+ },[selection,animate]);
  return <>
-  <div id="hardware-details" ref={ref} tabIndex={-1} className={component?'hardware-details':''}>{component&&<>
+  <div id="hardware-details" ref={ref} tabIndex={-1} data-part={component} className={component?'hardware-details':''}>{component&&<>
    <div className="sensor-heading">
     <h3><Info size={18}/>{titles[component]}{component==='ram'&&!!system.ram&&<> · {system.ram} ГБ</>}</h3>
     <button aria-label="Закрыть сведения о компоненте" onClick={onClose}><X size={18}/></button>

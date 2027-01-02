@@ -1,7 +1,7 @@
 import type {ReactNode} from 'react';
 import {ArrowRight, CheckCircle2, ShieldCheck} from 'lucide-react';
 import {version} from '../package.json';
-import {BrandMark, BrandArtwork} from './Brand';
+import {ShiningMark, BrandArtwork} from './Brand';
 import {WindowsLogo, type WindowsChoice} from './WindowsSelection';
 
 type Version = WindowsChoice['version'];
@@ -19,7 +19,7 @@ export function Welcome({readError,onRetry,wrongChoice,detected, demo, selecting
   return <>
     <div className="welcome-strip">
       <div className="welcome-brand">
-        <div className="welcome-emblem"><BrandMark/></div>
+        <div className="welcome-emblem"><ShiningMark/></div>
         <div>GTM PC<small className="brand-motto">Get The Most of PC</small></div>
       </div>
       {settings}

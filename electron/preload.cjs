@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('lagophone', {
     ipcRenderer.on('update:state',listener);
     return ()=>ipcRenderer.removeListener('update:state',listener);
   },
+  offerTemperature:()=>ipcRenderer.invoke('hardware:temperature',true),
   enableTemperature:()=>ipcRenderer.invoke('hardware:temperature'),
   telemetry:mode=>ipcRenderer.invoke('hardware:read',mode),
   systemHistory:()=>ipcRenderer.invoke('system:history'),

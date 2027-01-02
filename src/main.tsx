@@ -17,7 +17,7 @@ import {WindowsLogo,WindowsSelection,windowsChoiceTiming,type WindowsChoice} fro
 import {RestartFlow} from './RestartFlow';
 import {HardwareLogo} from './HardwareLogo';
 import {hardwareBrands,type HardwareBrand} from '../shared/hardware-brands.mjs';
-import {BrandMark, BrandArtwork} from './Brand';
+import {ShiningMark, BrandArtwork} from './Brand';
 import {WindowBar} from './WindowBar';
 import {AppDialogHost} from './AppDialog';
 import {SystemSecurity} from './SystemSecurity';
@@ -85,7 +85,10 @@ function App(){
  const closeSettings=useCallback(()=>setSettingsOpen(false),[]);
  const tweaksButton=useRef<HTMLButtonElement>(null);
  const [hardwareSelection,setHardwareSelection]=useState<{component:string;request:number}|null>(null);
- function selectHardware(component:string){setHardwareSelection(previous=>({component,request:(previous?.request||0)+1}))}
+ function selectHardware(component:string){
+  setHardwareSelection(previous=>({component,request:(previous?.request||0)+1}));
+ }
+
  const [securityRefresh,setSecurityRefresh]=useState(0);
  const [activityRoute,setActivityRoute]=useState<(ActivityTarget&{request:number})|null>(null);
  const routeSequence=useRef(0);
@@ -101,7 +104,7 @@ function App(){
  const [wrongChoice,setWrongChoice]=useState(false);
  const [version,setVersion]=useState<Version|null>(()=>{if(firstRun)return null;try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>({demo:false,readState:window.lagophone?'loading':'preview'}),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
  const native=!!window.lagophone&&!system.demo&&system.readState!=='loading'&&system.readState!=='error'&&!!system.version;
- const sensors=useSensors(system,!firstRun&&!introActive&&version&&page==='system'&&native?(hardwareSelection?.component||'summary'):undefined);
+ useEffect(()=>{if(page!=='system'||!version||firstRun)setHardwareSelection(null)},[page,version,firstRun]);
  const overview=useOverview(!firstRun&&!introActive&&!!version&&page==='system'&&native,securityRefresh);
  useEffect(()=>{
   if(!activityRoute)return;
@@ -117,6 +120,7 @@ function App(){
  });return()=>cancelAnimationFrame(frame)},[activityRoute,page]);
  const screenTimers=useRef<ReturnType<typeof setTimeout>[]>([]),screenTransition=useRef(false),screenStage=useRef<WindowsChoice['stage']|null>(null);
  const [leavingScreen,setLeavingScreen]=useState(false),[osSelection,setOsSelection]=useState<WindowsChoice|null>(null),[osEntrance,setOsEntrance]=useState<number|null>(null);
+ const sensors=useSensors(system,!firstRun&&!introActive&&!leavingScreen&&!osSelection&&version&&page==='system'&&native?(hardwareSelection?.component||'summary'):undefined);
  useEffect(()=>()=>{screenTimers.current.forEach(clearTimeout)},[]);
  function clearScreenTransition(){screenTimers.current.forEach(clearTimeout);screenTimers.current=[];screenTransition.current=false;screenStage.current=null}
  function persistVersion(next:Version){try{localStorage.setItem('lagophone-windows-version',next)}catch{}}
@@ -245,7 +249,7 @@ function App(){
     }}/>:<>
  <aside>
   <a className="brand" aria-label="GTM PC" href="#" onClick={e=>{e.preventDefault();setPage('system');window.scrollTo(0,0)}}>
-   <BrandMark/><span>GTM PC<small>Get The Most of PC</small></span>
+   <ShiningMark/><span>GTM PC<small>Get The Most of PC</small></span>
   </a>
   <nav aria-label="Разделы GTM PC">
    {navigation.map(n=><React.Fragment key={n.id}>
@@ -309,7 +313,7 @@ function App(){
    <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>[d.size?d.size+' ГБ':null,d.type].filter(Boolean).join(' · ')).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
    <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'—'}`} platform={system.version}/>
   </div>
-  <HardwareDetails sensors={sensors} onClose={()=>{const component=hardwareSelection?.component;setHardwareSelection(null);document.querySelector<HTMLButtonElement>('[data-component="'+component+'"]')?.focus()}} overview={overview.error?null:overview.data} system={system} selection={hardwareSelection}/>
+  <HardwareDetails sensors={sensors} animate={effects.enabled} onClose={()=>setHardwareSelection(null)} overview={overview.error?null:overview.data} system={system} selection={hardwareSelection}/>
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
   <SystemSecurity refreshKey={securityRefresh}/>
   <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>

@@ -247,3 +247,32 @@ test('HWiNFO accepts only a fresh CPU sensor with a valid index and unit',{skip:
  const raw=execFileSync(pwsh,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{timeout:30000,env,encoding:'utf8'});
  assert.match(raw,/PASS/);
 });
+test('bundled CPU setup checks the pinned bytes and signature, handles reboot and never installs in tests',{skip:!pwsh},()=>{
+ const command=`$ErrorActionPreference='Stop'
+ . '${path.join(__dirname,'cpu-reader.ps1').replaceAll("'","''")}'
+ $dir=Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid().ToString())
+ $null=New-Item $dir -ItemType Directory
+ $file=Join-Path $dir 'PawnIO_setup.exe'
+ [IO.File]::WriteAllText($file,'non-executable fixture')
+ $sha=(Get-FileHash -LiteralPath $file).Hash
+ $script:trusted=$false;$script:calls=0
+ function Get-AuthenticodeSignature($LiteralPath){
+  if($LiteralPath -ne $file){throw 'Wrong target'}
+  [pscustomobject]@{Status=$(if($script:trusted){'Valid'}else{'NotSigned'})}
+ }
+ function Start-Process($FilePath,$ArgumentList,[switch]$PassThru,[switch]$Wait){
+  if($FilePath -ne $file -or ($ArgumentList -join ' ') -ne '-install -silent' -or !$Wait -or !$PassThru){throw 'Unexpected setup command'}
+  $script:calls++;[pscustomobject]@{ExitCode=3010}
+ }
+ try{
+  foreach($trustedFlag in $false,$true){
+   $script:trusted=$trustedFlag
+   $expected=if($trustedFlag){'incorrect'}else{$sha}
+   try{Install-CpuDriver $dir $expected;throw 'Invalid installer accepted'}catch{if($_.Exception.Message -ne 'Invalid installer'){throw}}
+  }
+  if($script:calls -or (Install-CpuDriver $dir $sha) -ne 3010 -or $script:calls -ne 1){throw 'Invalid installer result'}
+ }finally{Remove-Item -LiteralPath $file;Remove-Item -LiteralPath $dir}
+ [Console]::WriteLine('PASS')`;
+ const raw=execFileSync(pwsh,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{timeout:30000,env,encoding:'utf8'});
+ assert.match(raw,/PASS/);
+});

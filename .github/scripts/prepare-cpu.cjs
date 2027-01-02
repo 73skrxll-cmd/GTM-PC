@@ -14,6 +14,10 @@ async function get(url,expected){
 }
 async function prepare(){
  await fs.mkdir(folder,{recursive:true});
+ const setup=require('../../shared/pawn-setup.json');
+ if(hash(await read('PawnIO_setup.exe'))!==setup.sha256){
+  await fs.writeFile(path.join(folder,'PawnIO_setup.exe'),await get(setup.url,setup.sha256));
+ }
  const upstream='https://github.com/LibreHardwareMonitor/LibreHardwareMonitor';
  const raw='https://raw.githubusercontent.com/LibreHardwareMonitor/LibreHardwareMonitor/v0.9.6/';
  const files=Object.entries(spec);
