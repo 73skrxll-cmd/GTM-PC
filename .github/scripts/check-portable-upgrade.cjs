@@ -95,7 +95,9 @@ async function run(){
    await wait(400);
    if(child.exitCode!==null&&fs.existsSync(exe)&&!fs.readdirSync(folder).some(v=>v.startsWith('.gtm-update-')))break;
   }
-  console.log('Upgrade after restart',sha(exe),child.exitCode,fs.readdirSync(folder).length);
+  const leftover=fs.readdirSync(folder).find(v=>v.startsWith('.gtm-update-'));
+  console.log('Upgrade after restart',sha(exe)===hash?'new':'original',child.exitCode,
+    leftover?fs.readdirSync(path.join(folder,leftover)).map(v=>v.split('-')[0]):'confirmed');
   if(sha(exe)!==hash||child.exitCode!==0||fs.readdirSync(folder).some(v=>v.startsWith('.gtm-update-')))throw Error('New binary did not confirm');
   console.log('PASS Settings button, signed download, restart and acknowledgement across different EXEs');
  }finally{

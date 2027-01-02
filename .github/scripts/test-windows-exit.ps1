@@ -82,14 +82,6 @@ Test-GtmClose $second 0 -ImmediateRelaunch
 Move-Item -LiteralPath $second -Destination $first
 Write-Host 'PASS immediate close, repeated launch, delayed FPS startup and portable file moves.'
 
-# Start a test portable, install the production build through its Settings UI,
-# and require the new window to acknowledge replacement before passing.
-node .github/scripts/check-portable-upgrade.cjs $portable[0].FullName
-if ($LASTEXITCODE -ne 0) { throw 'In-app update test failed.' }
-$updated = Get-GtmProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -like '*GTM PC*' } | Select-Object -First 1
-if (!$updated -or !$updated.CloseMainWindow() -or !$updated.WaitForExit(12000)) { throw 'Updated window did not start or close.' }
-Write-Host 'PASS portable EXE verified, replaced in the same folder and relaunched with acknowledgement.'
-
 # Load the exact packaged .NET Framework libraries on both Windows runners.
 # No driver installation, no elevation, no system changes.
 $root=(Resolve-Path 'release/win-unpacked/resources/cpu-monitor').Path
@@ -107,3 +99,11 @@ $encoded=[Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($testCpu))
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded
 if ($LASTEXITCODE -ne 0) {throw 'Failed to load packaged CPU reader.'}
 Write-Host 'PASS built-in CPU reader on a system without PawnIO.'
+
+# Start a test portable, install the production build through its Settings UI,
+# and require the new window to acknowledge replacement before passing.
+node .github/scripts/check-portable-upgrade.cjs $portable[0].FullName
+if ($LASTEXITCODE -ne 0) { throw 'In-app update test failed.' }
+$updated = Get-GtmProcesses | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.MainWindowTitle -like '*GTM PC*' } | Select-Object -First 1
+if (!$updated -or !$updated.CloseMainWindow() -or !$updated.WaitForExit(12000)) { throw 'Updated window did not start or close.' }
+Write-Host 'PASS portable EXE verified, replaced in the same folder and relaunched with acknowledgement.'

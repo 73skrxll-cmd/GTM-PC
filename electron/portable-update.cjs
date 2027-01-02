@@ -92,11 +92,23 @@ function startInstaller(exe,folder,release,signal){
   const env={...windowsPowerShellEnvironment(),GTM_UPDATE_EXE:exe,GTM_UPDATE_DIR:folder,
     GTM_UPDATE_PARENT:String(process.ppid),GTM_UPDATE_PID:String(process.pid),GTM_UPDATE_HASH:release.sha,
     GTM_UPDATE_VERSION:release.version,GTM_UPDATE_TOKEN:token};
-  // Windows keeps this unreferenced child alive when the parent exits. A
-  // per-attempt marker is independent of stdout encoding and pipe lifetimes.
+  // libuv kills direct, non-detached children when Electron exits on Windows.
+  // Use one short-lived host and start the actual worker with ProcessStartInfo.
+  // No console, elevation, shell interpolation of file paths or persistent tasks.
+  const worker=Buffer.from(body,'utf16le').toString('base64');
+  const launch=`$ErrorActionPreference='Stop'
+$start=New-Object Diagnostics.ProcessStartInfo
+$start.FileName=[IO.Path]::Combine($PSHOME,'powershell.exe')
+$start.WorkingDirectory=[IO.Path]::GetDirectoryName($env:GTM_UPDATE_EXE)
+$start.UseShellExecute=$false
+$start.CreateNoWindow=$true
+$start.Arguments='${workerArgs.join(' ')} -EncodedCommand ${worker}'
+$p=[Diagnostics.Process]::Start($start)
+$p.WaitForExit()
+exit $p.ExitCode`;
   const marker=join(folder,'preflight-'+token);
   return new Promise((resolve,reject)=>{
-    const child=spawn(windowsPowerShellExecutable(),[...workerArgs,'-EncodedCommand',Buffer.from(body,'utf16le').toString('base64')],{
+    const child=spawn(windowsPowerShellExecutable(),[...workerArgs,'-Command',launch],{
       env,cwd:dirname(exe),windowsHide:true,stdio:'ignore'
     });
     let timer,done=false;
