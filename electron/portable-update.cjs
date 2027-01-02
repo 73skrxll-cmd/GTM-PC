@@ -1,4 +1,5 @@
 'use strict';
+const {githubFetch}=require('./github-transport.cjs');
 const fs=require('node:fs/promises');
 const {readFileSync}=require('node:fs');
 const {join,dirname,win32}=require('node:path');
@@ -47,7 +48,7 @@ function selectRelease(rows,current,key=publicKey){
   const url='https://media.githubusercontent.com/media/'+project+'/v'+version+'/GTM-PC-'+version+'-x64.exe';
   return {version,size,sha,url};
 }
-async function fetchRelease(current,signal,request=fetch){
+async function fetchRelease(current,signal,request=githubFetch){
   const response=await request(feed,{redirect:'error',headers:{Accept:'application/vnd.github+json','User-Agent':'GTM-PC-Updater/'+current},signal});
   if(!response.ok)throw Error(response.status===403||response.status===429?'GitHub временно ограничил запросы. Повторите позже.':'Сервис обновлений недоступен.');
   const chunks=[];
@@ -59,7 +60,7 @@ async function fetchRelease(current,signal,request=fetch){
   }
   return selectRelease(JSON.parse(Buffer.concat(chunks).toString('utf8')),current);
 }
-async function download(release,target,signal,onProgress,request=fetch){
+async function download(release,target,signal,onProgress,request=githubFetch){
   const response=await request(release.url,{redirect:'error',signal,headers:{'Accept-Encoding':'identity'}});
   if(response.status!==200||!response.body)throw Error('Сборка недоступна на GitHub.');
   const hash=createHash('sha256');
@@ -202,8 +203,8 @@ function registerUpdater({app,ipcMain,trusted,readSignal,optimizer,busy,quit}){
       const message=error.code==='ENOSPC'?'На диске недостаточно места.':
         ['EPERM','EACCES','EROFS'].includes(error.code)?'Нет доступа на запись. Переместите EXE в личную папку.':
         error.name==='TimeoutError'?'Сервер не ответил вовремя. Повторите попытку.':
-        /^[А-ЯЁ]/.test(error.message)?error.message:'Не удалось получить обновление. Проверьте подключение к GitHub.';
-      return emit(event,{phase:'error',message});
+        /^[А-ЯЁ]/.test(error.message)?error.message:action==='check'?'Нет ответа от GitHub. Проверьте подключение.':'Не удалось скачать обновление. Проверьте подключение к GitHub.';
+      return emit(event,{phase:'error',action,message});
     }
   }
   ipcMain.handle('update:request',(event,action)=>{

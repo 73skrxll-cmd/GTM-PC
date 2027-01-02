@@ -51,7 +51,7 @@ export function GeneralSettings({update,open,onClose,theme,onTheme,effects,onEff
     </select>
    </div>
    <label className="settings-row">
-    <div><Sparkles size={20}/><span><b>Анимации</b><small>Переходы и схема ПК. Заставка появляется при каждом запуске. Пропустить — Esc.</small></span></div>
+    <div><Sparkles size={20}/><span><b>Анимации</b><small>Блик следует за курсором, кнопки пружинят при нажатии. Также включает переходы и анимацию схемы ПК.</small></span></div>
     <input type="checkbox" aria-label="Анимации приложения" checked={effects} onChange={e=>onEffects(e.target.checked)}/>
    </label>
    <label className="settings-row" data-quiet>

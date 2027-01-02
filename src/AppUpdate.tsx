@@ -5,7 +5,7 @@ import './update.css';
 
 export type UpdateState={
  phase:'idle'|'unsupported'|'checking'|'available'|'downloading'|'ready'|'installing'|'current'|'error';
- version?:string; size?:number; percent?:number; retry?:boolean; message?:string;
+ action?:Action; version?:string; size?:number; percent?:number; retry?:boolean; message?:string;
 };
 type Action='status'|'check'|'download'|'cancel'|'install';
 const dismissedKey='gtm-update-postponed';
@@ -29,7 +29,7 @@ export function useAppUpdate(active:boolean){
    const next=await api.updateApp(action);
    if(next&&sequence.current===id)setState(next);
   }catch{
-   if(sequence.current===id)setState({phase:'error',message:'Не удалось проверить обновление. Повторите попытку.'});
+   if(sequence.current===id)setState({phase:'error',action,message:'Не удалось проверить обновление. Повторите попытку.'});
   }
  },[api]);
  useEffect(()=>{
@@ -40,6 +40,21 @@ export function useAppUpdate(active:boolean){
   return ()=>{live=false;sequence.current++;off?.()};
  },[api,request]);
  const {phase}=state;
+ const checkedKey='gtm-last-check-'+version;
+ useEffect(()=>{
+  try{
+   if(phase==='current')localStorage.setItem(checkedKey,String(Date.now()));
+   else if(phase==='available')localStorage.removeItem(checkedKey);
+  }catch{}
+ },[phase,checkedKey]);
+ let prior='';
+ if(phase==='error'&&(!state.action||state.action==='check')){
+  try{
+   const at=Number(localStorage.getItem(checkedKey));
+   if(at>0&&at<=Date.now())prior=' По проверке от '+new Date(at).toLocaleString('ru-RU')+' версия '+version+' была последней.';
+  }catch{}
+ }
+
  useEffect(()=>{
   if(!active||!initialized||!['idle','current','available','error'].includes(phase))return;
   const check=()=>{
@@ -72,7 +87,7 @@ export function useAppUpdate(active:boolean){
  }
  const checking=phase==='checking',downloading=phase==='downloading';
  const label=checking||downloading?'Отменить':phase==='available'?'Скачать':phase==='ready'?(state.retry?'Повторить установку':'Обновить и перезапустить'):phase==='installing'?'Установка…':'Проверить';
- const message=state.message||({
+ const message=state.message?state.message+prior:({
   idle:'Проверяем новые версии при открытии и каждый час.',checking:'Проверяем выпуски на GitHub…',
   unsupported:'Встроенное обновление доступно в переносной сборке Windows x64.',
   available:'Версия '+state.version+' · '+Math.ceil((state.size||0)/1048576)+' МБ. Можно продолжать работу во время загрузки.',
@@ -109,8 +124,8 @@ export function UpdateNotice({update:u}:Props){
  const {phase}=u.state;
  if(!u.supported||!u.visible)return null;
  const title=({idle:'Обновления GTM PC',unsupported:'Обновления GTM PC',checking:'Проверяем обновления',
-  current:'Установлена последняя версия',available:'Вышло обновление GTM PC',downloading:'Скачиваем обновление',
-  ready:u.state.retry?'Не удалось запустить установку':'Обновление готово к установке',installing:'Обновляем GTM PC',error:'Не удалось обновить GTM PC'})[phase];
+  current:'У вас последняя версия',available:'Вышло обновление GTM PC',downloading:'Скачиваем обновление',
+  ready:u.state.retry?'Не удалось запустить установку':'Обновление готово к установке',installing:'Обновляем GTM PC',error:u.state.action==='download'?'Загрузка прервана':u.state.action==='install'?'Установка прервана':'Не удалось проверить версию'})[phase];
  const Icon=phase==='ready'||phase==='current'?CheckCircle2:phase==='checking'?RefreshCw:Download;
  return <section className="update-notice" id="app-update-notice" aria-label="Обновление GTM PC" data-highlight={u.hasUpdate}>
   <span className="update-symbol"><Icon size={24} className={phase==='checking'?'spin':''}/></span>

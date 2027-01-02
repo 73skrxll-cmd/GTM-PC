@@ -26,6 +26,7 @@ import {useAppUpdate,UpdateNotice,UpdateTrigger} from './AppUpdate';
 import {GeneralSettings} from './GeneralSettings';
 import {Upgrade} from './Upgrade';
 import {usePressMotion} from './usePressMotion';
+import {useSensors} from './Sensors';
 import {HardwareDetails} from './HardwareDetails';
 import {memoryReport,type MemoryModule} from '../shared/memory.mjs';
 import {TweakGuide} from './TweakGuide';
@@ -37,6 +38,7 @@ import { Drivers } from './Drivers';
 import { OptimizationPanel, type OptimizationStatus } from './Optimization';
 import { useTheme } from './Theme';
 import './interface.css';
+import './press.css';
 
 const GameLibrary=React.lazy(()=>import('./GameLibrary').then(module=>({default:module.GameLibrary})));
 type Version = '10'|'11';
@@ -75,7 +77,7 @@ function App(){
  useEffect(listenToActions,[]);
  const [theme,setTheme]=useTheme();
  const effects=useVisualEffects();
- usePressMotion(effects.enabled&&!effects.reduced);
+ usePressMotion(effects.enabled);
  const [introActive,setIntroPending]=useState(true);
  const finishIntro=useCallback(()=>setIntroPending(false),[]);
  const fps=useFps(introActive);
@@ -99,6 +101,7 @@ function App(){
  const [wrongChoice,setWrongChoice]=useState(false);
  const [version,setVersion]=useState<Version|null>(()=>{if(firstRun)return null;try{const saved=localStorage.getItem('lagophone-windows-version');return saved==='10'||saved==='11'?saved:null}catch{return null}}),[page,setPage]=useState('system'),[system,setSystem]=useState<System>({demo:false,readState:window.lagophone?'loading':'preview'}),[loading,setLoading]=useState(true),[query,setQuery]=useState(''),[category,setCategory]=useState('Все приложения'),[toast,setToast]=useState(''),[busy,setBusy]=useState(''),[progress,setProgress]=useState<Progress|null>(null),[help,setHelp]=useState(false),[confirm,setConfirm]=useState<string|null>(null);
  const native=!!window.lagophone&&!system.demo&&system.readState!=='loading'&&system.readState!=='error'&&!!system.version;
+ const sensors=useSensors(system,!firstRun&&!introActive&&version&&page==='system'&&native?(hardwareSelection?.component||'summary'):undefined);
  const overview=useOverview(!firstRun&&!introActive&&!!version&&page==='system'&&native,securityRefresh);
  useEffect(()=>{
   if(!activityRoute)return;
@@ -299,14 +302,14 @@ function App(){
   {native&&<Diagnostics system={system} opt={optState} overview={overview} selectRam={()=>selectHardware('ram')} navigate={visitActivity} disabled={mismatch}/>}
   <div className="section-heading"><h2><Cpu size={18}/> Комплектующие</h2><span className="muted">Выберите компонент для просмотра</span></div>
   <div className="hardware-grid">
-   <Hardware component="cpu" onSelect={selectHardware} selected={hardwareSelection?.component==='cpu'} icon={Cpu} label="ПРОЦЕССОР" name={system.cpu||'Не определён'} detail={`${system.cores||'—'} ядер / ${system.threads||'—'} потоков`} brands={brandsFor('Процессор')}/>
+   <Hardware component="cpu" onSelect={selectHardware} selected={hardwareSelection?.component==='cpu'} icon={Cpu} label="ПРОЦЕССОР" name={system.cpu||'Не определён'} detail={sensors.frame?.cpu.temp?String(sensors.frame.cpu.temp).replace('.',',')+' °C'+(system.cores?' · '+system.cores+' ядер':''):`${system.cores||'—'} ядер / ${system.threads||'—'} потоков`} brands={brandsFor('Процессор')}/>
    <Hardware component="gpu" onSelect={selectHardware} selected={hardwareSelection?.component==='gpu'} icon={Monitor} label="ВИДЕОКАРТА" name={gpu} detail="Графический адаптер" brands={brandsFor('Видеокарта')}/>
    <Hardware component="ram" onSelect={selectHardware} selected={hardwareSelection?.component==='ram'} icon={MemoryStick} label="ОПЕРАТИВНАЯ ПАМЯТЬ" name={`${system.ram||'—'} ГБ RAM`} detail={memoryReport(system).detail} brands={brandsFor('Память')}/>
    <Hardware component="board" onSelect={selectHardware} selected={hardwareSelection?.component==='board'} icon={Layers3} label="МАТЕРИНСКАЯ ПЛАТА" name={system.board||'Не определена'} detail={system.vendor||'Производитель не определён'} brands={brandsFor('Материнская плата')}/>
    <Hardware component="storage" onSelect={selectHardware} selected={hardwareSelection?.component==='storage'} icon={HardDrive} label="НАКОПИТЕЛИ" name={disk?.name||'Не определены'} detail={system.disks?.map(d=>[d.size?d.size+' ГБ':null,d.type].filter(Boolean).join(' · ')).join(' / ')||'Нет данных'} brands={brandsFor('Накопитель')}/>
    <Hardware component="os" onSelect={selectHardware} selected={hardwareSelection?.component==='os'} icon={Monitor} label="ОПЕРАЦИОННАЯ СИСТЕМА" name={system.os||'Windows'} detail={`Сборка ${system.build||'—'} · ${system.architecture==='unknown'?'Архитектура не определена':system.architecture||'—'}`} platform={system.version}/>
   </div>
-  <HardwareDetails onClose={()=>{const component=hardwareSelection?.component;setHardwareSelection(null);document.querySelector<HTMLButtonElement>('[data-component="'+component+'"]')?.focus()}} overview={overview.error?null:overview.data} system={system} selection={hardwareSelection}/>
+  <HardwareDetails sensors={sensors} onClose={()=>{const component=hardwareSelection?.component;setHardwareSelection(null);document.querySelector<HTMLButtonElement>('[data-component="'+component+'"]')?.focus()}} overview={overview.error?null:overview.data} system={system} selection={hardwareSelection}/>
   {fps.state?.enabled&&<FpsStatistics state={fps.state} busy={fps.busy} error={fps.error} onAddGame={()=>void fps.addGame()} onSettings={()=>setSettingsOpen(true)}/>}
   <SystemSecurity refreshKey={securityRefresh}/>
   <Computer animated={effects.running&&!introActive} onResume={()=>effects.setEnabled(true)} system={system} onTweaks={()=>{setPage('tweaks');window.scrollTo(0,0)}}/>

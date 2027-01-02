@@ -153,6 +153,17 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
   const r=b.getBoundingClientRect();
   return b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
  })()`,'Welcome controls accept input after the introduction');
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ await delay(60);
+ // A real mouse should light the button before any click, including on an SVG.
+ const hoverPos=await evaluate(`(()=>{const b=document.querySelector('.welcome .general-settings-button'),r=b.getBoundingClientRect();return {x:r.x+r.width*.27,y:r.y+r.height*.5,w:r.width}})()`);
+ const moveMouse=(x,y)=>send('Input.dispatchMouseEvent',{type:'mouseMoved',x,y,pointerType:'mouse'});
+ await moveMouse(hoverPos.x,hoverPos.y);
+ await waitFor(`(()=>{const b=document.querySelector('.welcome [data-sheen]');return b&&parseFloat(b.style.getPropertyValue('--sheen-x'))<40&&getComputedStyle(b,'::after').backgroundImage.includes('radial-gradient')&&!b.dataset.pressing})()`,'Glass at left of pointer target');
+ await moveMouse(hoverPos.x+hoverPos.w*.45,hoverPos.y);
+ await waitFor(`parseFloat(document.querySelector('.welcome [data-sheen]')?.style.getPropertyValue('--sheen-x'))>60`,'Light follows cursor over icon');
+ await moveMouse(1,1);
+ await waitFor(`!document.querySelector('[data-sheen]')`,'Reflection clears on leave');
  await evaluate(`(()=>{
   const b=document.querySelector('.welcome .general-settings-button');
   const r=b.getBoundingClientRect();
@@ -168,6 +179,7 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate("window.__touch('pointerdown');window.__touch('pointerup')");
  await waitFor("parseFloat(getComputedStyle(document.querySelector('.welcome .general-settings-button')).scale)>1.03",'Quick press remains visible');
  await waitFor("!document.querySelector('[data-pressing]')",'Spring settles');
+ await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'}]});
  console.log('PASS elastic press, pointer tracking, highlight, cancellation and release');
  await evaluate(`document.body.offsetHeight;document.fonts.ready.then(()=>true)`);
  assert.equal(await evaluate(`document.body.textContent.includes('PC UTILITY')`),false);
@@ -626,7 +638,9 @@ const deadline=setTimeout(()=>{console.error('UI validation timed out; output: '
  await evaluate(`document.querySelector('${csDriver} .driver-toggle').click()`);
  assert.ok(await evaluate(`!document.querySelector('.game-settings')&&!document.body.textContent.includes('Radeon Anti-Lag')&&!document.body.textContent.includes('Отметьте, что включили')`));
  await evaluate(`document.querySelector('[data-game-id=cs2] .steam-launch summary').click()`);
- assert.ok(await evaluate(`document.querySelector('[data-game-id=cs2] .steam-launch code').textContent==='+fps_max_ui 60'`));
+ assert.ok(await evaluate(`document.querySelector('[data-game-id=cs2] .steam-launch code').textContent==='-fullscreen +fps_max 0'`));
+ await evaluate(`document.querySelector('[data-game-id=cs2] .steam-launch input').click()`);
+ assert.equal(await evaluate(`document.querySelector('[data-game-id=cs2] .steam-launch code').textContent`),'-fullscreen +fps_max 0 +fps_max_ui 60');
  assert.ok(await evaluate(`!document.querySelector('[data-game-id^=custom] .steam-launch')`));
  await evaluate(`document.querySelector('.process-check summary').click();document.querySelector('.process-check .pc-between button').click()`);
  await waitFor(`!!document.querySelector('.process-row')`,'CPU and RAM results');

@@ -47,30 +47,47 @@ export function GameProfileEditor({game,name,supported,add,onSave,onClose}:{
   </dialog>;
 }
 
-const presets:Record<string,{line:string;detail:string}>={
- cs2:{line:'+fps_max_ui 60',detail:'Ограничивает меню до 60 FPS, чтобы снизить нагрузку на видеокарту между матчами.'},
- dota2:{line:'-novid +fps_max_ui 60',detail:'Пропускает вступительное видео и задаёт лимит 60 FPS для меню, если текущая версия игры его учитывает.'},
- deadlock:{line:'+fps_max_ui 60',detail:'Ограничивает частоту кадров в меню до 60 FPS. Проверьте результат после обновления игры.'},
- apex:{line:'+fps_max 144',detail:'Для стабильного лимита 144 FPS. Замените 144 на частоту, которую ваша система удерживает в игре.'},
-};
+const sourceGames=['cs2','dota2','deadlock'];
 export function SteamLaunch({game}:{game:Game}){
  const exe=game.gamePath.split(/[\\/]/).at(-1)?.toLowerCase()||'';
- const id=catalog.games.find(row=>row.executables.includes(exe))?.id||'';
- const [message,setMessage]=useState('');
- const preset=presets[id];
- if(!preset||!['cs2','dota2','deadlock'].includes(id)&&!/[\\/]steamapps[\\/]common[\\/]/i.test(game.gamePath))return null;
- return <details className="game-profile-details steam-launch">
-  <summary>Параметры запуска Steam</summary>
+ const id=/^fortniteclient-win64-shipping(?:_eac(?:_eos)?|_be)?\.exe$/.test(exe)?'fortnite':
+  catalog.games.find(row=>row.executables.includes(exe))?.id||'';
+ const [message,setMessage]=useState(''),[menu,setMenu]=useState(false),[quality,setQuality]=useState(false),[limit,setLimit]=useState('144');
+ const epic=id==='fortnite'||id==='pubg'&&/[\\/]Epic Games[\\/]/i.test(game.gamePath);
+ const engine=sourceGames.includes(id);
+ const launcher=epic?'Epic Games':'Steam';
+ const menuOption=menu?' +fps_max_ui 60':'';
+ let line='',detail='';
+ if(engine){
+  line=(id==='dota2'?'-novid ':'')+'-fullscreen +fps_max 0'+menuOption;
+  detail=(id==='dota2'?'Пропускает заставку. ':'')+'Запускает игру на весь экран и снимает внутриигровой лимит FPS. Нагрузка и нагрев могут вырасти.';
+ }else if(id==='fortnite'){
+  line=quality?'-d3d12 -sm6':'-d3d12 -FeatureLevelEs31';
+  detail=quality?'DirectX 12 с Shader Model 6 для совместимых видеокарт.':'Режим производительности DirectX 12 снижает детализацию. При первом запуске возможны задержки из-за компиляции шейдеров.';
+ }else if(id==='pubg'){
+  line='-fullscreen';
+  detail='Запрос полноэкранного режима. Если игра его проигнорирует, выберите «Полный экран» в настройках графики PUBG.';
+ }else if(id==='apex'){
+  line='+fps_max '+limit;
+  detail='Лимит FPS в матче. Выберите значение, которое ПК стабильно удерживает.';
+ }else return null;
+ return <details className="game-profile-details steam-launch" onChange={()=>setMessage('')}>
+  <summary>Параметры запуска {launcher}</summary>
   <strong>Рекомендуем эти параметры запуска</strong>
-  <div className="steam-line"><code>{preset.line}</code>
+  {engine&&<label><input type="checkbox" checked={menu} onChange={event=>setMenu(event.target.checked)}/> Ограничить только меню до 60 FPS</label>}
+  {id==='fortnite'&&<select aria-label="Режим графики Fortnite" value={quality?'sm6':'performance'} onChange={event=>setQuality(event.target.value==='sm6')}>
+   <option value="performance">Производительность</option><option value="sm6">Качество · DirectX 12</option>
+  </select>}
+  {id==='apex'&&<select aria-label="Лимит кадров" value={limit} onChange={event=>setLimit(event.target.value)}>{[60,90,120,144,165,180,240,300].map(n=><option key={n} value={n}>{n} FPS</option>)}</select>}
+  <div className="steam-line"><code>{line}</code>
    <button className="button secondary" onClick={async()=>{
-    try{await navigator.clipboard.writeText(preset.line);setMessage('Скопировано')}
+    try{await navigator.clipboard.writeText(line);setMessage('Скопировано')}
     catch{setMessage('Выделите строку и нажмите Ctrl+C.')}
    }}><Copy size={14}/>Скопировать</button>
   </div>
   {message&&<p role="status">{message}</p>}
-  <p>{preset.detail}</p>
-  <p>Steam → Библиотека → Свойства игры → Общие → Параметры запуска. Сохраните прежнюю строку перед заменой.</p>
+  <p>{detail}</p>
+  <p>{epic?'Epic Games → Библиотека → ⋯ у игры → Управление → Параметры запуска.':'Steam → Библиотека → Свойства игры → Общие → Параметры запуска.'} Сохраните прежнюю строку перед заменой.</p>
  </details>;
 }
 

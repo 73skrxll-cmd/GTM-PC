@@ -209,7 +209,7 @@ function Read-State($file=$statePath) {
     } elseif($entry.kind -eq 'service'){
       if(!$services.ContainsKey([string]$entry.id) -or $services[[string]$entry.id] -ne $entry.name -or $entry.before.start -notin @(2,3,4)){throw 'Invalid service backup entry'}
     } elseif($entry.kind -eq 'power'){
-      if($entry.id -ne 'power' -or $entry.before -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or $entry.before -eq $entry.after){throw 'Invalid power backup entry'}
+      if($entry.id -ne 'power' -or $entry.before -notmatch '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' -or ($entry.before -eq $entry.after -and !($entry.legacyName -and $entry.existing -and $entry.after -eq $managedPlan))){throw 'Invalid power backup entry'}
       $flags=@($entry.managed,$entry.reused,$entry.existing) | Where-Object {$_ -eq $true}
       if($entry.after -in @($managedPlan,$adaptivePlan)){
         if(@($flags).Count -ne 1 -or ($entry.after -eq $adaptivePlan -and ($payload.scope -ne 'power' -or $entry.existing))){throw 'Invalid owned power backup'}
@@ -252,6 +252,7 @@ function Restore-Entry($entry) {
       Invoke-PowerCfg /setactive $entry.before | Out-Null
       if($LASTEXITCODE -ne 0 -or (Active-Plan) -ne $entry.before){throw 'Power plan restore failed'}
     }
+    if($entry.legacyName -and $entry.after -eq $managedPlan -and !(Legacy-Performance)){Rename-Performance $true}
     if($entry.managed -eq $true -and !$entry.creating -and $entry.after -in @($managedPlan,$adaptivePlan) -and (Power-Exists $entry.after)){
       Invoke-PowerCfg /delete $entry.after | Out-Null
       if($LASTEXITCODE -ne 0 -or (Power-Exists $entry.after)){throw 'Cannot remove the plan created by GTM PC'}
@@ -553,11 +554,48 @@ function Game-Inspect {
 function Owns-Plan($state,$guid) {
   return ($state -and @($state.entries | Where-Object {$_.kind -eq 'power' -and $_.managed -eq $true -and !$_.creating -and $_.after -eq $guid}).Count -gt 0)
 }
+function Legacy-Performance {
+  $list=(Invoke-PowerCfg /list) -join "`n"
+  if($LASTEXITCODE -ne 0){throw 'Не удалось прочитать список схем питания.'}
+  return $list -match ('(?im)'+[regex]::Escape($managedPlan)+'\s+\(LAGOPHONE Performance\)\s*\*?\s*$')
+}
+function Rename-Performance([bool]$legacy){
+  $title=if($legacy){'LAGOPHONE Performance'}else{'GTM PC Performance'}
+  Invoke-PowerCfg /changename $managedPlan $title | Out-Null
+  if($LASTEXITCODE -ne 0){throw 'Не удалось изменить имя плана Performance.'}
+}
+# The user can change schemes in Control Panel between two GTM operations.
+# A confirmed full restore goes directly to the first baseline. Never replay
+# stale intermediate plans or delete schemes that were only selected.
+function Restore-PowerHistory($state,$expected){
+  if(!$state.entries.Count -or !$expected -or (Active-Plan) -ne $expected){throw 'План изменился. Обновите список и подтвердите восстановление ещё раз.'}
+  $first=$state.entries[0].before
+  if(!(Power-Exists $first)){throw 'Исходный план удалён из Windows. Остальные схемы сохранены.'}
+  if($first -ne $expected){
+    Invoke-PowerCfg /setactive $first | Out-Null
+    if($LASTEXITCODE -ne 0 -or (Active-Plan) -ne $first){throw 'Windows не подтвердила возврат исходной схемы.'}
+  }
+  foreach($guid in @($managedPlan,$adaptivePlan)){
+    if($guid -eq $first -or !(Owns-Plan $state $guid) -or !(Power-Exists $guid)){continue}
+    if((Active-Plan) -ne $first){throw 'Активная схема изменилась во время восстановления.'}
+    Invoke-PowerCfg /delete $guid | Out-Null
+    if($LASTEXITCODE -ne 0 -or (Power-Exists $guid)){throw 'Не удалось удалить созданную GTM PC копию. Повторите восстановление.'}
+  }
+  if(@($state.entries|Where-Object {$_.legacyName -and $_.after -eq $managedPlan}).Count -and (Power-Exists $managedPlan)){
+    $list=(Invoke-PowerCfg /list) -join "`n"
+    if($list -match ('(?im)'+[regex]::Escape($managedPlan)+'\s+\(GTM PC Performance\)\s*\*?\s*$')){Rename-Performance $true}
+  }
+  if((Active-Plan) -ne $first){throw 'Windows выбрала другую схему питания.'}
+  Remove-Item -LiteralPath $statePath -Force
+  Note 'power' 'restored' 'Исходный план восстановлен и проверен.'
+  return $true
+}
 function New-PowerEntry($payload,$previousState) {
   $id=[string]$payload.power
   $before=Active-Plan
-  if($payload.scope -eq 'power' -and $previousState -and @($previousState.entries).Count -and $before -ne $previousState.entries[-1].after){
-    throw 'План изменён за пределами GTM PC. Верните предыдущий план в Windows перед новым изменением.'
+  if($payload.scope -eq 'power'){
+    if($payload.expectedPower -and $payload.expectedPower -ne $before){throw 'План изменился во время подтверждения. Выберите его ещё раз.'}
+    if(!$payload.expectedPower -and $previousState -and $before -ne $previousState.entries[-1].after){throw 'Подтвердите текущую схему питания Windows.'}
   }
   if($id -in @('lagophone','adaptive')){
     if($id -eq 'adaptive' -and $payload.scope -ne 'power'){throw 'Invalid adaptive plan scope'}
@@ -565,6 +603,9 @@ function New-PowerEntry($payload,$previousState) {
     $owned=Owns-Plan $previousState $target
     if(Power-Exists $target){
       if($id -eq 'adaptive' -and !$owned){throw 'Этот идентификатор плана занят. Существующий план не изменён.'}
+      if($payload.scope -eq 'power' -and $id -eq 'lagophone' -and $payload.renameLegacy -and (Legacy-Performance)){
+        return @{id='power';kind='power';before=$before;after=$target;existing=$true;legacyName=$true}
+      }
       if($before -ne $target){
         if($owned){return @{id='power';kind='power';before=$before;after=$target;reused=$true}}
         # The older Performance scheme can also be owned by the system journal.
@@ -592,8 +633,9 @@ function Power-Inspect {
   $available=@{}
   foreach($id in $plans.Keys){$available[$id]=[bool]($list -match [regex]::Escape($plans[$id]))}
   $available.lagophone=$true
+  $legacy=($list -match ([regex]::Escape($managedPlan)+'\s+\(LAGOPHONE Performance\)'))
   $available.adaptive=($list -notmatch [regex]::Escape($adaptivePlan) -or (Owns-Plan $state $adaptivePlan))
-  return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();power=$active;plans=$available;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
+  return @{ok=$true;active=($null -ne $state);needsRecovery=($state -and $state.phase -ne 'applied');remaining=$(if($state){@($state.entries).Count}else{0});checks=@();power=$active;legacyPerformance=$legacy;plans=$available;windows=@{version=$(if($build -ge 22000){'11'}else{'10'});build=$build}}
 }
 # The renderer receives only a summary of allowlisted journal entries. Never
 # expose saved command lines, personal paths or binary registry values.
@@ -852,7 +894,7 @@ try {
       } elseif($payload.scope -eq 'game' -and $state.pendingGame){
         $ok=Recover-GameBatch $state
       } else {
-        $ok=Restore-State $state
+        $ok=if($payload.scope -eq 'power'){Restore-PowerHistory $state $payload.expectedPower}else{Restore-State $state}
       }
       $result=@{ok=$ok;restored=$ok;report=@($script:report)}
       if(!$ok -and $payload.scope -eq 'game'){$result.error='Не все настройки удалось вернуть. Закройте игру и повторите восстановление.'}
@@ -995,6 +1037,11 @@ try {
               if($verified.start -ne 4 -or $verified.running){throw 'Service verification failed'}
               $entry['after']=$verified
             } else {
+              if((Active-Plan) -ne $entry.before){throw 'Windows сменила схему до начала операции. Повторите выбор.'}
+              if($entry.legacyName -and $entry.after -eq $managedPlan){
+                if(!(Legacy-Performance)){throw 'Имя схемы изменилось. Повторите выбор.'}
+                Rename-Performance $false
+              }
               if($entry.managed -eq $true){
                 $adaptive=$entry.after -eq $adaptivePlan
                 $planName=if($adaptive){'GTM PC Adaptive'}else{'GTM PC Performance'}
@@ -1020,7 +1067,7 @@ try {
                 }
               }
               Invoke-PowerCfg /setactive $entry.after | Out-Null
-              if($LASTEXITCODE -ne 0 -or (Active-Plan) -ne $entry.after){throw 'Power plan verification failed'}
+              if($LASTEXITCODE -ne 0 -or (Active-Plan) -ne $entry.after){throw 'Windows не подтвердила переключение. Проверьте ограничения питания и другие программы управления питанием.'}
             }
             Note $entry.id 'applied' $(if($entry.restart){'Значение записано и проверено. Может понадобиться перезагрузка для применения настроек.'}else{'Применено, проверено. Исходное состояние сохранено.'})
           }

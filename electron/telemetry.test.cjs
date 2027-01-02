@@ -169,6 +169,12 @@ test('upgrade advice covers full volumes, module shape and limits, soldered/nonr
  }
  const desktop={deviceType:'desktop'};
  assert.ok(get('graphics',desktop));
+ const rig={...desktop,board:'B450M-HDV R4.0'};
+ assert.match(get('gpu-model',rig,null).reason,/6 ГБ/);
+ assert.match(get('board',rig,null).reason,/4-контактный/);
+ assert.ok(!get('gpu-model',rig,game));
+ assert.ok(!get('board',{...rig,deviceType:'laptop'},null));
+ assert.ok(!get('gpu-model',{...rig,deviceConflict:true},null));
  for(const deviceType of ['all-in-one','laptop','mini-pc','unknown'])assert.ok(!get('graphics',{deviceType}));
  assert.ok(!get('graphics',{...desktop,deviceConflict:true}));
  assert.ok(!get('graphics',{...desktop,board:''}));
@@ -209,6 +215,34 @@ test('built-in CPU reader accepts only valid package/core values and uses a pinn
  $val=Get-CpuTemperature $src
  if($val.value -ne 69){throw 'Mixed sensors'}
  if(Get-CpuTemperature ($src+$src)){throw 'Multiple packages'}
+ $cores=@([pscustomobject]@{SensorType='Temperature';Name='CPU Core #1';Value=56},[pscustomobject]@{SensorType='Temperature';Name='CPU Core #2';Value=67},[pscustomobject]@{SensorType='Temperature';Name='Distance to TjMax';Value=89})
+ if((Get-CpuTemperature $cores).value -ne 67){throw 'Wrong core selection'}
+ [Console]::WriteLine('PASS')`;
+ const raw=execFileSync(pwsh,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{timeout:30000,env,encoding:'utf8'});
+ assert.match(raw,/PASS/);
+});
+test('HWiNFO accepts only a fresh CPU sensor with a valid index and unit',{skip:!pwsh},()=>{
+ const command=`$ErrorActionPreference='Stop'
+ $tokens=$null;$errors=$null
+ $ast=[Management.Automation.Language.Parser]::ParseFile('${path.join(__dirname,'telemetry.ps1').replaceAll("'","''")}',[ref]$tokens,[ref]$errors)
+ $fn=$ast.Find({param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Read-HwInfoTable'},$true)
+ Invoke-Expression $fn.Extent.Text
+ $map=[IO.MemoryMappedFiles.MemoryMappedFile]::CreateNew([NullString]::Value,1024)
+ $v=$map.CreateViewAccessor()
+ try{
+  $v.Write(0,0x53695748);$v.Write(4,2);$v.Write(12,[DateTimeOffset]::UtcNow.ToUnixTimeSeconds())
+  $v.Write(20,44);$v.Write(24,264);$v.Write(28,1);$v.Write(32,308);$v.Write(36,316);$v.Write(40,1)
+  $v.Write(308,1);$v.Write(312,0);$v.Write(592,[double]59.3)
+  foreach($e in @{52='CPU [#0]';320='CPU Package';576='C'}.GetEnumerator()){
+    $bytes=[Text.Encoding]::ASCII.GetBytes($e.Value)
+    for($i=0;$i -lt $bytes.Length;$i++){$v.Write(($e.Key+$i),$bytes[$i])}
+  }
+  if((Read-HwInfoTable $v).temp -ne 59.3){throw 'Missing temperature'}
+  $v.Write(312,1)
+  if(Read-HwInfoTable $v){throw 'Out of bounds'}
+  $v.Write(312,0);$v.Write(12,[long]0)
+  if(Read-HwInfoTable $v){throw 'Stale'}
+ }finally{$v.Dispose();$map.Dispose()}
  [Console]::WriteLine('PASS')`;
  const raw=execFileSync(pwsh,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-EncodedCommand',Buffer.from(command,'utf16le').toString('base64')],{timeout:30000,env,encoding:'utf8'});
  assert.match(raw,/PASS/);

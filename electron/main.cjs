@@ -24,12 +24,12 @@ const sensors=require('./telemetry.cjs').createTelemetry({app,signal:readSignal}
 const {createCpuMonitor,installDriver}=require('./cpu-monitor.cjs');
 const monitor=createCpuMonitor({app,signal:readSignal});
 async function readSensors(mode){
- const data=await sensors.read(mode);
- if((mode==='cpu'||mode==='load')&&monitor.active()){
-  const direct=await monitor.sample();
-  if(direct)return {...data,cpu:{...data.cpu,...direct}};
- }
- return data;
+ if((mode!=='cpu'&&mode!=='load')||!monitor.active())return sensors.read(mode);
+ const [telemetry,direct]=await Promise.allSettled([sensors.read(mode),monitor.sample()]);
+ const temp=direct.status==='fulfilled'?direct.value:null;
+ if(telemetry.status==='rejected'&&!temp)throw telemetry.reason;
+ const data=telemetry.status==='fulfilled'?telemetry.value:require('./telemetry.cjs').snapshot({},mode);
+ return temp?{...data,cpu:{...data.cpu,...temp}}:data;
 }
 const gameLoad=require('./game-load.cjs').createGameLoad({read:readSensors,signal:readSignal});
 const fps=require('./fps-controller.cjs').createFpsController({app,onMemory:peaks.ingest,gameLoad});
@@ -138,10 +138,13 @@ ipcMain.handle('hardware:read',(event,mode)=>{
 ipcMain.handle('hardware:temperature',async event=>{
  if(!trusted(event)||process.platform!=='win32'||process.arch!=='x64'||readSignal.aborted)throw Error('Недоступная проверка.');
  if(optimizer.isRunning())return 'Завершите текущую операцию и повторите попытку.';
- if(monitor.active())return (await monitor.sample())?'Температура доступна.':'Процессор не передал температуру.';
- const {cpu}=await sensors.read('cpu');
+ if(monitor.active()){
+  if(await monitor.sample())return 'Температура доступна.';
+  monitor.close();
+ }
+ const {cpu}=await sensors.read('cpu').catch(()=>({cpu:{driver:null}}));
  if(cpu.temp)return 'Температура уже доступна.';
- if(cpu.driver===null)return 'Не удалось проверить наличие PawnIO. Проверьте доступ Windows к датчикам.';
+
  if(cpu.driver===false){
   const sys=await system();
   if(sys.architecture!=='x64'||!(Number(sys.build)>=17763))return 'Драйверу нужна Windows 10 версии 1809 или новее на x64.';
@@ -152,11 +155,13 @@ ipcMain.handle('hardware:temperature',async event=>{
   if(response!==1||readSignal.aborted)return '';
   try{await optimizer.exclusive('sensor-setup',()=>installDriver(app,readSignal))}
   catch{return 'Установка отменена или не удалось проверить установщик PawnIO. Повторите попытку.'}
-  if(!(await sensors.read('cpu')).cpu.driver)return 'Windows пока не видит PawnIO. Завершите установку и повторите проверку.';
+
  }
  if(readSignal.aborted)return '';
  try{
   const result=await monitor.start();
+  if(monitor.issue()==='library')return 'Не удалось загрузить модуль CPU. Проверьте установку PawnIO и доступ к драйверу.';
+  if(monitor.issue()==='package')return 'Модуль не нашёл единственный поддерживаемый процессор.';
   return result?'Датчик подключён.':'Не удалось прочитать температуру CPU. Проверьте поддержку процессора и доступ к PawnIO.';
  }catch(error){return error.message==='cancelled'?'Доступ к датчику отменён.':'Не удалось открыть встроенный модуль температуры.'}
 });

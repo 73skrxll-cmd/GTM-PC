@@ -160,10 +160,12 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
   });
   ipcMain.handle('optimization:power-restore',()=>{assertWindows();return session.exclusive('power',async setPhase=>{
     if(gamePower.active())throw Error('Сначала завершите игру или восстановите временный план.');
+    const current=await run('inspect',{scope:'power'},false);
+    if(!current.ok||!current.power)throw Error('Не удалось определить действующий план.');
     setPhase('confirmation');
     const choice=await dialogs.showMessageBox(getWindow(),{type:'question',message:'Вернуть исходный план питания?',detail:'Включится план, который действовал до первого изменения. Созданные GTM PC копии планов будут удалены. Системные твики сохранятся.',buttons:['Отмена','Восстановить питание'],defaultId:0,cancelId:0});
     if(choice.response!==1)return {ok:true,cancelled:true,report:[]};
-    setPhase('windows');const result=await run('restore',{scope:'power'},true);await activities.add(optimizationEvents('restore',{scope:'power'},result));return result;
+    setPhase('windows');const result=await run('restore',{scope:'power',expectedPower:current.power},true);await activities.add(optimizationEvents('restore',{scope:'power'},result));return result;
   })});
 
   async function gameState(){
@@ -301,8 +303,13 @@ function registerOptimizer(getWindow,activities,restart,dialogs,readSignal,{trus
     if(plan.scope){
     setPhase('confirmation');
     const power=plan.scope==='power'?powerPlans.find(p=>p.id===plan.power):null;
+    if(power){
+      if(!status.power)throw Error('Не удалось определить действующий план питания.');
+      plan.expectedPower=status.power;
+      plan.renameLegacy=power.id==='lagophone'&&status.legacyPerformance===true;
+    }
     const choice=await dialogs.showMessageBox(getWindow(),{type:'warning',title:power?'Изменить план питания?':'Применить профиль?',
-      message:power?'':gamePath?'Применить игровой профиль?':'Изменений: '+plan.ids.length,items:power?[{title:power.name,detail:power.detail}]:plan.ids.map(id=>{const step=catalog.steps.find(s=>s.id===id);const description={...step,...step.variants?.[actual.version]};return {title:description.name,detail:description.attention?.consequence||''}}),
+      message:power?(plan.renameLegacy?'Схема LAGOPHONE Performance получит имя GTM PC Performance. Её параметры сохранятся.':'Включить выбранную схему в Windows?'):gamePath?'Применить игровой профиль?':'Изменений: '+plan.ids.length,items:power?[{title:power.name,detail:power.detail}]:plan.ids.map(id=>{const step=catalog.steps.find(s=>s.id===id);const description={...step,...step.variants?.[actual.version]};return {title:description.name,detail:description.attention?.consequence||''}}),
       detail:gamePath?gamePath+'\n'+
         (plan.ids.includes('game-priority')?'Приоритет Windows действует на все процессы с именем '+path.win32.basename(gamePath)+'. ':'')+
         (plan.ids.includes('game-gpu')?'Видеокарта выбирается только для указанного пути. ':'')+

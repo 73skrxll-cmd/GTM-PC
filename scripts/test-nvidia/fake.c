@@ -84,7 +84,7 @@ void Setup(const char *name, int v) {
         if (is("win10")) names[1] = u"FortniteClient-Win64-Shipping_EAC";
         for (u32 i = 0; i < saved.info.apps; i++) {
             saved.apps[i].version = version;
-            saved.apps[i].builtin = 1;
+            saved.apps[i].builtin = !(is("win10") && i == 1);
             copy(saved.apps[i].name, names[i]);
         }
     }
@@ -120,7 +120,7 @@ static int global(Handle s, Handle *out) { *out = GLOBAL; return 0; }
 static int base(Handle s, Handle *out) { *out = BASE; return 0; }
 
 static int find(Handle s, utf16 *path, Handle *profile, Application *app) {
-    if (version == V3 && app->version == V4) return -9;
+    if (version == V3 && app->version == V4) return is("win10") ? -5 : -9;
     REQUIRE(app->version == version && *path == '/');
     if (is("ambiguous")) return -182;
     if (!session.info.apps) return -166;

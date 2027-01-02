@@ -28,3 +28,7 @@
 .steam-line{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:10px 0}
 .steam-line code{padding:9px 10px;background:var(--accent-panel);border-radius:6px;color:var(--neutral);font-size:12px}
 .steam-line .button{margin-top:0;font-size:11px;min-height:32px;padding:8px 10px}
+
+.steam-launch :is(label,select){display:flex;align-items:center;gap:7px;margin-top:12px;max-width:100%;font-size:12px}
+.steam-launch select{background:var(--accent-panel);color:inherit;border:1px solid var(--border);padding:7px 10px;border-radius:8px}
+.steam-launch code{overflow-wrap:anywhere}

@@ -2,11 +2,12 @@
 const fs=require('node:fs/promises'),path=require('node:path'),net=require('node:net');
 const {randomUUID,createHash}=require('node:crypto');
 const {elevatedWorker,windowsPowerShellEnvironment,windowsPowerShellExecutable,workerArgs}=require('./windows-powershell.cjs');
+const {githubFetch}=require('./github-transport.cjs');
 const {execFile}=require('node:child_process');
 const libs=require('../shared/cpu-monitor.json');
 const setupSha='1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032';
 const quote=s=>"'"+s.replaceAll("'","''")+"'";
-const labels=new Set(['CPU Package','Core (Tdie)','Core (Tctl/Tdie)','CPU (Tctl/Tdie)','CPU Die (average)','Core Max','Core Average']);
+const labels=new Set(['CPU Package','Core (Tdie)','Core (Tctl/Tdie)','CPU (Tctl/Tdie)','CPU Die (average)','Core Max','CPU Core Max','CCDs Max (Tdie)','CCDs Average (Tdie)','Core Average','CPU Cores']);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function reading(line){
  try{
@@ -17,7 +18,7 @@ function reading(line){
 }
 async function installDriver(app,signal){
  // Official interactive setup only. No driver is installed by packaging or startup.
- const response=await fetch('https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe',
+ const response=await githubFetch('https://github.com/namazso/PawnIO.Setup/releases/download/2.2.0/PawnIO_setup.exe',
    {signal:AbortSignal.any([signal,AbortSignal.timeout(60000)]),credentials:'omit'});
  if(!response.ok||!['github.com','release-assets.githubusercontent.com'].includes(new URL(response.url).hostname)||!response.url.startsWith('https://'))throw Error();
  const parts=[];let size=0;
@@ -40,7 +41,7 @@ async function installDriver(app,signal){
  }finally{await fs.rm(dir,{recursive:true,force:true}).catch(()=>{})}
 }
 function createCpuMonitor({app,signal}){
- let connection,request,boot,idle,session;
+ let connection,request,boot,idle,session,issue;
  function close(){
   clearTimeout(idle);
   const old=connection;connection=null;session=null;
@@ -53,7 +54,7 @@ function createCpuMonitor({app,signal}){
   if(request)return request.job;
   const job=new Promise(resolve=>{
    clearTimeout(idle);
-   const timer=setTimeout(()=>close(),12000);
+   const timer=setTimeout(()=>close(),25000);
    request=value=>{
     clearTimeout(timer);request=null;
     if(connection)idle=setTimeout(close,45000);
@@ -66,6 +67,7 @@ function createCpuMonitor({app,signal}){
  async function start(){
   if(connection)return sample();
   if(boot)return boot;
+  issue=null;
   const root=app.isPackaged?path.join(process.resourcesPath,'cpu-monitor'):path.resolve(__dirname,'../assets/cpu-monitor');
   const code=await fs.readFile(path.join(__dirname,'cpu-reader.ps1'),'utf8');
   signal.throwIfAborted();
@@ -84,7 +86,11 @@ function createCpuMonitor({app,signal}){
      if(connection!==socket)return;
      buffer+=data;
      if(buffer.length>256||!request)return close();
-     if(buffer.includes('\n')){const line=buffer;buffer='';request(reading(line))}
+     if(buffer.includes('\n')){const line=buffer;buffer='';try{
+      const data=JSON.parse(line);
+      if(['library','package'].includes(data?.error))issue=data.error;
+     }catch{}
+     request(reading(line))}
     });
     socket.once('close',()=>{if(connection===socket)close()});
     void sample().then(resolve,reject);
@@ -107,6 +113,6 @@ function createCpuMonitor({app,signal}){
   }).finally(()=>{boot=null});
   return boot;
  }
- return {start,sample,close,active:()=>!!connection};
+ return {start,sample,close,issue:()=>issue,active:()=>!!connection};
 }
 module.exports={reading,createCpuMonitor,installDriver};

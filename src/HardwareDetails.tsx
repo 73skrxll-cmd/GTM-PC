@@ -28,10 +28,10 @@ function MemoryDetails({system}:{system:System}){
  </>;
 }
 
-export function HardwareDetails({system,selection,overview,onClose}:{overview?:Overview|null;system:System;selection:{component:string;request:number}|null;onClose:()=>void}){
+export function HardwareDetails({system,selection,overview,onClose,sensors}:{sensors:ReturnType<typeof useSensors>;overview?:Overview|null;system:System;selection:{component:string;request:number}|null;onClose:()=>void}){
  const ref=useRef<HTMLDivElement>(null);
  const component=selection?.component;
- const sensors=useSensors(system,component);
+
  useEffect(()=>{if(selection){ref.current?.scrollIntoView({block:'center',behavior:'auto'});ref.current?.focus({preventScroll:true})}},[selection]);
  return <>
   <div id="hardware-details" ref={ref} tabIndex={-1} className={component?'hardware-details':''}>{component&&<>

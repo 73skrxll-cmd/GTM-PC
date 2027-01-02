@@ -40,16 +40,14 @@
 
 Если Windows не передала путь процесса или план удалён, переключение может быть недоступно. PERFEPP и PERFBOOSTPOL проверяются без изменения значений.
 
-### Параметры запуска Steam
+### Параметры запуска Steam и Epic Games
 
-В карточке игры скопируйте рекомендуемую строку в «Свойства → Общие → Параметры запуска» Steam. Предварительно сохраните собственные параметры. GTM PC не редактирует файлы Steam.
+Строка копируется отдельно для каждой игры. Перед вставкой сохраните свои аргументы. Для возврата восстановите прежнюю строку в том же лаунчере.
 
-| Игра и обсуждения сообщества | Строка | Эффект |
-|---|---|---|
-| [CS2](https://steamcommunity.com/app/730/discussions/search/?q=fps_max_ui) | `+fps_max_ui 60` | Лимит кадров в меню |
-| [Dota 2](https://steamcommunity.com/app/570/discussions/search/?q=novid) | `-novid +fps_max_ui 60` | Пропуск заставки и лимит в меню при поддержке текущей версией |
-| [Deadlock](https://steamcommunity.com/app/1422450/discussions/search/?q=fps_max) | `+fps_max_ui 60` | Лимит кадров в меню |
-| [Apex Legends](https://steamcommunity.com/app/1172470/discussions/search/?q=fps_max) | `+fps_max 144` | Пример общего лимита, подберите своё значение |
+* [CS2](https://totalcsgo.com/launch-options), Dota 2 и Deadlock — `-fullscreen +fps_max 0`. У Dota 2 также `-novid`. Неограниченная частота может увеличить нагрев. По желанию добавьте `+fps_max_ui 60` для меню. См. [обсуждения Steam](https://steamcommunity.com/app/730/discussions/search/?q=fps_max_ui).
+* [PUBG](https://steamcommunity.com/app/578080/discussions/search/?q=launch+options) — `-fullscreen` из [справки движка](https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-command-line-arguments-reference) и [обсуждения разработчиков](https://forums.unrealengine.com/t/how-to-fullscreen-packaged-build/284904). Сборка игры может игнорировать параметр. Проверяйте режим в самой игре.
+* [Fortnite](https://www.epicgames.com/help/fortnite-battle-royale-c-34254770/technical-support-c-38015632/my-rendering-mode-option-in-fortnite-was-not-saved-a22616652) — выберите один режим в Epic Games. Для производительности `-d3d12 -FeatureLevelEs31`, для качества `-d3d12 -sm6`.
+* Apex Legends — `+fps_max 144` для ограничения, значение меняется в карточке.
 
 Сверка с перечнями переменных движка [CS2](https://github.com/SteamDatabase/GameTracking-CS2/blob/master/DumpSource2/convars.txt), [Dota 2](https://github.com/SteamDatabase/GameTracking-Dota2/blob/master/DumpSource2/convars.txt), [Deadlock](https://github.com/SteamDatabase/GameTracking-Deadlock/blob/master/DumpSource2/convars.txt) и [справкой EA](https://help.ea.com/en/articles/apex-legends/change-and-cap-fps/). Поведение зависит от обновлений. Ограничение кадров в меню не гарантирует прироста в матче.
 

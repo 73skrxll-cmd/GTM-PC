@@ -35,7 +35,7 @@ function snapshot(input,mode){
  })):null;
  const cpu=input?.cpu;
  const data={at,cpu:{mhz:valid(cpu?.mhz,50,12000),temp:valid(cpu?.temp,1,135),
-  source:['LibreHardwareMonitor','OpenHardwareMonitor'].includes(cpu?.source)?cpu.source:null,
+  source:['LibreHardwareMonitor','OpenHardwareMonitor','HWiNFO'].includes(cpu?.source)?cpu.source:null,
   driver:typeof cpu?.driver==='boolean'?cpu.driver:null,estimated:cpu?.estimated===true,load:percentage(cpu?.load),peak:percentage(cpu?.peak)},
   gpu,ram:percentage(input?.ram),disks:[]};
  if(Array.isArray(input?.disks))data.disks=input.disks.slice(0,64).map(d=>({

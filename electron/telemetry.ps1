@@ -8,11 +8,55 @@ $script:gpuNames=$null
 $script:sensorCache=@{}
 $script:totalMemory=$null
 $script:processor=$null
+# HWiNFO shared memory v2. Read only the original label, unit and current value.
+function Read-HwInfoTable($view){
+  if($view.Capacity -lt 44 -or $view.ReadUInt32(0) -ne 0x53695748 -or $view.ReadUInt32(4) -ne 2){return}
+  $poll=$view.ReadInt64(12)
+  $age=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()-$poll
+  if($age -lt -2 -or $age -gt 15){return}
+  $so=[long]$view.ReadUInt32(20);$ss=[long]$view.ReadUInt32(24);$sc=[long]$view.ReadUInt32(28)
+  $ro=[long]$view.ReadUInt32(32);$rs=[long]$view.ReadUInt32(36);$rc=[long]$view.ReadUInt32(40)
+  if($so -lt 44 -or $ro -lt 44 -or $ss -lt 264 -or $rs -lt 316 -or $sc -gt 512 -or $rc -gt 4096 -or
+     ($so+$ss*$sc) -gt $view.Capacity -or ($ro+$rs*$rc) -gt $view.Capacity){return}
+  $values=@{}
+  $buf=New-Object byte[] 128
+  for($j=0;$j -lt $rc;$j++){
+    $off=$ro+$rs*$j
+    if($view.ReadUInt32($off) -ne 1){continue}
+    $idx=$view.ReadUInt32($off+4)
+    if($idx -ge $sc){continue}
+    for($i=0;$i -lt 128;$i++){$buf[$i]=$view.ReadByte($so+$ss*$idx+8+$i);if(!$buf[$i]){break}}
+    $group=[Text.Encoding]::ASCII.GetString($buf).Split([char]0)[0]
+    if($group -notmatch '^CPU \[#0\]'){continue}
+    for($i=0;$i -lt 128;$i++){$buf[$i]=$view.ReadByte($off+12+$i);if(!$buf[$i]){break}}
+    $name=[Text.Encoding]::ASCII.GetString($buf).Split([char]0)[0]
+    for($i=0;$i -lt 16;$i++){$buf[$i]=$view.ReadByte($off+268+$i);if(!$buf[$i]){break}}
+    if([Text.Encoding]::ASCII.GetString($buf,0,16).Split([char]0)[0] -notmatch '^\?{0,2}C$'){continue}
+    $v=$view.ReadDouble($off+284)
+    if($v -ge 1 -and $v -le 135){$values[$name]=[Math]::Round($v,1)}
+  }
+  if($view.ReadInt64(12) -ne $poll){return}
+  foreach($label in 'CPU Package','CPU (Tctl/Tdie)','CPU Die (average)','Core Max'){
+    if($values.ContainsKey($label)){return @{temp=$values[$label];source='HWiNFO'}}
+  }
+}
+function Read-HwInfo {
+  $map=$null;$view=$null
+  try{
+    $map=[IO.MemoryMappedFiles.MemoryMappedFile]::OpenExisting('Global\HWiNFO_SENS_SM2',[IO.MemoryMappedFiles.MemoryMappedFileRights]::Read)
+    $view=$map.CreateViewAccessor(0,0,[IO.MemoryMappedFiles.MemoryMappedFileAccess]::Read)
+    Read-HwInfoTable $view
+  }catch{}finally{if($view){$view.Dispose()};if($map){$map.Dispose()}}
+}
 function Read-Temperature([string]$kind) {
+  if($kind -eq 'cpu'){
+    $hw=Read-HwInfo
+    if($hw){return $hw}
+  }
   # Only accept a CPU package / die or GPU core sensor. ACPI zones can be
   # motherboard or chassis sensors, and cannot be relabelled as CPU readings.
   $pattern=if($kind -eq 'cpu'){'^/(intelcpu|amdcpu)/[0-9]+/temperature/'}else{'^/gpu(nvidia|amd|intel)/[0-9]+/temperature/'}
-  $names=if($kind -eq 'cpu'){@('CPU Package','Core (Tctl/Tdie)','CPU (Tctl/Tdie)','Core (Tdie)','CPU Die (average)')}else{@('GPU Core','GPU Temperature')}
+  $names=if($kind -eq 'cpu'){@('CPU Package','Core (Tctl/Tdie)','CPU (Tctl/Tdie)','Core (Tdie)','CPU Die (average)','Core Max','CPU Core Max','CCDs Max (Tdie)','CCDs Average (Tdie)')}else{@('GPU Core','GPU Temperature')}
   $providers=@('LibreHardwareMonitor','OpenHardwareMonitor')
   foreach($provider in $providers){
     try{
@@ -58,6 +102,12 @@ function Read-Processor {
       try{$row.driver=([version]$key.GetValue('DisplayVersion') -ge [version]'2.0')}finally{$key.Dispose()}
     }else{$row.driver=$false}
   }catch{}
+  if($null -eq $row.driver -or !$row.driver){
+    try{
+      $service=[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey('SYSTEM\CurrentControlSet\Services\PawnIO')
+      if($service){$service.Dispose();$row.driver=$true}
+    }catch{}
+  }
   $thermal=Read-Temperature 'cpu'
   if($thermal){$row.temp=$thermal.temp;$row.source=$thermal.source}
   return $row

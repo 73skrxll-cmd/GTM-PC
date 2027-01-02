@@ -204,6 +204,26 @@ public static class GtmNvidia
             return new Result { State = "conflict", Reason = reason, Name = info.Name };
         }
 
+        // A missing extension is safe only for a known companion in the
+        // same game family. The selected EXE must still match exactly.
+        static bool GameAlias(string path, string name)
+        {
+            string target = System.IO.Path.GetFileName(path).ToLowerInvariant();
+            string alias = name.ToLowerInvariant();
+            switch (target)
+            {
+                case "fortniteclient-win64-shipping.exe":
+                    return alias == "fortniteclient-win64-shipping" || alias == "fortniteclient-win64-shipping_eac"
+                        || alias == "fortniteclient-win64-shipping_eac_eos" || alias == "fortniteclient-win64-shipping_be"
+                        || alias == "fortnitelauncher";
+                case "tslgame.exe":
+                    return alias == "tslgame" || alias == "tslgame_be";
+                case "cs2.exe": case "dota2.exe": case "project8.exe":
+                    return alias + ".exe" == target;
+                default: return false;
+            }
+        }
+
         Result Incomplete(string issue, uint received, int code = 0)
         {
             Result row = Conflict("incomplete");
@@ -278,6 +298,13 @@ public static class GtmNvidia
                 }
                 if (error != null && error.Code == InvalidArgument && error.Received == 0)
                     error = EnumerateApplications(members, version, true);
+                if (error != null && error.Code == InvalidArgument && error.Received == 0 && version == AppV4)
+                {
+                    // Older drivers sometimes report -5 in place of -9.
+                    error = EnumerateApplications(members, AppV3, false);
+                    if (error != null && error.Code == InvalidArgument && error.Received == 0)
+                        error = EnumerateApplications(members, AppV3, true);
+                }
                 if (error != null) return error;
             }
 
@@ -301,7 +328,8 @@ public static class GtmNvidia
                 foreach (char ch in file)
                     if (Char.IsControl(ch) || Char.GetUnicodeCategory(ch) == System.Globalization.UnicodeCategory.Format ||
                         ch == '\uFFFD') return Incomplete("identifier", i);
-                if (!label.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && member.Predefined != 1)
+                if (!label.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && member.Predefined != 1 &&
+                    !(label == file && GameAlias(path, label)))
                     return Incomplete("identifier", i);
                 string identity = Identity(member);
                 if (Array.IndexOf(bindings, identity, 0, (int)i) >= 0) return Incomplete("duplicate", i);
@@ -330,7 +358,8 @@ public static class GtmNvidia
             Application app = new Application { Version = appVersion };
             Find find = Api<Find>(0xeee566b2);
             int found = find(session, path, out profile, ref app);
-            if (found == IncompatibleVersion && appVersion == AppV4)
+            bool invalidV4 = found == InvalidArgument && appVersion == AppV4;
+            if ((found == IncompatibleVersion || invalidV4) && appVersion == AppV4)
             {
                 // Older Windows 10 drivers may predate V4. The V4 allocation
                 // safely contains the entire V3 layout. Do not retry V1/V2,
@@ -339,6 +368,7 @@ public static class GtmNvidia
                 app = new Application { Version = appVersion };
                 found = find(session, path, out profile, ref app);
             }
+            if (invalidV4 && found == AppNotFound) throw new Failure(InvalidArgument);
             if (found == Ambiguous) return Conflict("ambiguous");
             bool missing = found == AppNotFound;
             Result result = new Result { State = "missing" };

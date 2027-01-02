@@ -38,7 +38,9 @@ function Invoke-PowerCfg {
  $global:LASTEXITCODE=0
  switch($op){
   '/setactive' {$script:active=$guid}
-  '/list' {$script:existingPlans.Keys | ForEach-Object {Write-Output $_}}
+  '/list' {$script:existingPlans.Keys | ForEach-Object {
+   if($script:legacyMock -and $_ -eq $managedPlan){Write-Output ($_+'  ('+$script:schemeName+')')}else{Write-Output $_}
+  }}
   '/duplicatescheme' {if($script:existingPlans[$arg2]){$global:LASTEXITCODE=1}else{$script:existingPlans[$arg2]=$true}}
   '/changename' {$script:schemeName=$arg2}
   '/setacvalueindex' {if($script:failPowerSetting){$global:LASTEXITCODE=1}else{$script:acValues[($guid+'|'+$arg2+'|'+$arg3)]=[int]$arg4}}
@@ -288,10 +290,17 @@ try {
  $script:active=$plans.high
  $rejected=$false;try{New-PowerEntry $payload (Read-State) | Out-Null}catch{$rejected=$true}
  Assert $rejected 'Do not append an unrelated external switch to our rollback history'
- Assert (!(Restore-State (Read-State))) 'Preserve a plan switched outside GTM PC'
- Assert ($script:active -eq $plans.high -and (Power-Inspect).needsRecovery) 'Retain the rollback journal on conflict'
- $script:active=$adaptivePlan
- Assert (Restore-State (Read-State)) 'Rollback both clones after conflict resolution'
+ Assert ($script:active -eq $plans.high -and (Power-Inspect).active -and !(Power-Inspect).needsRecovery) 'A manual switch is not an interrupted transaction'
+ $payload.expectedPower=$plans.high
+ $confirmed=New-PowerEntry $payload (Read-State)
+ Assert ($confirmed.before -eq $plans.high -and $confirmed.after -eq $adaptivePlan) 'Reapply after confirming the actual plan'
+ $payload.expectedPower=$plans.balanced
+ $rejected=$false;try{New-PowerEntry $payload (Read-State)|Out-Null}catch{$rejected=$true}
+ Assert $rejected 'Do not apply when the plan changes during confirmation'
+ $payload.Remove('expectedPower')
+ Assert (!(Restore-State (Read-State))) 'Preserve a plan switched outside GTM PC during an unconfirmed rollback'
+ Assert (Power-Inspect).needsRecovery 'A failed rollback requires explicit recovery'
+ Assert (Restore-PowerHistory (Read-State) $plans.high) 'Explicit restore after a manual switch rolls back both clones'
  Assert ($script:active -eq $plans.balanced -and !(Power-Exists $adaptivePlan) -and !(Power-Exists $managedPlan)) 'Only managed clones are removed'
  $previousState=$null
  $entries=@(New-PowerEntry $payload $null)
@@ -315,6 +324,18 @@ try {
  $rejected=$false;try{Read-State | Out-Null}catch{$rejected=$true}
  Assert $rejected 'Ownership of Performance never implies ownership of Adaptive'
  Remove-Item $statePath
+ $script:legacyMock=$true
+ $script:existingPlans[$managedPlan]=$true
+ $script:schemeName='LAGOPHONE Performance'
+ $payload.power='lagophone';$payload.renameLegacy=$true;$payload.expectedPower=$script:active
+ Assert (Power-Inspect).legacyPerformance 'Recognize legacy plan by exact ID and name'
+ $entries=@(New-PowerEntry $payload $null)
+ $state=New-ApplyState $null $payload $entries;Save-State $state
+ Invoke-Expression $batch.Extent.Text
+ Assert ($result.ok -and $script:schemeName -eq 'GTM PC Performance' -and $script:active -eq $managedPlan) 'Rebrand and activate'
+ Assert (Restore-PowerHistory (Read-State) $managedPlan) 'Explicit legacy restore'
+ Assert ($script:schemeName -eq 'LAGOPHONE Performance' -and (Power-Exists $managedPlan)) 'Keep unowned legacy scheme and restore name'
+ $script:legacyMock=$false
  $statePath=$legacyPath
  Write-Output 'PASS: Adaptive and Performance AC settings, switching, exact ownership, rollback and conflicts'
  # Per-game preparation keeps unrelated compatibility flags and GPU preferences.

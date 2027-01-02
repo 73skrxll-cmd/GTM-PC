@@ -1,11 +1,11 @@
 import {useEffect,useState} from 'react';
-import {ArrowUpRight,CheckCircle2,Cpu,Fan,Gamepad2,HardDrive,MemoryStick,Monitor,ShieldAlert,Video} from 'lucide-react';
+import {ArrowUpRight,Info,Cpu,Fan,Gamepad2,HardDrive,MemoryStick,Monitor,ShieldAlert,Video} from 'lucide-react';
 import type {System} from './main';
 import type {FpsState} from './bridge';
 import {recommendations} from '../shared/upgrade.mjs';
 import './upgrade.css';
 
-const icons:Record<string,typeof Cpu>={backup:ShieldAlert,space:HardDrive,ram:MemoryStick,cooling:Fan,graphics:Video,processor:Cpu,settings:Gamepad2};
+const icons:Record<string,typeof Cpu>={backup:ShieldAlert,space:HardDrive,ram:MemoryStick,cooling:Fan,graphics:Video,'gpu-model':Video,board:Cpu,processor:Cpu,settings:Gamepad2};
 export function Upgrade({system,fps,onStorage,onSettings}:{system:System;fps:FpsState|null;onStorage:()=>void;onSettings:()=>void}){
  const [result,setResult]=useState<{system:System;disks:{name:string;grade:string}[]}>();
  const read=window.lagophone?.telemetry;
@@ -23,7 +23,7 @@ export function Upgrade({system,fps,onStorage,onSettings}:{system:System;fps:Fps
  const note=unknown?'Для рекомендаций нужны свежие данные Windows.':waiting?'Проверяем состояние накопителей…':
   !fps?.enabled?'Для рекомендаций по играм включите статистику FPS.':
   completed?'Учтена минута активной игры в '+fps.measurement?.name+'.':
-  'Игровые рекомендации появятся автоматически после минуты активной игры, если найдём причину для проверки.';
+  'После минуты активной игры уточним рекомендации по её результатам.';
  return <section className="upgrade">
   <header><Monitor size={18}/><strong>{label}</strong><span>{note}</span>
    {!unknown&&fps?.supported&&!fps.enabled&&<button className="sensor-link" onClick={onSettings}>Настройки FPS</button>}
@@ -38,7 +38,7 @@ export function Upgrade({system,fps,onStorage,onSettings}:{system:System;fps:Fps
     </div>
     <span className="upgrade-order">{String(i+1).padStart(2,'0')}</span>
    </article>;
-  }):<article><div className="upgrade-icon"><CheckCircle2 size={21}/></div>
-   <div><h2>Пока нет оснований покупать комплектующие</h2><p>Проверьте объём памяти и свободное место ещё раз после следующей игры.</p></div></article>)}
+  }):<article><div className="upgrade-icon"><Info size={21}/></div>
+   <div><h2>{completed?'Устойчивое ограничение пока не найдено':'Данных для вывода пока мало'}</h2><p>{completed?'Проверим показатели в следующей игре.':'Оценка игровых ограничений появится после минуты активной игры с включённой статистикой FPS.'}</p></div></article>)}
  </section>;
 }
