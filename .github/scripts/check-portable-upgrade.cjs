@@ -30,9 +30,17 @@ async function run(){
    if(url.endsWith('/GTM-PC-'+${JSON.stringify(version)}+'-x64.exe'))return new Response(require('node:stream').Readable.toWeb(require('node:fs').createReadStream(${JSON.stringify(binary)})));
    throw Error('Unexpected request');
  };\n`+fs.readFileSync(main,'utf8'));
+ // Record unexpected exceptions only in the disposable test copy. Do not log
+ // process environments, command lines or user directories.
+ const report=path.join(folder,'preparation.txt');
+ const updater=path.join(fixture,'electron/portable-update.cjs');
+ const original=fs.readFileSync(updater,'utf8');
+ const debug=original.replace("if(action==='install'&&!handedOff",`if(action==='install')require('node:fs').writeFileSync(${JSON.stringify(report)}, JSON.stringify([error.name,error.code,error.message.slice(0,120),error.stack?.split('\\n').slice(1,4).map(s=>s.split(/[\\\\/]/).pop())]));if(action==='install'&&!handedOff`);
+ if(original===debug)throw Error('Missing test diagnostics');
+ fs.writeFileSync(updater,debug);
  const builder=require('electron-builder');
  const files=await builder.build({projectDir:fixture,targets:builder.Platform.WINDOWS.createTarget(['portable'],builder.Arch.x64),publish:'never',
-  config:{...build,electronVersion:require('electron/package.json').version,compression:'normal',directories:{output:path.join(folder,'out')}}});
+  config:{...build,electronVersion:require('electron/package.json').version,compression:'store',directories:{output:path.join(folder,'out')}}});
  const file=files.find(v=>v.endsWith('.exe'));
  if(!file)throw Error('Missing test build');
  fs.copyFileSync(file,exe);
@@ -67,14 +75,14 @@ async function run(){
   let last;
   for(let i=0;i<600;i++){
    if(child.exitCode!==null||ws.readyState!==1)break;
-   const state=await evalUI("[document.querySelector('.app-update button')?.textContent,document.querySelector('.app-update small')?.textContent]").catch(e=>{if(ws.readyState===1)throw e});
-   if(state?.[0]==='Повторить установку'){console.log('Installer error',state[1]);break}
+   const state=await evalUI("[document.querySelector('.app-update button.button')?.textContent,document.querySelector('.app-update small')?.textContent]").catch(e=>{if(ws.readyState===1)throw e});
+   if(state?.[0]==='Повторить установку'){console.log('Installer error',state[1],fs.existsSync(report)?fs.readFileSync(report,'utf8'):'');break}
    if(state?.[0]&&state[0]!==last){
     console.log('Upgrade settings',...state);
     last=state[0];
     if(['Проверить','Скачать','Обновить и перезапустить'].includes(last)){
      if(last==='Проверить'&&i>8)break;
-     await click('.app-update button');
+     await click('.app-update button.button');
     }
    }
    await wait(250);
