@@ -232,7 +232,7 @@ test('standalone Adaptive and Performance apply and roll back without touching a
  const systemFile="(Join-Path $env:ProgramData 'LAGOPHONE\\optimization-state.json')";
  const systemHash=()=>ps(`(Get-FileHash -LiteralPath ${systemFile} -Algorithm SHA256).Hash`);
  const power=()=>run('inspect',{scope:'power'});
- const apply=plan=>run('apply',{scope:'power',power:plan,ids:['power'],profile:'basic',version,ratingPlan:{basis:'profiles-v2',ids:[]}});
+ const apply=plan=>run('apply',{scope:'power',expectedPower:power().power,power:plan,ids:['power'],profile:'basic',version,ratingPlan:{basis:'profiles-v2',ids:[]}});
  const before=power();assert.equal(before.active,false,'Disposable runner starts without a separate power journal');
  try{
   assert.equal(run('apply',{ids:['transparency'],profile:'basic',version,power:'keep',ratingPlan:{basis:'profiles-v2',ids:['transparency']}}).ok,true);
@@ -248,13 +248,27 @@ test('standalone Adaptive and Performance apply and roll back without touching a
   assert.equal(power().power,guid);assert.equal(systemHash(),hash);
   assert.equal(apply('adaptive').ok,true,'Reuse the other clone without overwriting it');
   assert.equal(power().power,adaptive);
-  assert.equal(run('restore',{scope:'power'}).ok,true);assert.equal(power().power,before.power);
+  // A manual switch in Control Panel must not strand the active journal.
+  assert.match(before.power,/^[0-9a-f-]{36}$/i);
+  ps(`& powercfg.exe /setactive ${before.power}; if($LASTEXITCODE -ne 0){throw 'External switch failed'}; 'OK'`);
+  assert.equal(power().power,before.power);
+  assert.equal(power().needsRecovery,false);
+  assert.equal(run('restore',{scope:'power',expectedPower:adaptive}).ok,false,'Stale approval cannot switch or remove plans');
+  assert.equal(power().power,before.power);
+  const resumed=apply('adaptive');assert.equal(resumed.ok,true,JSON.stringify(resumed));
+  assert.equal(power().power,adaptive);
+  const restored=run('restore',{scope:'power',expectedPower:adaptive});
+  assert.equal(restored.ok,true,JSON.stringify(restored));assert.equal(power().power,before.power);
   const list=ps('& powercfg.exe /list').toLowerCase();
   assert.ok(!list.includes(adaptive)&&!list.includes(guid),'Both owned plans must be removed after rollback');
   assert.equal(systemHash(),hash,'Power recovery must leave system recovery history untouched');
  }finally{
-  if(power().active)assert.equal(run('restore',{scope:'power'}).ok,true);
-  if(run('inspect').active)assert.equal(run('restore').ok,true);
+  try{
+   const status=power();
+   if(status.active)assert.equal(run('restore',{scope:'power',expectedPower:status.power}).ok,true);
+  }finally{
+   if(run('inspect').active)assert.equal(run('restore').ok,true);
+  }
  }
 });
 
