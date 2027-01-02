@@ -1,0 +1,117 @@
+{
+  "name": "gtm-pc",
+  "version": "0.28.0-beta.9",
+  "private": true,
+  "description": "GTM PC — Get The Most of PC. Windows optimization and game profiles.",
+  "main": "electron/main.cjs",
+  "author": "GTM PC",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "desktop": "npm run build && electron .",
+    "build": "tsc -b && vite build",
+    "test": "node electron/telemetry.test.cjs && node electron/stage-one.test.cjs && node electron/portable-update.test.cjs && node electron/policy.test.cjs && node electron/first-run.test.cjs && node electron/optimization.test.cjs && node electron/windows-powershell.test.cjs && node electron/drivers.test.cjs && node electron/driver-updates.test.cjs && node electron/optimizer-session.test.cjs && node electron/activity.test.cjs && node electron/gpu-badge.test.cjs && node electron/restart.test.cjs && node electron/optimization-rating.test.cjs && node electron/windows-compatibility.test.cjs && node electron/optimization.windows.test.cjs && node electron/game-selection.test.cjs && node electron/branding.test.cjs && node electron/app-lifecycle.test.cjs && node electron/window-chrome.test.cjs && node electron/windows-actions.test.cjs && node electron/app-dialogs.test.cjs && node electron/security.test.cjs && node electron/fps-stats.test.cjs && node electron/fps-native.test.cjs && node electron/tweak-guide.test.cjs && node electron/fps-comparison.test.cjs && node electron/memory.test.cjs && node electron/nvidia-profile.test.cjs && node electron/game-tools.test.cjs && node electron/compatibility-matrix.test.cjs && node electron/diagnostics.test.cjs && node electron/game-power.test.cjs",
+    "dist:win": "npm run build && electron-builder --win nsis --x64",
+    "dist:portable": "npm run build && electron-builder --win portable --x64",
+    "test:ui": "node scripts/game-animation.browser.cjs",
+    "predist:win": "node .github/scripts/prepare-presentmon.cjs && node .github/scripts/prepare-cpu.cjs",
+    "predist:portable": "node .github/scripts/prepare-presentmon.cjs && node .github/scripts/prepare-cpu.cjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/inter": "5.2.8",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "electron": "^40.0.0",
+    "electron-builder": "^26.0.12",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0"
+  },
+  "build": {
+    "appId": "com.lagophone.desktop",
+    "productName": "GTM PC",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json",
+      "shared/**/*",
+      "assets/**/*",
+      "!assets/presentmon/PresentMon.exe",
+      "!assets/gtm.png",
+      "!assets/jet.png",
+      "!assets/blocking/**/*",
+      "!assets/blocking-cache/**/*",
+      "!electron/**/*.test.cjs",
+      "!electron/**/*.tests.ps1",
+      "!assets/cpu-monitor/**/*"
+    ],
+    "win": {
+      "target": "nsis",
+      "signExecutable": false,
+      "icon": "assets/brand.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "shortcutName": "GTM PC",
+      "runAfterFinish": true,
+      "artifactName": "GTM-PC-Setup-${version}-${arch}.${ext}",
+      "installerIcon": "assets/brand.ico",
+      "uninstallerIcon": "assets/brand.ico"
+    },
+    "portable": {
+      "unpackDirName": true,
+      "artifactName": "GTM-PC-Portable-${version}-${arch}.${ext}"
+    },
+    "asarUnpack": [
+      "electron/optimizer.ps1",
+      "electron/first-run.ps1",
+      "electron/security.ps1",
+      "electron/driver-updates.ps1",
+      "electron/registry-specs.json",
+      "electron/game-executables.json",
+      "electron/fps-worker.ps1",
+      "electron/fps-native.cs",
+      "electron/nvidia-native.cs",
+      "electron/diagnostics.ps1",
+      "electron/adapter-telemetry.cs",
+      "electron/telemetry.ps1",
+      "electron/displays.cs"
+    ],
+    "extraResources": [
+      {
+        "from": "assets/presentmon/PresentMon.exe",
+        "to": "presentmon/PresentMon.exe"
+      },
+      {
+        "from": "assets/presentmon/LICENSE.txt",
+        "to": "presentmon/LICENSE.txt"
+      },
+      {
+        "from": "assets/cpu-monitor",
+        "to": "cpu-monitor",
+        "filter": [
+          "System.Buffers.dll",
+          "System.Runtime.CompilerServices.Unsafe.dll",
+          "System.Numerics.Vectors.dll",
+          "System.Memory.dll",
+          "HidSharp.dll",
+          "LibreHardwareMonitorLib.dll",
+          "PawnIO_setup.exe",
+          "*.txt"
+        ]
+      }
+    ]
+  }
+}

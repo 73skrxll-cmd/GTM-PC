@@ -1,0 +1,103 @@
+/* The top rim, soft reflection and bottom lip stay visible on a flat black desktop. */
+:root {
+ --glass-face:linear-gradient(165deg,#fff2 0%,#ffffff0d 32%,#ffffff04 56%,#ccdfff12 100%);
+ --glass-edge:inset 0 1px 0 #ffffff60,inset 1px 0 0 #ffffff16,inset -1px 0 0 #ffffff20,inset 0 -1px 0 #bedaff38;
+ --glass-depth:0 3px 9px #0003,inset 0 -4px 9px #ffffff08;
+ --glass-glow:#edf7ff59;
+}
+:root[data-theme=white] {
+ --glass-face:linear-gradient(165deg,#fffe,#ffffff60 33%,#8294a60a 62%,#abbcc738);
+ --glass-edge:inset 0 1px 0 #fffe,inset 1px 0 0 #fff9,inset -1px 0 0 #fff8,inset 0 -1px 0 #52657b30;
+ --glass-depth:0 3px 9px #1c344b16,inset 0 -4px 9px #a4bee311;
+ --glass-glow:#829fb866;
+}
+:root button:is(.button,.icon-button,.general-settings-button,.os-selector,.update-trigger,.tw-select-profile,.fr-reopen,.round-button),
+:root nav button:is(.active,:hover,[data-pressing]) {
+ border-radius:999px;
+ background-image:var(--glass-face);
+ box-shadow:var(--glass-edge),var(--glass-depth);
+ backdrop-filter:blur(15px) saturate(155%);
+}
+:root button:is(.button.primary,.tw-select-profile) {
+ background:linear-gradient(163deg,#fff 3%,#e0e6ec 46%,#c2cbd6 80%,#eff6ff);
+ color:#101317;
+ border-color:#ffffff8c;
+ box-shadow:inset 0 1px 1px #fff,inset 0 -2px 3px #34455540,0 5px 16px #0003;
+}
+:root[data-theme=white] button:is(.button.primary,.tw-select-profile) {
+ background:linear-gradient(163deg,#47505d,#222933 40%,#101317 74%,#323944);
+ color:#fff;
+ border-color:#171e27;
+ box-shadow:inset 0 1px 0 #ffffff69,0 4px 12px #20304730;
+}
+:root button:is(.hardware-card,.os-card) {
+ box-shadow:inset 0 1px 0 #ffffff15,inset 0 -1px 0 #a9c5e40d;
+}
+:root button:is(.hardware-card,.os-card):hover { box-shadow:var(--glass-edge),var(--glass-depth) }
+:root nav button {border-radius:999px}
+:root nav button:is(.active,:hover):not([data-pressing]) {background-image:none}
+:root nav button.active::before {
+ content:"";position:absolute;left:1px;top:15px;bottom:15px;
+ width:3px;border-radius:4px;background:var(--accent)
+}
+:root nav button.active:not([data-pressing],[data-sheen])::after {content:none}
+/* Both reflections use the real pointer position, including over nested SVGs.
+   Keep the effect inside the edge. Never place a hit target over the label. */
+:root button[data-sheen=relative] {position:relative}
+:root button[data-sheen]:enabled:not([data-pressing]) {
+ --sheen-hot:#f6fbff38;
+ --sheen-cold:#99caff10;
+ --sheen-line:#ffffffb0;
+ --sheen-rim:#e7f6ff54;
+}
+:root[data-theme=white] button[data-sheen]:enabled:not([data-pressing]) {
+ --sheen-hot:#5288ce30;
+ --sheen-cold:#3670b90d;
+ --sheen-line:#ffffffed;
+ --sheen-rim:#58719542;
+}
+:root button:is(.button.primary,.tw-select-profile)[data-sheen]:enabled:not([data-pressing]){
+ --sheen-hot:#ffffffa3;
+ --sheen-cold:#e5f7ff24;
+ --sheen-line:#fff;
+ --sheen-rim:#fff7;
+}
+:root[data-theme=white] button:is(.button.primary,.tw-select-profile)[data-sheen]:enabled:not([data-pressing]){
+ --sheen-hot:#c2deff59;
+ --sheen-cold:#83bcff17;
+}
+:root button:is(.button,.icon-button,.general-settings-button,.os-selector,.update-trigger,.tw-select-profile,.fr-reopen,.round-button)[data-sheen]:enabled:not([data-pressing]) {
+ box-shadow:var(--glass-edge),var(--sheen-shadow,0px) 5px 14px #0003,0 1px 9px var(--sheen-cold);
+}
+:root button[data-sheen]:enabled:not([data-pressing])::after {
+ content:"";position:absolute;inset:0;width:auto;height:auto;
+ border-radius:inherit;pointer-events:none;
+ background:
+  radial-gradient(ellipse 66px 2px at var(--sheen-x) 0%,var(--sheen-line),transparent),
+  radial-gradient(ellipse 78px 52px at var(--sheen-x) var(--sheen-y),var(--sheen-hot),transparent),
+  radial-gradient(ellipse 155px 100px at var(--sheen-x) var(--sheen-y),var(--sheen-cold),transparent);
+ box-shadow:inset 0 1px 0 var(--sheen-rim),inset 0 -1px 0 var(--sheen-cold);
+}
+:root nav button.active[data-sheen]:disabled::after {content:none}
+:root button[data-pressing=relative] {position:relative}
+:root button[data-pressing] {
+ z-index:4;
+ scale:var(--press-scale,1);
+ translate:var(--press-pos,0px 0px);
+ transition-property:background-color,border-color,color !important;
+ will-change:scale,translate;
+ box-shadow:var(--glass-edge),0 9px 22px #0004,0 0 14px #cce5ff13;
+}
+:root button[data-pressing]::after, :root nav button.active[data-pressing]::after {
+ content:"";position:absolute;inset:0;width:auto;height:auto;pointer-events:none;border-radius:inherit;
+ background:
+   radial-gradient(ellipse 75px 54px at var(--press-x,50%) var(--press-y,50%),var(--glass-glow),transparent),
+   linear-gradient(155deg,#fff3,transparent 43%,#a8c9fb0a 70%,#e5f3ff26);
+ box-shadow:inset 0 1px 1px #fffd,inset 0 -1px 1px #dcefff85,inset 0 0 9px #e3efff1f;
+ opacity:var(--press-level,0)
+}
+:root button:is(.primary,.tw-select-profile)[data-pressing]::after {
+ --glass-glow:#ffffff73;
+ box-shadow:inset 0 2px 2px #fff,inset 0 -3px 5px #7f99b47a
+}
+:root[data-theme=white] button:is(.primary,.tw-select-profile)[data-pressing]::after {--glass-glow:#d7eaff5c}

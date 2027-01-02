@@ -1,0 +1,20 @@
+.power-first > div, .power-first select { min-width:0 }
+.power-first .power-current { margin-top:14px }
+.power-first .power-current strong {
+  display:block;
+  color:var(--neutral);
+  font-size:13px;
+  font-weight:600;
+}
+.power-first .power-restore {
+  display:grid;
+  gap:10px;
+  border-top:1px solid var(--line);
+  padding-top:12px;
+}
+.power-first .power-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+:root .power-presets button.button{display:flex;flex-direction:column;gap:5px;border-radius:16px;padding:13px 6px;min-width:0;white-space:normal;text-align:center}
+.power-presets button span{font-size:11px;color:var(--muted)}
+.power-presets button[aria-pressed=true]{border-color:var(--accent)}
+.power-first .power-message{color:#7fdcb5}
+[data-theme=white] .power-first .power-message{color:#176345}

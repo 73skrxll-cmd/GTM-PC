@@ -23,3 +23,36 @@ node_modules/
 *.db-shm
 credentials.json
 secrets.json
+
+# GTM PC
+dist/
+release/
+*.tsbuildinfo
+assets/presentmon/PresentMon.exe
+assets/blocking-cache/
+assets/blocking/
+*.exe
+*.msi
+*.7z
+*.zip
+*.ppk
+*.p8
+*.ovpn
+*.cer
+*.crt
+*.mobileprovision
+.npmrc
+.netrc
+*.local
+*.bak
+*.trace
+coverage/
+test-results/
+.vscode/
+.idea/
+
+# Local dependency directory can be a symlink.
+node_modules
+
+# Verified CPU library and licence files, fetched during packaging.
+assets/cpu-monitor/

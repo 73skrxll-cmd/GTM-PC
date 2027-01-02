@@ -1,0 +1,29 @@
+.update-trigger,.update-notice { --update-ink:var(--neutral); --update-tint:var(--surface); --update-edge:var(--accent-border) }
+[data-highlight=true]:is(.update-trigger,.update-notice) { --update-ink:#8ae5bf; --update-tint:#122620; --update-edge:#2d5a48 }
+[data-theme=white] [data-highlight=true]:is(.update-trigger,.update-notice) { --update-ink:#115844; --update-tint:#e1f6ed; --update-edge:#9bcbb7 }
+.update-trigger { display:inline-flex; align-items:center; gap:7px; color:var(--update-ink); background:var(--update-tint);
+  border:1px solid var(--update-edge); padding:0 10px; height:35px; border-radius:7px; font-size:12px; white-space:nowrap }
+.update-trigger:hover,.update-trigger:focus-visible { border-color:var(--update-ink) }
+.update-notice { display:flex; gap:16px; align-items:center; flex-wrap:wrap; padding:19px 20px;
+  margin:20px var(--gutter) 0; border-radius:11px; border:1px solid var(--update-edge);
+  background:linear-gradient(110deg,var(--update-tint),var(--surface) 70%); color:var(--neutral) }
+.update-symbol { display:grid; place-items:center; width:45px; height:45px; color:var(--update-ink);
+  background:var(--update-tint); border:1px solid var(--update-edge); border-radius:12px }
+.update-copy { flex:1 1 270px; min-width:0 }
+.update-copy h2 { font-size:clamp(17px,1.4vw,22px); line-height:1.28; letter-spacing:-.4px; font-weight:665 }
+.update-copy p { margin:5px 0 0; font-size:12px; line-height:1.5; color:var(--muted) }
+.update-copy progress { width:100%; display:block; height:6px; margin-top:10px; accent-color:var(--update-ink) }
+.update-buttons,.update-close { display:flex; gap:8px; align-items:center; justify-content:center }
+.update-close { color:var(--muted); padding:6px; border-radius:6px }
+.update-close:hover { color:var(--neutral); background:var(--accent-bg) }
+@media(max-width:1100px){
+  .update-notice { padding:14px; gap:12px; margin-top:16px }
+  .update-buttons .button { padding-inline:11px }
+  .update-symbol { width:37px; height:37px }
+  .workspace .breadcrumb { white-space:nowrap; min-width:0; margin-right:12px }
+  .workspace .breadcrumb span { overflow:hidden; text-overflow:ellipsis }
+}
+@media(max-width:620px){
+  .update-symbol,.update-trigger svg:last-child { display:none }
+  .update-buttons { flex-wrap:wrap }
+}

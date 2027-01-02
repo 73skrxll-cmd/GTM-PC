@@ -1,0 +1,410 @@
+/* Both themes keep their original identifiers in the Electron profile. */
+:root {
+  color-scheme: dark;
+  --page: #050505;
+  --chrome: #0b0b0c;
+  --surface: #121213;
+  --panel: var(--surface);
+  --line: #29292b;
+  --neutral: #f5f5f6;
+  --muted: #acacb0;
+  --accent: #f0f0f2;
+  --green: var(--accent);
+  --accent-soft: #e0e0e3;
+  --accent-muted: var(--muted);
+  --accent-bg: #262628;
+  --accent-panel: #19191b;
+  --accent-border: #343437;
+  --accent-contrast: #080809;
+  --scroll-thumb: #565659;
+  --gutter: clamp(24px, 2.6vw, 46px);
+  --sidebar: 252px;
+  background: var(--page);
+  color: var(--neutral);
+  font: 450 13px 'Inter Variable', 'Segoe UI', sans-serif;
+  font-synthesis: none;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme=white] {
+  color-scheme: light;
+  --page: #f3f3f4;
+  --chrome: #fafafa;
+  --surface: #fff;
+  --line: #dddddf;
+  --neutral: #161619;
+  --muted: #57575c;
+  --accent: #141415;
+  --accent-soft: #242428;
+  --accent-bg: #e7e7e9;
+  --accent-panel: #f8f8f9;
+  --accent-border: #d7d7da;
+  --scroll-thumb: #ababaf;
+  --accent-contrast: #fff;
+}
+body { background:var(--page) }
+.brand-mark { display:block; object-fit:contain; user-select:none }
+.desktop-titlebar, .app-shell aside, .workspace>header { background:var(--chrome) }
+button:hover:not(:disabled) { filter:none }
+button, .button, select { font-weight:550 }
+.button { font-size:12px; min-height:36px; border-radius:7px; padding:9px 15px }
+.button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-contrast) }
+.button.primary:hover:not(:disabled) { background:var(--accent-soft); border-color:var(--accent-soft) }
+.button.secondary { color:var(--neutral); background:var(--surface); border-color:var(--accent-border) }
+.button.primary-subtle { color:var(--accent); background:var(--accent-bg); border-color:transparent }
+:is(.button.secondary, .button.primary-subtle):hover:not(:disabled) {
+  color:var(--accent); background:var(--accent-bg); border-color:var(--accent)
+}
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px }
+.eyebrow, .side-label, .hardware-label {
+  display:block; font-size:10px; text-transform:uppercase;
+  font-weight:650; letter-spacing:1.35px; line-height:1.45; color:var(--muted)
+}
+.muted { font-size:12px }
+:is(.general-settings, .modal, .app-dialog, .activity-panel) { border-radius:12px }
+:is(.settings-row small, .general-settings>p, .app-dialog p, .modal p) { font-size:12px; color:var(--muted) }
+.activity-list article p, .activity-empty, .activity-list time, .modal-close { color:var(--muted) }
+.activity-list article+article { border-color:var(--line) }
+[data-theme=white] :is(.modal, .activity-panel, .general-settings, .app-dialog) { box-shadow:0 12px 44px #12121224 }
+
+/* The flight monogram follows the page color scheme. The Windows icon retains the GTM wordmark. */
+.gtm-artwork {
+  position:relative; display:grid; place-items:center; min-width:0;
+  pointer-events:none; user-select:none; align-self:stretch
+}
+.gtm-artwork :is(img,.brand-glint) {
+  position:absolute; width:100%; height:100%; max-height:350px; max-width:350px; object-fit:contain
+}
+
+
+.brand-polish {position:relative;display:block;flex:none;line-height:0}
+.brand-polish .brand-glint {position:absolute;inset:0}
+.brand-glint {
+ pointer-events:none;mask-size:contain;mask-repeat:no-repeat;mask-position:center;
+ background:linear-gradient(116deg,transparent 36%,#2c67b833 43%,#8dc6ffb5 47.5%,#fff 49.5%,#fff 50.5%,#c7e6ffba 52%,#225cc947 55%,transparent 62%);
+ background-size:300% 100%;background-position:110% 50%;background-repeat:no-repeat
+}
+[data-theme=white] .brand-glint {
+ background-image:linear-gradient(116deg,transparent 39%,#246ac855 46%,#d1ebffda 50%,#568cdf8f 53%,transparent 60%)
+}
+
+/* First launch and Windows version selection. */
+.welcome {
+  display:flex; flex-direction:column; position:relative; isolation:isolate; overflow:hidden;
+  min-height:100vh; padding:clamp(24px,5vh,64px) clamp(36px,6.3vw,132px) 26px;
+  background:var(--page)
+}
+.welcome-strip, .welcome>footer, .welcome-content {
+  position:relative; width:100%; max-width:1512px; margin-inline:auto
+}
+.welcome-strip, .welcome>footer {
+  display:flex; align-items:center; justify-content:space-between; z-index:1
+}
+.welcome-brand, .brand {
+  display:flex; align-items:center; gap:13px;
+  font-size:25px; line-height:1.1; font-weight:780; letter-spacing:.8px
+}
+.welcome-emblem .brand-mark { width:52px; height:52px }
+.brand-motto, .brand small {
+  display:block; font-size:9px; font-weight:600; color:var(--muted);
+  text-transform:uppercase; letter-spacing:1.45px; line-height:1.35; margin-top:5px
+}
+.welcome .general-settings-button { width:40px; height:40px }
+.welcome-content {
+  margin-block:auto; display:grid; grid-template-columns:40% 56%; gap:4%;
+  padding:clamp(40px,7vh,110px) 0
+}
+.welcome-setup { position:relative; z-index:1; max-width:490px }
+.welcome h1 { font-size:clamp(32px,3.52vw,62px); line-height:1.12; letter-spacing:-.043em; font-weight:670 }
+.welcome-setup>p { font-size:clamp(13px,1.08vw,17px); line-height:1.65; color:var(--muted); margin:18px 0 34px; max-width:430px }
+.os-options { display:grid; gap:12px }
+.os-card {
+  display:flex; align-items:center; gap:19px; min-height:80px; width:100%; text-align:left;
+  padding:16px 23px; border:1px solid var(--accent-border); border-radius:10px;
+  background:var(--surface); color:var(--neutral)
+}
+.os-card .windows-logo { width:30px; height:29px; gap:2px; flex:none }
+.os-card strong { font-size:18px; font-weight:600; letter-spacing:-.35px; white-space:nowrap; margin-right:auto }
+.os-card>svg { color:var(--muted) }
+.os-card small { display:flex; align-items:center; gap:6px; color:var(--accent); font-size:12px }
+.os-card[data-detected=true],.os-card:hover { border-color:var(--accent); background:var(--accent-panel) }
+.os-card:hover>svg { color:var(--accent) }
+.welcome-safe { display:flex; align-items:center; gap:8px; margin-top:24px; color:var(--muted); font-size:12px; line-height:1.5 }
+.welcome-safe svg { flex:none }
+.welcome>footer {
+  border-top:1px solid var(--line); padding-top:21px; gap:16px; flex-wrap:wrap;
+  color:var(--muted); font-size:11px; letter-spacing:.2px
+}
+.welcome>footer b { color:var(--accent); margin:0 8px; font-weight:500 }
+
+/* Navigation and window controls */
+.app-shell aside { width:var(--sidebar); padding:25px 14px 0; border-right:1px solid var(--line) }
+.workspace { margin-left:var(--sidebar); width:calc(100% - var(--sidebar)) }
+.brand { padding:0 10px; margin-bottom:13px }
+.brand .brand-mark { width:43px; height:43px }
+.brand>span { font-size:21px; letter-spacing:.6px }
+.brand small { font-size:8px; letter-spacing:1.2px }
+nav { gap:3px }
+.side-label { margin:25px 14px 8px }
+nav button {
+  min-height:43px; padding:10px 12px; font-size:12.5px; font-weight:500; letter-spacing:-.12px;
+  line-height:1.4; color:var(--muted); gap:11px
+}
+nav button svg { stroke-width:1.8 }
+nav button:hover { color:var(--neutral); background:var(--surface) }
+nav button.active {
+  color:var(--accent); background:var(--accent-bg); border-color:var(--accent-border); font-weight:620
+}
+nav button.active::after {
+  content:""; position:absolute; left:-1px; top:10px; bottom:10px;
+  width:3px; border-radius:3px; background:var(--accent)
+}
+.sidebar-bottom { margin-top:auto; padding-top:24px }
+.safe-card { padding:15px; border:1px solid var(--line); background:var(--surface); border-radius:9px }
+.safe-card>div,.safe-card button { display:flex; gap:8px; align-items:center }
+.safe-card>div b { font-size:12px; font-weight:600 }
+.safe-card p { margin:9px 0 13px; font-size:11px; line-height:1.6; color:var(--muted) }
+.safe-card button { font-size:11px; padding:0 }
+.safe-card svg,.safe-card button { color:var(--accent) }
+.safe-card button:hover { text-decoration:underline }
+.side-version { padding:19px 13px; border:0 }
+.side-version small { margin:0; font-size:11px; color:var(--muted) }
+.workspace>header { padding:0 var(--gutter); height:67px }
+.breadcrumb { font-size:12px; color:var(--muted); gap:10px; font-weight:500 }
+.breadcrumb span { color:var(--neutral) }
+.header-actions { gap:14px }
+.os-selector { font-size:12px; color:var(--neutral); border:1px solid var(--accent-border); min-height:35px }
+.os-selector .windows-logo { color:var(--accent); gap:1px }
+.os-selector .os-chevron { opacity:0; transition:opacity .16s ease }
+.os-selector:hover .os-chevron, .os-selector:focus-visible .os-chevron { opacity:1 }
+.icon-button { color:var(--muted); width:32px; height:32px; border-radius:7px }
+.general-settings-button { background:transparent; color:var(--muted); border:1px solid var(--line) }
+:is(.general-settings-button,.os-selector,.icon-button):hover {
+  color:var(--accent); background:var(--accent-bg); border-color:var(--accent-border)
+}
+main { padding:27px var(--gutter) 0 }
+.page-title { margin-bottom:21px }
+.page-title h1 { font-weight:650; letter-spacing:-.9px; font-size:29px; line-height:1.3 }
+.page-title p { color:var(--muted); font-size:13px; line-height:1.55 }
+.demo-bar { margin:-6px 0 18px; color:var(--muted); font-size:12px; line-height:1.5 }
+.demo-bar>span:last-child { padding:0; border:0; letter-spacing:0; font:inherit; margin:0 }
+.demo-bar svg { color:var(--accent); flex:none }
+
+/* Overview and detected hardware. */
+.system-start {
+  display:grid; grid-template-columns:53% 47%; position:relative; isolation:isolate;
+  overflow:hidden; background:linear-gradient(105deg,var(--surface) 33%,var(--chrome));
+  border:1px solid var(--accent-border); border-radius:12px; min-height:214px
+}
+.system-start .gtm-artwork { margin-right:3% }
+.system-start .gtm-artwork :is(img,.brand-glint) { width:100%; height:72%; max-width:290px; max-height:195px }
+.setup-actions { z-index:1; padding:26px 0 26px 29px; align-self:center; min-width:0 }
+.setup-actions .eyebrow { color:var(--accent); letter-spacing:1.6px; margin-bottom:9px }
+.setup-actions h2 { font-size:26px; font-weight:630; letter-spacing:-.75px; line-height:1.24 }
+.setup-actions p { margin:8px 0 19px; color:var(--muted); font-size:12.5px; line-height:1.6; overflow-wrap:anywhere; max-width:475px }
+.setup-links { display:flex; flex-wrap:wrap; gap:9px }
+.setup-links button { gap:8px; padding-inline:15px }
+.system-start.needs-recovery { border-color:#d9944c }
+.section-heading { margin:26px 0 15px }
+.section-heading h2 { font-size:17px; font-weight:630; letter-spacing:-.28px }
+.section-heading h2 svg { color:var(--accent) }
+.hardware-grid { gap:14px }
+.hardware-card {
+  display:flex; flex-direction:column; padding:18px 19px; border:1px solid var(--line);
+  background:var(--surface); border-radius:10px; font-weight:450; align-items:stretch
+}
+.hardware-top { margin-bottom:13px; gap:10px }
+.tile-icon,.quick-icon { width:34px; height:34px; color:var(--accent); background:var(--accent-bg); border:none; border-radius:7px }
+.tile-icon svg { width:19px; height:19px; stroke-width:1.75 }
+.hardware-link { margin-left:auto; color:var(--muted) }
+.hardware-label { font-size:10px; letter-spacing:1.1px }
+.hardware-card h3 { font-size:15px; font-weight:600; line-height:1.45; margin:0 0 5px }
+.hardware-detail { margin-top:auto; min-height:24px }
+.hardware-detail>span { font-size:11.5px; color:var(--muted) }
+.hardware-card:hover, .hardware-card[aria-pressed=true] { border-color:var(--accent); transform:none }
+.hardware-card:hover .hardware-link { color:var(--accent) }
+.hardware-card[aria-pressed=true] { background:var(--accent-panel) }
+.hardware-brand-marks { filter:none; opacity:.87 }
+.hardware-windows-mark .windows-logo { gap:1px }
+.pc-studio { background:var(--surface); padding:24px; margin:24px 0 0; border-color:var(--line) }
+.quick-card,.uptime-card { border-color:var(--line); background:var(--surface) }
+.uptime-card div>span, .uptime-card small, .quick-card p { color:var(--muted); font-size:11px }
+.quick-card h3 { font-size:13px }
+.uptime-card>svg, .uptime-card .uptime-graph { color:var(--accent)!important }
+.round-button { background:var(--accent-bg); color:var(--accent); border-color:var(--accent-border) }
+
+/* Common surfaces in the tools, catalogues and settings. */
+:is(.tool-card,.application-card,.driver-hardware>div,.driver-download-list>li,.security-card,.security-help,.search) {
+  background:var(--surface); border-color:var(--line)
+}
+:is(.tool-card,.application-card):hover { transform:none; border-color:var(--accent) }
+:is(.manual-tools>p,.tool-card p,.application-card p,.driver-hardware p,.driver-hardware small,.driver-download-body p,.driver-scope,.app-meta,.security-card>p,.security-card>small,.security-check-status,.hardware-details p,.footnote) {
+  color:var(--muted); font-size:12px; line-height:1.65
+}
+:is(.driver-download-body h3,.driver-hardware h3) { font-size:13px }
+.manual-tools { border-color:var(--line) }
+.driver-hardware>div>svg { color:var(--accent) }
+:is(.driver-download-list,.application-card,.studio-heading,.studio-actions,.system-security .section-heading) .button { font-size:12px }
+.search { min-height:40px; color:var(--muted) }
+.search:focus-within { border-color:var(--accent) }
+.search input { font-size:13px; color:var(--neutral) }
+.search input::placeholder { color:var(--muted) }
+.tabs button { font-size:12px; color:var(--muted) }
+.tabs button:hover, .tabs button.selected { background:var(--accent-bg); color:var(--accent) }
+.tag, .section-heading h2 span { color:var(--muted); background:var(--page); border-color:var(--line); font-size:10px }
+.app-logo {
+  color:var(--accent); background:var(--accent-bg); border-radius:9px;
+  width:44px; height:44px
+}
+.app-logo i {
+  display:block; background:currentColor; width:24px; height:24px;
+  mask-size:contain; mask-repeat:no-repeat; mask-position:center
+}
+.power-first p,.power-first small { font-size:12px; line-height:1.55 }
+.fps-notice { top:auto; bottom:24px }
+#root:has(.welcome) .fps-notice { bottom:76px; right:6.3vw }
+.fps-notice>svg { color:var(--accent) }
+.fps-notice p { font-size:11px }
+@media (max-width:1190px) {
+  :root { --sidebar:224px }
+  .app-shell aside { padding-inline:11px }
+  nav button { font-size:11.8px; gap:9px; padding-inline:9px }
+  .welcome-content { grid-template-columns:43% 53% }
+  .os-card { padding:13px 17px; min-height:71px; gap:14px }
+  .os-card strong { font-size:16px }
+  .os-card small { font-size:11px }
+  .setup-actions { padding:23px 0 23px 23px }
+  .setup-actions h2 { font-size:23px }
+  .hardware-card { padding:15px }
+  .hardware-label { font-size:9px }
+}
+@media (max-height:790px) {
+  .app-shell aside { padding-top:16px }
+  .brand { margin:0 }
+  .side-label { margin-block:15px 4px }
+  nav button { min-height:39px; padding-block:8px }
+  .sidebar-bottom { padding-top:15px }
+  .safe-card { padding:12px }
+  .safe-card p { margin:5px 0 8px }
+  .side-version { padding-block:13px }
+  .welcome-content { padding-block:32px }
+  .welcome-setup>p { margin:14px 0 22px }
+  .welcome-safe { margin-top:17px }
+  .welcome h1 { font-size:clamp(32px,3.5vw,46px) }
+  .workspace>header { height:56px }
+  main { padding-top:19px }
+  .page-title { margin-bottom:16px }
+  .system-start { min-height:184px }
+  .setup-actions { padding-block:18px }
+  .section-heading { margin:20px 0 12px }
+}
+@media (max-width:880px) {
+  .welcome { padding-inline:6vw }
+  .welcome-content { grid-template-columns:1fr; gap:0 }
+  .welcome-setup { width:100%; max-width:460px; margin:auto }
+  .welcome-content .gtm-artwork { height:180px; grid-row:1; margin-bottom:24px }
+  .welcome .gtm-artwork :is(img,.brand-glint) { width:310px; max-width:100% }
+  .welcome h1 { font-size:32px }
+  .welcome h1 br { display:none }
+  .welcome-setup>p { margin-block:12px 20px }
+}
+@media (max-width:800px) {
+  :root { --sidebar:68px; --gutter:17px }
+  .app-shell aside { padding-inline:9px }
+  .brand .brand-mark { width:38px; height:38px }
+  nav button { font-size:0; gap:0; justify-content:center }
+  .page-title h1 { font-size:23px }
+  .page-title>.button { font-size:0; gap:0 }
+  .section-heading>.muted { display:none }
+  .setup-actions { padding:18px 0 18px 16px }
+  .header-actions { gap:7px }
+}
+@media (max-width:640px) {
+  .os-card { padding-inline:13px; gap:10px; flex-wrap:wrap }
+  .os-card small { font-size:10px }
+  .os-card .windows-logo { width:23px; height:22px }
+  .welcome-content .gtm-artwork { height:150px }
+  .welcome .gtm-artwork :is(img,.brand-glint) { max-width:270px }
+  .welcome-brand { font-size:20px }
+  .welcome-emblem .brand-mark { width:42px; height:42px }
+  .system-start { grid-template-columns:1fr }
+  .system-start .gtm-artwork { display:none }
+  .setup-actions { padding:18px }
+  .setup-actions h2 { font-size:21px }
+  .setup-actions .button { white-space:normal }
+  .hardware-grid { grid-template-columns:1fr }
+  .breadcrumb { display:none }
+  .workspace>header { justify-content:flex-end }
+  .page-title { align-items:center; gap:10px }
+  .page-title h1 { font-size:20px }
+  .header-actions .icon-button { display:grid }
+  .button { font-size:11px }
+  .driver-download-list .button { white-space:normal }
+}
+
+/* The in-app switch remains authoritative after a Windows visual-effects tweak. */
+.pc-studio[data-animate=true] .studio-fan-blades{animation:studio-fan-spin 5s linear infinite!important}
+.pc-studio[data-animate=true] .studio-led{animation:studio-rgb-breathe 7s ease-in-out infinite!important}
+.pc-studio[data-animate=false] :is(.studio-fan-blades,.studio-led){animation-play-state:paused!important}
+
+/* Local catalogue artwork keeps its own colours in either application theme. */
+.app-catalog .tabs { display:flex; flex-wrap:wrap; gap:5px }
+.app-catalog .tabs button { padding:9px 13px }
+.app-catalog .catalog-toolbar .muted { gap:6px; align-items:center }
+.app-catalog .apps-grid { grid-template-columns:repeat(auto-fill,minmax(min(100%,232px),1fr)); gap:14px }
+.app-catalog .application-card { min-width:0; padding:19px; border-radius:13px }
+.app-catalog .app-card-head { margin:0 0 16px; min-height:58px }
+.app-catalog .tag { padding:5px 9px; font-size:11px; line-height:1.15; border-radius:20px }
+.app-catalog h3 { font-size:15px; line-height:1.32; text-wrap:balance }
+.app-catalog .application-card p { margin:8px 0 20px; line-height:1.55; text-wrap:pretty }
+.app-catalog .app-logo {
+  width:58px; height:58px; flex:none; display:grid; place-items:center;
+  border-radius:15px; background:none; position:relative; isolation:isolate;
+}
+.app-catalog .app-logo img { width:100%; height:100%; object-fit:contain; filter:drop-shadow(0 3px 4px #0002) }
+.app-catalog .logo-epic img { border-radius:15px; outline:1px solid #ffffff25; outline-offset:-1px }
+.app-catalog .logo-vlc img,.app-catalog .logo-memreduct img { width:94%; height:94% }
+.app-catalog .logo-steam { border-radius:50%; background:#fff; box-shadow:0 3px 7px #0002 }
+.app-catalog .logo-steam i {
+  width:100%; height:100%; border-radius:50%;
+  background:linear-gradient(165deg,#111d2c 4%,#153c5a 48%,#138cc2 100%)
+}
+.app-catalog .logo-discord {
+  background:linear-gradient(155deg,#7886ff,#5865f2 50%,#4651db);
+  box-shadow:inset 0 1px 1px #ffffff57,0 3px 6px #0002
+}
+.app-catalog .logo-discord i { width:66%; height:66%; background:#fff }
+.app-catalog .app-present {
+  display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap;
+  gap:4px; font-size:11px; font-weight:550; color:#59dba7; min-width:0
+}
+:root[data-theme=white] .app-present { color:#117953 }
+.app-catalog .app-version { width:100%; color:var(--muted); font-size:10px; text-align:right; overflow-wrap:anywhere }
+.app-catalog .app-actions { margin-top:auto; display:flex; align-items:stretch; gap:7px }
+.app-catalog .app-actions .button { min-width:0; min-height:38px; width:auto; padding:8px; line-height:1.25; gap:6px; flex:1; white-space:normal }
+.app-catalog .app-actions svg { flex:none }
+.app-catalog .app-actions .app-website { flex:0 0 38px; padding:0 }
+@media(min-width:1470px) {
+  .app-catalog .apps-grid { grid-template-columns:repeat(4,minmax(0,1fr)) }
+}
+@media(max-width:1110px) {
+  .app-catalog .tabs { gap:3px }
+  .app-catalog .tabs button { padding-inline:9px }
+}
+@media(min-width:1270px) and (max-width:1419px) {
+  .app-catalog .apps-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+  .app-catalog .application-card { padding:15px }
+  .app-catalog .application-card h3 { font-size:14px; letter-spacing:-.3px }
+  .app-catalog .app-actions .button { font-size:11.5px; gap:4px; padding-inline:4px }
+}
+.app-catalog .logo-memreduct {
+  background:linear-gradient(145deg,#2cba7633,#62c85a11);
+  box-shadow:inset 0 0 0 1px #48cc7030
+}
+.app-catalog .logo-memreduct img { width:82%; height:82% }
+
+.local-history,.reading-note{margin:14px 0;padding:14px 18px;font-size:12px;line-height:1.55;border:1px solid var(--accent-border);background:var(--surface);border-radius:11px;overflow-wrap:anywhere}
+.local-history summary,.reading-note summary{font-weight:600;cursor:pointer}
+.local-history summary span{float:right;color:var(--muted);font-weight:400}
+.local-history p,.reading-note details p{color:var(--muted);margin:8px 0 0}
+.reading-note p{margin:0}.reading-note details{margin-top:8px}
+.preview-choice{height:100vh;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:20px;text-align:center;padding:32px}

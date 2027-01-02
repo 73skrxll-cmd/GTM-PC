@@ -1,0 +1,29 @@
+.game-settings{border:1px solid var(--line);border-radius:11px;padding:0 19px;background:var(--surface)}
+.game-settings summary,.game-driver .driver-toggle{cursor:pointer;display:flex;align-items:center;gap:9px;color:var(--neutral);font-weight:550;font-size:13px;list-style:none;padding:17px 0}
+.game-settings summary::-webkit-details-marker{display:none}
+.game-settings summary svg:last-child,.game-driver .driver-toggle svg:last-child{margin-left:auto;color:var(--muted)}
+.game-settings[open] summary svg:last-child,.game-driver .driver-toggle[aria-expanded=true] svg:last-child{transform:rotate(180deg)}
+.game-settings>div{display:flex;align-items:center;gap:20px;justify-content:space-between;border-top:1px solid var(--line);padding:16px 0}
+.game-settings>div>div{max-width:660px}
+.game-settings h3,.game-driver h4{font-size:13px;font-weight:600;line-height:1.55;margin:0}
+.game-settings p,.game-driver p{font-size:12px;line-height:1.6;color:var(--muted);margin:5px 0 0;overflow-wrap:anywhere}
+.game-settings>p[role=alert]{padding-bottom:18px}
+.game-settings .button,.game-driver .button{font-size:12px;min-height:34px;padding:8px 11px;flex-shrink:0}
+.game-driver{border-top:1px solid var(--line);margin-top:15px;min-width:0}
+.game-driver .driver-toggle{width:100%;padding:14px 0 2px;font-size:12px;color:var(--muted)}
+.game-driver .driver-toggle:hover,.game-driver .driver-toggle[aria-expanded=true]{color:var(--neutral)}
+.driver-toggle svg[aria-label]{color:#67bd94}
+[data-theme=white] .driver-toggle svg[aria-label]{color:#196947}
+.driver-options{display:grid;gap:18px;padding:14px 0 0}
+.driver-options svg{vertical-align:middle;flex-shrink:0}
+.driver-options h4,.driver-scope{overflow-wrap:anywhere}
+.driver-scope{margin-top:10px;padding:8px 10px;background:var(--accent-panel);border-radius:7px;font-size:12px;line-height:1.55}
+.driver-scope summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;list-style:none;font-weight:550;color:#e7bb7e}
+[data-theme=white] .driver-scope summary{color:#845004}
+.driver-scope[open] svg{transform:rotate(180deg)}
+.driver-scope ul{max-height:120px;overflow:auto;padding:0 0 0 17px;margin:6px 0 0;color:var(--muted);user-select:text}
+.driver-actions{display:flex;flex-wrap:wrap;align-items:center;gap:9px;margin-top:12px}
+.driver-actions:empty{display:none}
+.driver-actions .button{max-width:100%;white-space:normal;line-height:1.45;text-align:left}
+.driver-recheck{font-size:12px;padding:6px 0;color:var(--muted);text-decoration:underline;text-underline-offset:3px}
+@media(max-width:720px){.game-settings>div{align-items:flex-start;flex-direction:column;gap:10px}}

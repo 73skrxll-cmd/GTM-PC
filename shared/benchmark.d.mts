@@ -1,0 +1,12 @@
+export type Context={driver:string;power:string;graphics:string;settings:string[]|null};
+export type Scene={gameId:string;scene:string;profile:string;seconds:60|120;context:Context};
+export type BenchmarkRequest=({action:'start'}&Scene)|{action:'discard';id:string;reason:string}|{action:'cancel'|'clear'};
+export type ActiveScene=Scene&{id:string;name:string;startedAt:string};
+export type BenchmarkRun=ActiveScene&{reason:string;average:number|null;low1:number|null;low01:number|null;frames:number};
+export type BenchmarkState={runs:BenchmarkRun[];active:ActiveScene|null;warning:string};
+export type Measure='average'|'low1'|'low01';
+export type Summary={median:number;lo:number;hi:number;n:number;percent?:number;result?:'unclear'|'higher'|'lower'};
+export type Group=Record<Measure,Summary|null>&{profile:string;context:Context;count:number;excluded:number;changes:string[]};
+export const profiles:string[];
+export const measures:Measure[];
+export function compareScene(runs:BenchmarkRun[],gameId:string,scene:string,seconds:number,sort?:'profile'|Measure):Group[];

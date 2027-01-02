@@ -1,0 +1,59 @@
+.game-library { display:grid; gap:20px; color:var(--neutral); min-width:0 }
+.library-toolbar,.library-heading,.library-recovery {
+  display:flex; align-items:center; justify-content:space-between; gap:18px
+}
+.library-toolbar>p,.library-empty p,.library-footnote p,.library-feedback,.library-missing {
+  color:var(--muted); line-height:1.65; font-size:13px; margin:0
+}
+.library-toolbar>p { max-width:640px }
+.library-toolbar>div { display:flex; gap:9px; flex:none }
+.library-toolbar .button.secondary { padding:9px 11px }
+.library-toolbar .button { min-height:40px }
+.library-recovery,.library-feedback {
+  display:flex; align-items:center; gap:12px; padding:14px 18px; border:1px solid var(--accent-border);
+  background:var(--accent-panel); border-radius:10px; color:var(--neutral); overflow-wrap:anywhere
+}
+.library-feedback>svg,.library-recovery>svg,.library-recovery button { flex-shrink:0 }
+.library-recovery span { line-height:1.6; flex:1 }
+.library-empty {
+  background:var(--surface); display:grid; justify-items:center; align-content:center; text-align:center;
+  border:1px solid var(--line); border-radius:12px; padding:48px 25px; min-height:clamp(280px,38vh,450px)
+}
+.library-empty>div,.library-game-title>div:first-child {
+  width:74px; height:74px; border-radius:20px; display:grid; place-items:center;
+  border:1px solid var(--accent-border); color:var(--neutral); background:var(--accent-panel)
+}
+.library-empty h2 { font-size:21px; margin:20px 0 9px; letter-spacing:-.6px }
+.library-empty p { max-width:465px }
+.library-heading { min-height:34px; margin:7px 0 -7px }
+.library-heading h2 { font-size:17px; font-weight:600; margin:0; letter-spacing:-.45px }
+.library-heading h2 span { color:var(--muted); margin-left:5px; font-size:14px; font-weight:500 }
+.library-heading .search { margin:0; max-width:260px; height:34px }
+.library-grid { display:grid; gap:14px; grid-template-columns:repeat(auto-fill,minmax(min(345px,100%),1fr)); align-items:start }
+.library-game { min-width:0; display:grid; background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:20px; scroll-margin-block:110px 18px }
+.library-game:focus { outline:0; border-color:var(--muted) }
+.library-game-title { display:grid; grid-template-columns:48px 1fr auto; gap:13px; align-items:center }
+.library-game-title>div:first-child { width:48px; height:48px; border-radius:11px }
+.library-game-title img { width:27px; height:27px; object-fit:contain; filter:brightness(0) invert(1) }
+[data-theme=white] .library-game-title img { filter:brightness(0) }
+.library-game-title h3 { font-weight:620; font-size:16px; line-height:1.3; letter-spacing:-.3px; margin:0 0 4px; overflow-wrap:anywhere }
+.library-game-title span,.library-rules span,.library-footnote { display:flex; gap:6px; align-items:center; color:var(--muted); font-size:12px }
+.library-game-title [data-ready=false] { color:#e7bb7e }
+[data-theme=white] .library-game-title [data-ready=false] { color:#845004 }
+.library-game-title [data-ready=true]>svg { color:#81c7a6 }
+[data-theme=white] .library-game-title [data-ready=true]>svg { color:#186b45 }
+.library-remove { padding:9px; border-radius:7px; color:var(--muted); display:grid; place-items:center }
+.library-remove:hover:not(:disabled) { background:var(--accent-bg); color:var(--neutral) }
+.library-path { color:var(--muted); line-height:1.6; font-size:12px; overflow-wrap:anywhere; margin:16px 0; user-select:text }
+.library-rules { display:flex; gap:8px 18px; flex-wrap:wrap; padding-top:14px; border-top:1px solid var(--line) }
+.library-rules span { font-size:11.5px }
+.library-rules span svg:last-child:not(:first-child) { color:var(--neutral) }
+.library-repair,.library-missing { margin-top:17px }
+.library-footnote { gap:10px; align-items:flex-start; max-width:780px }
+.library-footnote>svg { flex-shrink:0; margin-top:2px }
+.library-footnote p { font-size:12px }
+@media(max-width:1110px){
+  .library-toolbar { align-items:flex-start; flex-direction:column; gap:14px }
+  .library-grid { grid-template-columns:repeat(auto-fill,minmax(min(285px,100%),1fr)) }
+}
+@media(max-width:630px){.library-heading,.library-recovery { flex-wrap:wrap }}

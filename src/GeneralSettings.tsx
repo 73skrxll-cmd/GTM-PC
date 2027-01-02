@@ -1,0 +1,72 @@
+import {useEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {Activity,Moon,Settings2,Sparkles,Volume2,X} from 'lucide-react';
+import type {FpsState} from './bridge';
+import {setSounds,soundsEnabled} from './sounds';
+import './general-settings.css';
+import {AppUpdate} from './AppUpdate';
+
+type SettingsProps={
+ update:React.ComponentProps<typeof AppUpdate>["update"]; open:boolean; onClose:()=>void;
+ theme:string; onTheme:(theme:string)=>void;
+ effects:boolean; onEffects:(enabled:boolean)=>void;
+ fps:FpsState|null; busy:boolean; error:string; onFps:(enabled:boolean)=>void;
+};
+export function GeneralSettings({update,open,onClose,theme,onTheme,effects,onEffects,fps,busy,error,onFps}:SettingsProps){
+ const ref=useRef<HTMLDivElement>(null);
+ const [audio,setAudio]=useState(soundsEnabled);
+ useEffect(()=>{
+   if(!open)return;
+   const before=document.activeElement as HTMLElement|null;
+   const backdrop=ref.current?.parentElement;
+   const background=[...document.body.children].filter((el):el is HTMLElement=>el instanceof HTMLElement&&el!==backdrop).map(el=>({el,inert:el.inert}));
+   for(const {el} of background)el.inert=true;
+   ref.current?.querySelector<HTMLButtonElement>('button')?.focus();
+   const key=(event:KeyboardEvent)=>{
+     if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();onClose()}
+     if(event.key==='Tab'){
+       const nodes=[...ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled)')||[]];
+       const first=nodes[0],last=nodes.at(-1);
+       if(event.shiftKey&&document.activeElement===first){event.preventDefault();last?.focus()}
+       else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first?.focus()}
+     }
+   };
+   document.addEventListener('keydown',key,true);
+   return()=>{
+     document.removeEventListener('keydown',key,true);
+     for(const {el,inert} of background)el.inert=inert;
+     before?.focus();
+   };
+ },[open,onClose]);
+ if(!open)return null;
+ return createPortal(<div className="general-settings-backdrop">
+  <div className="general-settings" ref={ref} role="dialog" aria-modal="true" aria-labelledby="general-settings-title">
+   <button className="settings-close" aria-label="Закрыть общие настройки" onClick={onClose}><X size={20}/></button>
+   <span className="eyebrow">GTM PC</span>
+   <h2 id="general-settings-title"><Settings2 size={25}/> Общие настройки</h2>
+   <div className="settings-row">
+    <div><Moon size={20}/><span><b>Оформление</b><small>Светлая или тёмная тема приложения.</small></span></div>
+    <select aria-label="Цветовая тема" value={theme} onChange={e=>onTheme(e.target.value)}>
+     <option value="black">Тёмная</option><option value="white">Светлая</option>
+    </select>
+   </div>
+   <label className="settings-row">
+    <div><Sparkles size={20}/><span><b>Анимации</b><small>Блик следует за курсором, кнопки пружинят при нажатии. Также включает переходы и анимацию схемы ПК.</small></span></div>
+    <input type="checkbox" aria-label="Анимации приложения" checked={effects} onChange={e=>onEffects(e.target.checked)}/>
+   </label>
+   <label className="settings-row" data-quiet>
+    <div><Volume2 size={20}/><span><b>Звуковые эффекты</b><small>Тихие звуки при входе, нажатиях, завершении действий и ошибках.</small></span></div>
+    <input type="checkbox" aria-label="Звуковые эффекты" checked={audio} onChange={e=>{setSounds(e.target.checked);setAudio(e.target.checked)}}/>
+   </label>
+   <label className="settings-row">
+    <div><Activity size={20}/><span><b>Статистика FPS</b><small>FPS записывается только в активном окне игры. При сворачивании замер приостанавливается.</small></span></div>
+    <input type="checkbox" aria-label="Собирать статистику FPS" checked={fps?.enabled||false} disabled={busy||!fps?.supported} onChange={e=>onFps(e.target.checked)}/>
+   </label>
+   {busy&&<p role="status">Windows выполняет запрос. Если появился запрос прав, подтвердите или отмените его.</p>}
+   {(error||fps?.message)&&<p className="settings-error" role="status">{error||fps?.message}</p>}
+   <AppUpdate update={update}/>
+   <p className="settings-note">PresentMon собирает статистику локально, без оверлея и внедрения в игру. Windows может запросить права для записи событий ETW.</p>
+   <button className="button primary settings-done" onClick={onClose}>Готово</button>
+  </div>
+ </div>,document.body);
+}
